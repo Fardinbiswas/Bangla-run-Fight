@@ -4,11 +4,41 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
+enum class DifficultyTier(
+    val label: String,
+    val aiDifficulty: Float,
+    val reactionIntervalScale: Float,
+    val comboChance: Float,
+    val blockChance: Float,
+    val rewardMultiplier: Float
+) {
+    BEGINNER("Beginner", 0.22f, 1.45f, 0.08f, 0.14f, 1.0f),
+    EASY("Easy", 0.34f, 1.25f, 0.18f, 0.25f, 1.15f),
+    NORMAL("Normal", 0.50f, 1.00f, 0.34f, 0.38f, 1.35f),
+    HARD("Hard", 0.66f, 0.85f, 0.50f, 0.52f, 1.65f),
+    VERY_HARD("Very Hard", 0.78f, 0.72f, 0.65f, 0.64f, 2.0f),
+    EXPERT("Expert", 0.88f, 0.60f, 0.78f, 0.75f, 2.5f),
+    EXTREME("Extreme", 0.96f, 0.50f, 0.90f, 0.86f, 3.2f);
+
+    companion object {
+        fun forLevel(level: Int): DifficultyTier = when {
+            level <= 10 -> BEGINNER
+            level <= 22 -> EASY
+            level <= 40 -> NORMAL
+            level <= 60 -> HARD
+            level <= 78 -> VERY_HARD
+            level <= 92 -> EXPERT
+            else -> EXTREME
+        }
+    }
+}
+
 data class LevelConfig(
     val levelNumber: Int,
     val villain: Fighter,
     val title: String,
     val coinReward: Int,
+    val difficultyTier: DifficultyTier = DifficultyTier.forLevel(levelNumber)
 )
 
 class LevelRepository(context: Context) {
@@ -47,16 +77,17 @@ class LevelRepository(context: Context) {
 
     fun getLevelConfig(level: Int): LevelConfig {
         val clampedLevel = level.coerceIn(1, 100)
-        
-        // Level 100 is Grand Boss Fardin
+        val tier = DifficultyTier.forLevel(clampedLevel)
+
+        // Level 100 is Grand Boss Fardin (700+ HP Extreme Boss)
         if (clampedLevel == 100) {
             val boss = defaultVillains[0].copy(
                 name = "Grand Boss Fardin",
-                health = 180f,
-                maxHealth = 180f,
-                attackPower = 18f,
-                defense = 6f,
-                specialDamageMultiplier = 1.3f,
+                health = CombatBalanceConfig.bossMaxHp,
+                maxHealth = CombatBalanceConfig.bossMaxHp,
+                attackPower = 13.5f,
+                defense = 3.5f,
+                specialDamageMultiplier = 1.30f,
                 aiDifficulty = 1.0f,
                 x = 640f
             )
@@ -64,34 +95,63 @@ class LevelRepository(context: Context) {
                 levelNumber = 100,
                 villain = boss,
                 title = "Level 100: Final Showdown",
-                coinReward = 1000
+                coinReward = 1500,
+                difficultyTier = DifficultyTier.EXTREME
             )
         }
 
-        // Cycle through standard villains (indices 0 to 8)
-        val villainTemplate = defaultVillains[(clampedLevel - 1) % defaultVillains.size]
+        val nonBossPool = defaultVillains.filter { it.id != "fardin" }
+        val isBossMilestone = clampedLevel % 10 == 0
+        val villainTemplate = if (isBossMilestone) {
+            defaultVillains[0]
+        } else {
+            nonBossPool[(clampedLevel - 1) % nonBossPool.size]
+        }
         val isFardin = villainTemplate.id == "fardin"
+        val isStrongEnemy = villainTemplate.maxHealth >= CombatBalanceConfig.strongEnemyMaxHp
 
-        val health = if (isFardin) 140f + ((clampedLevel / 20) * 5f) else 100f
-        val attack = (if (isFardin) 14f else 10f) + ((clampedLevel - 1) * 0.08f)
-        val defense = if (isFardin) 3.5f else villainTemplate.defense
-        val difficulty = (if (isFardin) 0.78f + (clampedLevel - 1) * 0.002f else 0.35f + (clampedLevel - 1) * 0.0055f).coerceAtMost(0.95f)
+        // HP scales smoothly:
+        // Early Normal (~300 HP) -> Strong Enemies (450 HP) -> Bosses (550..700 HP)
+        val baseHp = when {
+            isFardin -> (500f + clampedLevel * 2f).coerceAtMost(CombatBalanceConfig.bossMaxHp)
+            isStrongEnemy -> CombatBalanceConfig.strongEnemyMaxHp + (clampedLevel * 1.4f)
+            else -> CombatBalanceConfig.normalEnemyMaxHp + (clampedLevel * 1.6f)
+        }
+
+        // Moderate attack scaling so battles stay fair and tactical rather than 2-hit KOs
+        val attack = when {
+            clampedLevel <= 10 -> 7.8f + (clampedLevel - 1) * 0.18f
+            isFardin -> 10.5f + (clampedLevel * 0.030f)
+            else -> 9.0f + (clampedLevel * 0.032f)
+        }
+        val defense = when {
+            clampedLevel <= 10 -> 0f
+            isFardin -> 2.0f + (clampedLevel / 60f)
+            else -> (clampedLevel / 45f).coerceAtMost(2.5f)
+        }
+        val aiDiff = if (isFardin) {
+            (tier.aiDifficulty + 0.08f).coerceAtMost(0.98f)
+        } else {
+            tier.aiDifficulty
+        }
 
         val scaledVillain = villainTemplate.copy(
             name = "${villainTemplate.name} (Lv.$clampedLevel)",
-            health = health,
-            maxHealth = health,
+            health = baseHp,
+            maxHealth = baseHp,
             attackPower = attack,
             defense = defense,
-            aiDifficulty = difficulty,
+            aiDifficulty = aiDiff,
             x = 640f
         )
 
+        val reward = ((45 + clampedLevel * 8) * tier.rewardMultiplier).toInt()
         return LevelConfig(
             levelNumber = clampedLevel,
             villain = scaledVillain,
             title = "Level $clampedLevel: vs ${villainTemplate.name}",
-            coinReward = 40 + clampedLevel * 8
+            coinReward = reward,
+            difficultyTier = tier
         )
     }
 }

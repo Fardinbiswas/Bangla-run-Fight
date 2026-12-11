@@ -12,12 +12,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.edit
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.random.Random
 
 enum class CityType(val cityName: String, val description: String, val primaryColor: Color) {
-    DHAKA("DHAKA", "Urban roads, busy traffic (rickshaws, CNGs, buses), city skyscrapers", Color(0xFFE94560)),
-    RAJBARI("RAJBARI", "Semi-urban/rural roads, lush greenery, village trees & rivers", Color(0xFF2E7D32)),
-    GAZIPUR("GAZIPUR", "Industrial outskirts, wide highways, factories & brick kilns", Color(0xFFFF9800))
+    DHAKA("DHAKA", "Urban roads, busy traffic (buses, cars, rickshaws, CNGs), flyovers & city towers", Color(0xFFE94560)),
+    RAJBARI("RAJBARI", "Open countryside roads, lush greenery, village cottages, rivers & bridges", Color(0xFF2E7D32)),
+    GAZIPUR("GAZIPUR", "Green industrial outskirts, wide highways, trucks, factories & brick kilns", Color(0xFFFF9800))
 }
 
 enum class RunnerState {
@@ -34,12 +35,15 @@ enum class ObstacleType(
     val requiresJump: Boolean,
     val requiresDuck: Boolean,
     val jumpClearance: Float,
+    val halfDepthZ: Float = 0.028f
 ) {
-    BUS(requiresJump = false, requiresDuck = false, jumpClearance = 99f),
-    CNG(requiresJump = true, requiresDuck = false, jumpClearance = 0.24f),
-    RICKSHAW(requiresJump = true, requiresDuck = false, jumpClearance = 0.22f),
-    BARRIER(requiresJump = true, requiresDuck = false, jumpClearance = 0.18f),
-    OVERHEAD_SIGN(requiresJump = false, requiresDuck = true, jumpClearance = 99f)
+    BUS(requiresJump = false, requiresDuck = false, jumpClearance = 99f, halfDepthZ = 0.036f),
+    CAR(requiresJump = false, requiresDuck = false, jumpClearance = 99f, halfDepthZ = 0.030f),
+    TRUCK(requiresJump = false, requiresDuck = false, jumpClearance = 99f, halfDepthZ = 0.036f),
+    CNG(requiresJump = true, requiresDuck = false, jumpClearance = 0.24f, halfDepthZ = 0.026f),
+    RICKSHAW(requiresJump = true, requiresDuck = false, jumpClearance = 0.22f, halfDepthZ = 0.025f),
+    BARRIER(requiresJump = true, requiresDuck = false, jumpClearance = 0.18f, halfDepthZ = 0.020f),
+    OVERHEAD_SIGN(requiresJump = false, requiresDuck = true, jumpClearance = 99f, halfDepthZ = 0.022f)
 }
 
 data class RunObstacle(
@@ -52,9 +56,9 @@ data class RunObstacle(
 
 data class RunCoin(
     val id: Long,
-    val laneIndex: Int, // Strictly 0, 1, 2
+    val laneIndex: Int,
     val z: Float,
-    val heightOffset: Float = 0f, // 0f = ground, >0f = jump arc
+    val heightOffset: Float = 0f,
     val collected: Boolean = false
 )
 
@@ -84,8 +88,8 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         const val LANE_RIGHT = 2
         const val PLAYER_Z = 0.86f
         const val COLLISION_HALF_DEPTH = 0.028f
-        const val COIN_HALF_DEPTH = 0.042f
-        const val POWERUP_HALF_DEPTH = 0.045f
+        const val COIN_HALF_DEPTH = 0.044f
+        const val POWERUP_HALF_DEPTH = 0.048f
         const val MAX_POWERUP_DURATION = 25.0f
     }
 
@@ -95,15 +99,16 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     // Strict 3-lane integer (0 = LEFT, 1 = CENTER, 2 = RIGHT)
     var playerLane by mutableIntStateOf(LANE_CENTER)
     var visualLanePos by mutableFloatStateOf(LANE_CENTER.toFloat())
-    var laneTilt by mutableFloatStateOf(0f) // -1..1 for leaning animation during lane switch
+    var laneTilt by mutableFloatStateOf(0f)
 
-    // Jump & Slide physics (normalized units: 0f = ground, ~0.95f = peak jump)
+    // Jump & Slide physics
     var playerY by mutableFloatStateOf(0f)
     var playerVelocityY by mutableFloatStateOf(0f)
     var runnerState by mutableStateOf(RunnerState.RUNNING)
     var duckTimer by mutableFloatStateOf(0f)
+    var invulnerableTimer by mutableFloatStateOf(0f)
 
-    // Special Vehicle & Flying Power-Up State
+    // Vehicle & Flying Power-Up State (25s duration)
     var activePowerUp by mutableStateOf<PowerUpType?>(null)
     var powerUpTimeRemaining by mutableFloatStateOf(0f)
     var hornCooldownTimer by mutableFloatStateOf(0f)
@@ -117,7 +122,6 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     var coinsCollected by mutableIntStateOf(0)
     var bestScore by mutableIntStateOf(prefs.getInt("city_run_best_score", 0))
 
-    // Speed in normalized Z units per second (smooth delta-time progression)
     var runSpeedZ by mutableFloatStateOf(0.42f)
     var obstacles by mutableStateOf(listOf<RunObstacle>())
     var coins by mutableStateOf(listOf<RunCoin>())
@@ -129,13 +133,16 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     // AVI Dog System
     var dogZ by mutableFloatStateOf(PLAYER_Z + 0.11f)
     var dogChasingAtStart by mutableStateOf(value = true)
-    var dogStartTimer by mutableFloatStateOf(4.5f) // ~4.5 seconds opening chase
+    var dogStartTimer by mutableFloatStateOf(4.5f)
     private var dogBarkCooldown = 1.4f
     private var dogCatchTimer = 0f
 
-    // Bengali Speech Announcements
+    // Bengali Speech Announcements & Anti-Overlap Cooldowns
     var banglaAnnouncementText by mutableStateOf("")
     private var banglaTextTimer = 0f
+    private var banglaSpeechCooldown = 0f
+    private var coinSpeechCooldown = 0f
+    private var dangerSpeechCooldown = 0f
     private var next10SecInterval = 10f
 
     private var nextObstacleId = 0L
@@ -145,6 +152,26 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     private var spawnDistanceAccum = 0f
     private var lastSafeLane = LANE_CENTER
 
+    @Volatile var isPaused: Boolean = false
+        private set
+
+    fun setPaused(paused: Boolean) {
+        isPaused = paused
+        if (paused) {
+            audioManager.pauseBackgroundMusic()
+        } else if (runnerState != RunnerState.GAME_OVER) {
+            audioManager.startBackgroundMusic(AudioManager.AudioMode.CITY_RUN)
+        }
+    }
+
+    private fun announceBangla(text: String, duration: Float = 2.2f, force: Boolean = false) {
+        if (!force && banglaSpeechCooldown > 0f) return
+        banglaAnnouncementText = text
+        banglaTextTimer = duration
+        banglaSpeechCooldown = 3.2f
+        audioManager.speakBangla(text)
+    }
+
     fun startRun() {
         playerLane = LANE_CENTER
         visualLanePos = LANE_CENTER.toFloat()
@@ -153,6 +180,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         playerVelocityY = 0f
         runnerState = RunnerState.RUNNING
         duckTimer = 0f
+        invulnerableTimer = 0f
 
         activePowerUp = null
         powerUpTimeRemaining = 0f
@@ -171,6 +199,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         powerUps = emptyList()
         particles = emptyList()
         animTime = 0f
+        isPaused = false
 
         dogZ = PLAYER_Z + 0.10f
         dogChasingAtStart = true
@@ -178,21 +207,22 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         dogBarkCooldown = 1.4f
         dogCatchTimer = 0f
 
-        // Start announcement: "দৌড়া পাগলা, দৌড়া!"
-        banglaAnnouncementText = "দৌড়া পাগলা, দৌড়া!"
-        banglaTextTimer = 2.5f
+        banglaSpeechCooldown = 0f
+        coinSpeechCooldown = 2.5f
+        dangerSpeechCooldown = 3.0f
         next10SecInterval = 10f
-        audioManager.speakBangla("দৌড়া পাগলা, দৌড়া!")
+        announceBangla("দৌড়া পাগলা দৌড়া!", duration = 2.5f, force = true)
 
-        spawnDistanceAccum = 0.35f // Spawn first pattern quickly
+        spawnDistanceAccum = 0.36f
         lastSafeLane = LANE_CENTER
         frameTick++
 
-        audioManager.startBackgroundMusic()
+        audioManager.startBackgroundMusic(AudioManager.AudioMode.CITY_RUN)
         audioManager.playSoundEffect("dog_bark")
     }
 
     fun updateGame(deltaTimeSeconds: Float = 1f / 60f) {
+        if (isPaused) return
         val dt = deltaTimeSeconds.coerceIn(0.001f, 0.05f)
         animTime += dt
         frameTick++
@@ -203,20 +233,20 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
                 banglaAnnouncementText = ""
             }
         }
-
-        if (hornCooldownTimer > 0f) {
-            hornCooldownTimer -= dt
-        }
+        if (banglaSpeechCooldown > 0f) banglaSpeechCooldown = (banglaSpeechCooldown - dt).coerceAtLeast(0f)
+        if (coinSpeechCooldown > 0f) coinSpeechCooldown = (coinSpeechCooldown - dt).coerceAtLeast(0f)
+        if (dangerSpeechCooldown > 0f) dangerSpeechCooldown = (dangerSpeechCooldown - dt).coerceAtLeast(0f)
+        if (invulnerableTimer > 0f) invulnerableTimer = (invulnerableTimer - dt).coerceAtLeast(0f)
+        if (hornCooldownTimer > 0f) hornCooldownTimer = (hornCooldownTimer - dt).coerceAtLeast(0f)
 
         updateParticles(dt)
 
         if (runnerState == RunnerState.GAME_OVER) return
 
-        // Power-Up Duration Management (Strict 25 Seconds limit)
+        // Power-Up Duration Management (25 seconds)
         if (activePowerUp != null) {
             powerUpTimeRemaining -= dt
             if (activePowerUp == PowerUpType.JETPACK) {
-                // Elevate player smoothly into flying height
                 playerY = (playerY + 4.5f * dt).coerceAtMost(0.75f)
             }
             if (powerUpTimeRemaining <= 0f) {
@@ -238,39 +268,36 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         if (runnerState == RunnerState.RUNNING || runnerState == RunnerState.JUMPING || runnerState == RunnerState.DUCKING) {
             if (animTime >= next10SecInterval) {
                 next10SecInterval += 10f
-                banglaAnnouncementText = "আরও জোরে!"
-                banglaTextTimer = 2.0f
-                audioManager.speakBangla("আরও জোরে!")
+                announceBangla("আরও জোরে!", duration = 2.0f)
             }
         }
 
-        // 1. AVI Dog Initial Chase Sequence (~4.5s at start, then leaves normal gameplay)
-        if (dogChasingAtStart && (runnerState != RunnerState.TRIPPED) && (runnerState != RunnerState.CAUGHT_BY_DOG)) {
+        // 1. AVI Dog Initial Chase Sequence (~4.5s at start, then falls behind)
+        if (dogChasingAtStart && runnerState != RunnerState.TRIPPED && runnerState != RunnerState.CAUGHT_BY_DOG) {
             dogStartTimer -= dt
             dogBarkCooldown -= dt
             if (dogBarkCooldown <= 0f) {
                 audioManager.playSoundEffect("dog_bark")
                 dogBarkCooldown = 1.6f
             }
-            dogZ = PLAYER_Z + 0.095f + kotlin.math.sin(animTime * 5f) * 0.012f
+            dogZ = PLAYER_Z + 0.095f + sin(animTime * 5f) * 0.012f
             if (dogStartTimer <= 0f) {
                 dogChasingAtStart = false
             }
         } else if (!dogChasingAtStart && runnerState != RunnerState.TRIPPED && runnerState != RunnerState.CAUGHT_BY_DOG) {
-            // AVI falls behind and disappears offscreen
             if (dogZ < 1.35f) {
                 dogZ += 0.35f * dt
             }
         }
 
-        // 2. Tripped -> AVI returns from behind -> Runs toward player -> Catches player -> Game Over
+        // 2. Tripped -> AVI rushes forward -> Catches player -> Game Over
         if (runnerState == RunnerState.TRIPPED) {
-            dogZ -= 0.48f * dt
+            dogZ -= 0.52f * dt
             if (dogZ <= PLAYER_Z + 0.03f) {
                 dogZ = PLAYER_Z + 0.03f
                 runnerState = RunnerState.CAUGHT_BY_DOG
                 audioManager.playSoundEffect("dog_catch")
-                dogCatchTimer = 0.65f
+                dogCatchTimer = 0.70f
             }
             return
         }
@@ -283,9 +310,9 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             return
         }
 
-        // 3. Smooth Lane Visual Interpolation (strictly locked to playerLane 0..2)
+        // 3. Smooth Lane Visual Interpolation
         val targetLaneFloat = playerLane.toFloat()
-        val smoothFactor = 1f - exp(-18f * dt)
+        val smoothFactor = 1f - exp(-22f * dt)
         val laneDelta = targetLaneFloat - visualLanePos
         visualLanePos += laneDelta * smoothFactor
         if (abs(targetLaneFloat - visualLanePos) < 0.004f) {
@@ -296,7 +323,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         // 4. Smooth Jump & Slide Physics (when not flying)
         if (activePowerUp != PowerUpType.JETPACK) {
             if (playerY > 0f || playerVelocityY > 0f) {
-                playerVelocityY -= 7.8f * dt
+                playerVelocityY -= 8.2f * dt
                 playerY += playerVelocityY * dt
                 if (playerY <= 0f) {
                     playerY = 0f
@@ -329,34 +356,44 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
         val metersPerSecond = 12f + (runSpeedZ - 0.42f + speedBoost) * 28f
         distanceMeters += metersPerSecond * dt
-        runSpeedZ = (0.42f + (distanceMeters / 950f)).coerceAtMost(0.82f)
+        runSpeedZ = (0.42f + (distanceMeters / 1000f)).coerceAtMost(0.82f)
         score = (distanceMeters * 2f).toInt() + (coinsCollected * 10)
 
         // 6. Fair Spawning based on Z-travel distance
         spawnDistanceAccum += (runSpeedZ + speedBoost) * dt
-        val minSpawnGapZ = (0.46f - (runSpeedZ - 0.42f) * 0.16f).coerceIn(0.32f, 0.46f)
+        val minSpawnGapZ = (0.48f - (runSpeedZ - 0.42f) * 0.16f).coerceIn(0.35f, 0.48f)
         if (spawnDistanceAccum >= minSpawnGapZ) {
             spawnDistanceAccum = 0f
             spawnFairPattern()
         }
 
-        // 7. Update Obstacles & Accurate Collision Detection
+        // 7. Swept Obstacle Collision Detection (eliminates tunneling & false deaths)
         val dz = (runSpeedZ + speedBoost) * dt
         var collidedThisFrame = false
 
         val updatedObstacles = ArrayList<RunObstacle>(obstacles.size)
         for (obs in obstacles) {
-            val nextZ = obs.z + dz
+            val prevZ = obs.z
+            val nextZ = prevZ + dz
             var passed = obs.passed
 
+            // Approaching danger Bengali alert: "সাবধানে!"
+            if (!passed && dangerSpeechCooldown <= 0f && obs.laneIndex == playerLane && nextZ in 0.46f..0.60f && invulnerableTimer <= 0f) {
+                dangerSpeechCooldown = 8.0f
+                announceBangla("সাবধানে!", duration = 1.6f)
+            }
+
             if (!collidedThisFrame && !passed) {
-                if (obs.laneIndex == playerLane && abs(nextZ - PLAYER_Z) <= COLLISION_HALF_DEPTH) {
+                val minZ = PLAYER_Z - obs.type.halfDepthZ
+                val maxZ = PLAYER_Z + obs.type.halfDepthZ
+                val overlapsPlayerZ = (nextZ >= minZ) && (prevZ <= maxZ)
+
+                if (obs.laneIndex == playerLane && overlapsPlayerZ && invulnerableTimer <= 0f) {
                     val hit = if (activePowerUp == PowerUpType.JETPACK) {
-                        // Flying high avoids ground obstacles! Only overhead signs hit
-                        obs.type == ObstacleType.OVERHEAD_SIGN && playerY < 0.60f
+                        obs.type == ObstacleType.OVERHEAD_SIGN && playerY < 0.58f
                     } else {
                         when (obs.type) {
-                            ObstacleType.BUS -> true
+                            ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK -> true
                             ObstacleType.CNG, ObstacleType.RICKSHAW, ObstacleType.BARRIER -> {
                                 playerY < obs.type.jumpClearance
                             }
@@ -368,11 +405,10 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
 
                     if (hit) {
                         collidedThisFrame = true
-                        onPlayerHitObstacle()
-                    } else {
                         passed = true
+                        onPlayerHitObstacle()
                     }
-                } else if (nextZ > PLAYER_Z + COLLISION_HALF_DEPTH) {
+                } else if (nextZ > maxZ) {
                     passed = true
                 }
             }
@@ -383,19 +419,25 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
         obstacles = updatedObstacles
 
-        // 8. Update Coins & Collection
+        // 8. Swept Coin Collection
         val updatedCoins = ArrayList<RunCoin>(coins.size)
         for (coin in coins) {
-            val nextZ = coin.z + dz
+            val prevZ = coin.z
+            val nextZ = prevZ + dz
             var collected = coin.collected
 
-            if (!collected && coin.laneIndex == playerLane && abs(nextZ - PLAYER_Z) <= COIN_HALF_DEPTH) {
+            val overlapsCoinZ = (nextZ >= PLAYER_Z - COIN_HALF_DEPTH) && (prevZ <= PLAYER_Z + COIN_HALF_DEPTH)
+            if (!collected && coin.laneIndex == playerLane && overlapsCoinZ) {
                 val verticalDist = abs(playerY - coin.heightOffset)
                 if (verticalDist < 0.65f || activePowerUp == PowerUpType.JETPACK) {
                     collected = true
                     coinsCollected++
                     audioManager.playSoundEffect("coin")
                     spawnDustParticles(coin.laneIndex.toFloat(), nextZ, Color(0xFFFFD700), 6)
+                    if (coinSpeechCooldown <= 0f && coinsCollected % 6 == 1) {
+                        coinSpeechCooldown = 9.0f
+                        announceBangla("কয়েন ধর!", duration = 1.5f)
+                    }
                 }
             }
 
@@ -405,13 +447,15 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
         coins = updatedCoins
 
-        // 9. Update Power-Up Pickups & Collection
+        // 9. Swept Power-Up Pickup Collection
         val updatedPowerUps = ArrayList<RunPowerUp>(powerUps.size)
         for (pup in powerUps) {
-            val nextZ = pup.z + dz
+            val prevZ = pup.z
+            val nextZ = prevZ + dz
             var collected = pup.collected
 
-            if (!collected && pup.laneIndex == playerLane && abs(nextZ - PLAYER_Z) <= POWERUP_HALF_DEPTH) {
+            val overlapsPupZ = (nextZ >= PLAYER_Z - POWERUP_HALF_DEPTH) && (prevZ <= PLAYER_Z + POWERUP_HALF_DEPTH)
+            if (!collected && pup.laneIndex == playerLane && overlapsPupZ) {
                 collected = true
                 activatePowerUp(pup.type)
             }
@@ -430,9 +474,18 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 12)
 
         when (type) {
-            PowerUpType.MOTORBIKE -> audioManager.playSoundEffect("motorcycle_horn")
-            PowerUpType.BICYCLE -> audioManager.playSoundEffect("bicycle_bell")
-            PowerUpType.JETPACK -> audioManager.playSoundEffect("jetpack")
+            PowerUpType.MOTORBIKE -> {
+                audioManager.playSoundEffect("motorcycle_horn")
+                announceBangla("বাইক নিয়ে দে!", duration = 2.0f, force = true)
+            }
+            PowerUpType.BICYCLE -> {
+                audioManager.playSoundEffect("bicycle_bell")
+                announceBangla("সাইকেল চালা!", duration = 2.0f, force = true)
+            }
+            PowerUpType.JETPACK -> {
+                audioManager.playSoundEffect("jetpack")
+                announceBangla("উড়ে যা!", duration = 2.0f, force = true)
+            }
         }
     }
 
@@ -463,9 +516,15 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     }
 
     private fun onPlayerHitObstacle() {
-        // Hitting severe obstacle loses active vehicle/powerup
+        // Part 8: Valid collision ends active vehicle/flying power-up and returns player safely to normal running!
         if (activePowerUp != null) {
             deactivatePowerUp()
+            invulnerableTimer = 1.6f
+            runnerState = RunnerState.RUNNING
+            duckTimer = 0f
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 12)
+            audioManager.playSoundEffect("hit")
+            return
         }
 
         runnerState = RunnerState.TRIPPED
@@ -484,7 +543,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         lastSafeLane = safeLane
 
         val otherLanes = (0..2).filter { it != safeLane }
-        val blockCount = if (Random.nextFloat() < 0.55f) 1 else 2
+        val blockCount = if (Random.nextFloat() < 0.52f) 1 else 2
         val blockedLanes = otherLanes.shuffled().take(blockCount)
 
         val newObstacles = ArrayList<RunObstacle>(3)
@@ -523,12 +582,12 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             )
         }
 
-        obstacles += newObstacles
+        obstacles = obstacles + newObstacles
 
-        // Spawn 3 coins cleanly aligned inside safeLane
+        // Spawn 3 coins cleanly aligned inside safeLane (never inside obstacles)
         val newCoins = ArrayList<RunCoin>(3)
         for (i in 0..2) {
-            val coinZ = -i * 0.065f
+            val coinZ = -0.08f - i * 0.065f
             val hOffset = if (coinJumpArc && i == 0) 0.45f else 0f
             newCoins.add(
                 RunCoin(
@@ -541,14 +600,15 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
         coins = coins + newCoins
 
-        // Power-Up Spawn Chance (every ~400 meters or random roll)
+        // Power-Up Spawn Chance (guaranteed in safeLane or unblocked lane so it NEVER overlaps a bus/truck!)
         if (activePowerUp == null && powerUps.isEmpty() && Random.nextFloat() < 0.16f) {
-            val powerUpLane = (0..2).random()
+            val unblockedLanes = (0..2).filter { l -> blockedLanes.none { it == l } }
+            val powerUpLane = unblockedLanes.ifEmpty { listOf(safeLane) }.random()
             val powerUpType = PowerUpType.entries.toTypedArray().random()
             powerUps = powerUps + RunPowerUp(
                 id = nextPowerUpId++,
                 laneIndex = powerUpLane,
-                z = -0.12f,
+                z = -0.14f,
                 type = powerUpType
             )
         }
@@ -558,25 +618,28 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         val r = Random.nextFloat()
         return when (city) {
             CityType.DHAKA -> when {
-                r < 0.24f -> ObstacleType.RICKSHAW
-                r < 0.48f -> ObstacleType.CNG
-                r < 0.72f -> ObstacleType.BUS
-                r < 0.86f -> ObstacleType.OVERHEAD_SIGN
+                r < 0.20f -> ObstacleType.RICKSHAW
+                r < 0.40f -> ObstacleType.CNG
+                r < 0.60f -> ObstacleType.CAR
+                r < 0.78f -> ObstacleType.BUS
+                r < 0.90f -> ObstacleType.OVERHEAD_SIGN
                 else -> ObstacleType.BARRIER
             }
             CityType.RAJBARI -> when {
-                r < 0.34f -> ObstacleType.RICKSHAW
-                r < 0.56f -> ObstacleType.CNG
-                r < 0.76f -> ObstacleType.BARRIER
-                r < 0.90f -> ObstacleType.OVERHEAD_SIGN
+                r < 0.30f -> ObstacleType.RICKSHAW
+                r < 0.50f -> ObstacleType.CNG
+                r < 0.66f -> ObstacleType.CAR
+                r < 0.80f -> ObstacleType.BARRIER
+                r < 0.92f -> ObstacleType.OVERHEAD_SIGN
                 else -> ObstacleType.BUS
             }
             CityType.GAZIPUR -> when {
-                r < 0.30f -> ObstacleType.BUS
-                r < 0.54f -> ObstacleType.CNG
-                r < 0.74f -> ObstacleType.BARRIER
-                r < 0.90f -> ObstacleType.OVERHEAD_SIGN
-                else -> ObstacleType.RICKSHAW
+                r < 0.24f -> ObstacleType.TRUCK
+                r < 0.44f -> ObstacleType.BUS
+                r < 0.62f -> ObstacleType.CAR
+                r < 0.78f -> ObstacleType.CNG
+                r < 0.90f -> ObstacleType.BARRIER
+                else -> ObstacleType.OVERHEAD_SIGN
             }
         }
     }
@@ -631,7 +694,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         if ((runnerState == RunnerState.RUNNING || runnerState == RunnerState.DUCKING) && playerY <= 0.01f) {
             runnerState = RunnerState.JUMPING
             duckTimer = 0f
-            playerVelocityY = 3.6f
+            playerVelocityY = 3.85f
             playerY = 0.01f
             audioManager.playSoundEffect("jump")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
@@ -641,7 +704,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     fun duck() {
         if (activePowerUp == PowerUpType.JETPACK) return
         if (runnerState == RunnerState.JUMPING && playerY > 0f) {
-            playerVelocityY = -5.2f
+            playerVelocityY = -6.0f
             duckTimer = 0.65f
         } else if (runnerState == RunnerState.RUNNING && playerY <= 0.01f) {
             runnerState = RunnerState.DUCKING
@@ -652,6 +715,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
 
     private fun triggerGameOver() {
         runnerState = RunnerState.GAME_OVER
+        announceBangla("ওভি কুত্তা পায়ে কামড় দিয়েছে", duration = 3.5f, force = true)
         if (score > bestScore) {
             bestScore = score
             prefs.edit { putInt("city_run_best_score", score) }

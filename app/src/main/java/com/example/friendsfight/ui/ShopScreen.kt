@@ -96,7 +96,7 @@ fun ShopScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Upgrade your character attributes to maximize scores and coins in Bangla Run!",
+                text = "Upgrade your fighter's strength, defense, agility, and special energy for Fighting Mode & Bangla Run!",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.LightGray
             )

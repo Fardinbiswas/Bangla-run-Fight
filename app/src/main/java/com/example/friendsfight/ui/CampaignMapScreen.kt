@@ -200,6 +200,18 @@ fun LevelCard(
                     color = if (isUnlocked) Color.White else Color.Gray,
                     fontWeight = FontWeight.Bold
                 )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isBoss) Color(0xFFFF5252) else Color.Black.copy(alpha = 0.45f)
+                ) {
+                    Text(
+                        text = config.difficultyTier.label.take(4).uppercase(),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isUnlocked) Color(0xFFFFD700) else Color.Gray,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 if (!isUnlocked) {
                     Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = Color.Gray, modifier = Modifier.size(16.dp))
                 } else if (isBoss) {

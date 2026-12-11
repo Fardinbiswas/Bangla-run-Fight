@@ -1,0 +1,486 @@
+package com.example.friendsfight.engine3d
+
+import android.content.Context
+import android.graphics.*
+import android.opengl.GLES30
+import android.opengl.GLUtils
+import com.example.friendsfight.game.Fighter
+
+/**
+ * Generates high-resolution (512px–1024px) procedural PBR albedo textures on the GPU
+ * with mipmapping and sharp filtering. Uses zero real photographs.
+ */
+class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context) {
+    private val cache = HashMap<String, Int>()
+    private val createdIds = ArrayList<Int>()
+
+    fun getFaceTexture(fighter: Fighter): Int {
+        val key = "face_${fighter.id}"
+        cache[key]?.let { return it }
+        val tex = createProceduralFaceTexture(fighter)
+        cache[key] = tex
+        return tex
+    }
+
+    fun getTorsoTexture(fighter: Fighter): Int {
+        val key = "torso_${fighter.id}_${fighter.clothingStyle}"
+        cache[key]?.let { return it }
+        val tex = createTorsoTexture(fighter)
+        cache[key] = tex
+        return tex
+    }
+
+    fun getRoadTexture(): Int {
+        cache["road_hd"]?.let { return it }
+        val tex = createAsphaltRoadTexture()
+        cache["road_hd"] = tex
+        return tex
+    }
+
+    fun getArenaMatTexture(): Int {
+        cache["arena_mat_hd"]?.let { return it }
+        val tex = createArenaMatTexture()
+        cache["arena_mat_hd"] = tex
+        return tex
+    }
+
+    fun getWaterTexture(): Int {
+        cache["water_hd"]?.let { return it }
+        val tex = createWaterTexture()
+        cache["water_hd"] = tex
+        return tex
+    }
+
+    fun getCoinTexture(): Int {
+        cache["coin_hd"]?.let { return it }
+        val tex = createCoinTexture()
+        cache["coin_hd"] = tex
+        return tex
+    }
+
+    fun getBuildingFacadeTexture(): Int {
+        cache["building_hd"]?.let { return it }
+        val tex = createBuildingFacadeTexture()
+        cache["building_hd"] = tex
+        return tex
+    }
+
+    /**
+     * Generates a 512x512 natural skin-tone texture with subsurface warmth, cheek contour,
+     * eye-socket shading, and subtle facial hair where appropriate.
+     * Actual 3D eyes, brows, nose, and lips geometry sit cleanly on top of this skin map.
+     */
+    private fun createProceduralFaceTexture(fighter: Fighter): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val skinInt = toAndroidColor(fighter.skinTone)
+        c.drawColor(skinInt)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val isFemale = fighter.id in FEMALE_IDS
+        val hasStubble = fighter.id in setOf("fardin", "anik", "joy", "nakib")
+
+        // Natural facial subsurface radial warmth & jaw/temple shading
+        val shadeColor = darkenColor(skinInt, 0.84f)
+        val highlightColor = lightenColor(skinInt, 1.06f)
+        paint.shader = RadialGradient(
+            size * 0.5f, size * 0.48f, size * 0.46f,
+            intArrayOf(highlightColor, skinInt, shadeColor),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(size * 0.5f, size * 0.50f, size * 0.48f, paint)
+        paint.shader = null
+
+        // Subtle forehead & nose bridge T-zone highlight
+        paint.color = Color.argb(26, 255, 240, 224)
+        c.drawOval(RectF(212f, 128f, 300f, 200f), paint)
+        c.drawRoundRect(RectF(244f, 210f, 268f, 305f), 12f, 12f, paint)
+
+        // Subtle rosy cheek warmth
+        paint.color = Color.argb(if (isFemale) 48 else 24, 215, 92, 82)
+        c.drawOval(RectF(112f, 252f, 198f, 308f), paint)
+        c.drawOval(RectF(314f, 252f, 400f, 308f), paint)
+
+        // Soft eye-socket contour shadows
+        paint.color = Color.argb(38, 70, 35, 25)
+        c.drawOval(RectF(152f, 212f, 224f, 252f), paint)
+        c.drawOval(RectF(288f, 212f, 360f, 252f), paint)
+
+        // Nostril shading under sculpted 3D nose
+        paint.color = darkenColor(skinInt, 0.65f)
+        c.drawCircle(238f, 310f, 5.5f, paint)
+        c.drawCircle(274f, 310f, 5.5f, paint)
+
+        // Light trimmed mustache & jawline stubble for Fardin & male fighters
+        if (hasStubble) {
+            paint.color = Color.argb(if (fighter.id == "fardin") 78 else 55, 24, 20, 18)
+            c.drawRoundRect(RectF(208f, 326f, 304f, 344f), 8f, 8f, paint)
+            paint.color = Color.argb(38, 22, 18, 16)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 18f
+            c.drawArc(RectF(158f, 286f, 354f, 444f), 25f, 130f, false, paint)
+            paint.style = Paint.Style.FILL
+        }
+
+        // Subtle chin crease
+        paint.color = Color.argb(30, 80, 42, 32)
+        c.drawOval(RectF(228f, 382f, 284f, 396f), paint)
+
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    /**
+     * Generates crisp 1024x1024 clothing textures.
+     * Note: UV u=0.5 (x=512) maps to front chest (+Z); v=0 (y=0) maps to neckline.
+     */
+    private fun createTorsoTexture(fighter: Fighter): Int {
+        val size = 1024
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val primary = toAndroidColor(fighter.shirtColor)
+        val accent = toAndroidColor(fighter.accentColor)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        c.drawColor(primary)
+
+        // Fine athletic fabric weave
+        paint.color = Color.argb(14, 255, 255, 255)
+        paint.strokeWidth = 2f
+        for (i in 0 until size step 12) {
+            c.drawLine(i.toFloat(), 0f, i.toFloat(), size.toFloat(), paint)
+        }
+
+        when {
+            fighter.id == "fardin" || fighter.clothingStyle == "fardin_tracksuit" -> {
+                // Fardin's matte black athletic track jacket over black crew-neck tee
+                paint.color = Color.rgb(16, 17, 20)
+                c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+
+                // Subtle fabric seam lines & jacket placket
+                paint.color = Color.rgb(28, 30, 35)
+                c.drawRect(492f, 150f, 532f, 1000f, paint)
+
+                // Inner black t-shirt V-opening at top front
+                paint.color = Color.rgb(10, 10, 12)
+                val vOpen = Path().apply {
+                    moveTo(410f, 0f)
+                    lineTo(512f, 175f)
+                    lineTo(614f, 0f)
+                    close()
+                }
+                c.drawPath(vOpen, paint)
+
+                // Crisp white collar & lapel piping
+                paint.color = Color.rgb(245, 246, 250)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 10f
+                c.drawLine(408f, 6f, 512f, 178f, paint)
+                c.drawLine(616f, 6f, 512f, 178f, paint)
+
+                // Center zipper line & silver pull tab
+                paint.strokeWidth = 9f
+                c.drawLine(512f, 178f, 512f, 990f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.rgb(190, 198, 210)
+                c.drawRoundRect(RectF(500f, 220f, 524f, 258f), 4f, 4f, paint)
+
+                // Slanted white pocket zipper trims on left & right lower jacket
+                paint.color = Color.rgb(242, 244, 248)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 8f
+                c.drawLine(348f, 685f, 412f, 895f, paint)
+                c.drawLine(676f, 685f, 612f, 895f, paint)
+                paint.style = Paint.Style.FILL
+
+                // Ribbed black bottom hem
+                paint.color = Color.rgb(12, 12, 14)
+                c.drawRect(0f, 955f, size.toFloat(), size.toFloat(), paint)
+            }
+            fighter.id == "riya" || fighter.clothingStyle == "riya_brazil" -> {
+                // Riya's vibrant golden-yellow Brazil jersey
+                paint.color = Color.rgb(250, 206, 18)
+                c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+
+                // Subtle athletic jersey jacquard pattern
+                paint.color = Color.argb(18, 220, 165, 0)
+                for (y in 0 until size step 32) {
+                    c.drawLine(0f, y.toFloat(), size.toFloat(), y.toFloat(), paint)
+                }
+
+                // Deep green V-neck collar with yellow inner border
+                paint.color = Color.rgb(0, 128, 56)
+                val collar = Path().apply {
+                    moveTo(385f, 0f)
+                    lineTo(512f, 168f)
+                    lineTo(639f, 0f)
+                    close()
+                }
+                c.drawPath(collar, paint)
+                paint.color = Color.rgb(252, 216, 40)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 9f
+                c.drawLine(406f, 4f, 512f, 142f, paint)
+                c.drawLine(618f, 4f, 512f, 142f, paint)
+                paint.style = Paint.Style.FILL
+
+                // Brazil-style crest on left chest (viewer's right side of u=0.5)
+                paint.color = Color.rgb(0, 140, 62)
+                c.drawRoundRect(RectF(582f, 228f, 676f, 342f), 22f, 22f, paint)
+                paint.color = Color.rgb(255, 215, 0)
+                val diamond = Path().apply {
+                    moveTo(629f, 245f)
+                    lineTo(662f, 285f)
+                    lineTo(629f, 325f)
+                    lineTo(596f, 285f)
+                    close()
+                }
+                c.drawPath(diamond, paint)
+                paint.color = Color.rgb(0, 39, 118)
+                c.drawCircle(629f, 285f, 20f, paint)
+                // Gold stars above crest
+                paint.color = Color.rgb(0, 140, 62)
+                for (sx in floatArrayOf(602f, 616f, 629f, 642f, 656f)) {
+                    c.drawCircle(sx, 214f, 4.5f, paint)
+                }
+
+                // Right-chest dark green athletic swoosh & script emblem
+                paint.color = Color.rgb(0, 110, 48)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 12f
+                paint.strokeCap = Paint.Cap.ROUND
+                c.drawLine(368f, 272f, 442f, 244f, paint)
+                paint.strokeWidth = 6f
+                c.drawLine(360f, 328f, 456f, 314f, paint)
+                paint.style = Paint.Style.FILL
+
+                // Green side accent panels
+                paint.color = Color.rgb(0, 138, 60)
+                c.drawRect(140f, 520f, 196f, 1024f, paint)
+                c.drawRect(828f, 520f, 884f, 1024f, paint)
+            }
+            else -> {
+                // Distinct sharp athletic jacket / hoodie / top per character
+                paint.color = darkenColor(primary, 0.72f)
+                c.drawArc(RectF(392f, -56f, 632f, 136f), 0f, 180f, true, paint)
+                paint.color = accent
+                c.drawRect(310f, 376f, 714f, 446f, paint)
+                paint.color = Color.argb(80, 255, 255, 255)
+                c.drawCircle(512f, 310f, 48f, paint)
+            }
+        }
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createAsphaltRoadTexture(): Int {
+        val size = 1024
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(42, 46, 54))
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        // High-frequency crisp asphalt aggregate grain
+        var seed = 4242
+        for (i in 0 until 9500) {
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            val px = (seed % size).toFloat()
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            val py = (seed % size).toFloat()
+            val v = 32 + (seed % 42)
+            paint.color = Color.rgb(v, v + 3, v + 7)
+            c.drawRect(px, py, px + 3f, py + 3f, paint)
+        }
+
+        // Subtle darker lane wear tracks
+        paint.color = Color.argb(42, 16, 18, 22)
+        for (laneIdx in 0..2) {
+            val cx = size * ((laneIdx + 0.5f) / 3f)
+            c.drawRect(cx - 56f, 0f, cx - 22f, size.toFloat(), paint)
+            c.drawRect(cx + 22f, 0f, cx + 56f, size.toFloat(), paint)
+        }
+
+        // Sharp yellow highway edge lines with dark border contrast
+        paint.color = Color.rgb(20, 22, 26)
+        c.drawRect(12f, 0f, 42f, size.toFloat(), paint)
+        c.drawRect(size - 42f, 0f, size - 12f, size.toFloat(), paint)
+        paint.color = Color.rgb(255, 206, 28)
+        c.drawRect(16f, 0f, 38f, size.toFloat(), paint)
+        c.drawRect(size - 38f, 0f, size - 16f, size.toFloat(), paint)
+
+        // Crisp bright white dashed lane dividers at 1/3 and 2/3
+        paint.color = Color.rgb(245, 248, 252)
+        for (divX in floatArrayOf(size / 3f, size * 2f / 3f)) {
+            c.drawRoundRect(RectF(divX - 11f, 56f, divX + 11f, 420f), 4f, 4f, paint)
+            c.drawRoundRect(RectF(divX - 11f, 568f, divX + 11f, 932f), 4f, 4f, paint)
+        }
+
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createBuildingFacadeTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(214, 218, 226))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // Concrete floor slabs
+        paint.color = Color.rgb(168, 174, 186)
+        for (y in 0 until size step 64) {
+            c.drawRect(0f, y.toFloat(), size.toFloat(), (y + 8).toFloat(), paint)
+        }
+
+        // Crisp architectural window grid with glass reflection & lit interiors
+        for (row in 0 until 8) {
+            for (col in 0 until 4) {
+                val wx = 28f + col * 120f
+                val wy = 16f + row * 64f
+                // Dark window frame
+                paint.color = Color.rgb(34, 42, 56)
+                c.drawRect(wx - 4f, wy - 4f, wx + 80f, wy + 44f, paint)
+                // Glass pane (mix of warm lit & sky-tinted)
+                val lit = (row + col * 3) % 4 == 0
+                paint.color = if (lit) Color.rgb(255, 224, 128) else Color.rgb(86, 138, 178)
+                c.drawRect(wx, wy, wx + 76f, wy + 40f, paint)
+                // Diagonal window gleam
+                paint.color = Color.argb(85, 255, 255, 255)
+                c.drawLine(wx + 8f, wy + 34f, wx + 32f, wy + 6f, paint)
+            }
+        }
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createArenaMatTexture(): Int {
+        val size = 1024
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(24, 34, 62))
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = RadialGradient(
+            size * 0.5f, size * 0.5f, size * 0.48f,
+            intArrayOf(Color.rgb(62, 86, 142), Color.rgb(32, 44, 82), Color.rgb(16, 22, 42)),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+        paint.shader = null
+
+        // Crisp subtle canvas grid
+        paint.color = Color.argb(24, 255, 255, 255)
+        paint.strokeWidth = 2f
+        for (i in 0 until size step 64) {
+            c.drawLine(i.toFloat(), 0f, i.toFloat(), size.toFloat(), paint)
+            c.drawLine(0f, i.toFloat(), size.toFloat(), i.toFloat(), paint)
+        }
+
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.rgb(233, 69, 96)
+        paint.strokeWidth = 18f
+        c.drawRect(44f, 44f, size - 44f, size - 44f, paint)
+
+        paint.color = Color.rgb(255, 215, 0)
+        paint.strokeWidth = 12f
+        c.drawCircle(size * 0.5f, size * 0.5f, 220f, paint)
+        paint.color = Color.argb(110, 0, 229, 255)
+        paint.strokeWidth = 6f
+        c.drawCircle(size * 0.5f, size * 0.5f, 305f, paint)
+
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createWaterTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(16, 128, 198))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.strokeCap = Paint.Cap.ROUND
+        for (y in 16 until size step 28) {
+            val offset = (y * 17) % 96
+            paint.color = Color.argb(85, 190, 238, 255)
+            paint.strokeWidth = 4f
+            c.drawLine(offset.toFloat(), y.toFloat(), offset + 86f, y.toFloat(), paint)
+            paint.color = Color.argb(45, 6, 68, 120)
+            c.drawLine((offset + 210f) % size, (y + 12).toFloat(), ((offset + 295f) % size), (y + 12).toFloat(), paint)
+        }
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createCoinTexture(): Int {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(255, 212, 32))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.rgb(206, 124, 0)
+        paint.strokeWidth = 16f
+        c.drawCircle(128f, 128f, 92f, paint)
+        paint.color = Color.rgb(255, 248, 178)
+        paint.strokeWidth = 8f
+        c.drawCircle(128f, 128f, 64f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(218, 138, 0)
+        c.drawRoundRect(RectF(114f, 80f, 142f, 176f), 8f, 8f, paint)
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun uploadBitmap(bmp: Bitmap, repeat: Boolean): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val id = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        val wrap = if (repeat) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        bmp.recycle()
+        createdIds.add(id)
+        return id
+    }
+
+    fun releaseAll() {
+        if (createdIds.isNotEmpty()) {
+            GLES30.glDeleteTextures(createdIds.size, createdIds.toIntArray(), 0)
+            createdIds.clear()
+        }
+        cache.clear()
+    }
+
+    companion object {
+        private val FEMALE_IDS = setOf("riya", "afifa", "fatema", "muniya", "mitu", "edhita")
+
+        fun toAndroidColor(c: androidx.compose.ui.graphics.Color): Int {
+            return Color.argb(
+                (c.alpha * 255).toInt().coerceIn(0, 255),
+                (c.red * 255).toInt().coerceIn(0, 255),
+                (c.green * 255).toInt().coerceIn(0, 255),
+                (c.blue * 255).toInt().coerceIn(0, 255)
+            )
+        }
+
+        fun darkenColor(color: Int, factor: Float): Int {
+            return Color.argb(
+                Color.alpha(color),
+                (Color.red(color) * factor).toInt().coerceIn(0, 255),
+                (Color.green(color) * factor).toInt().coerceIn(0, 255),
+                (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+            )
+        }
+
+        fun lightenColor(color: Int, factor: Float): Int {
+            return Color.argb(
+                Color.alpha(color),
+                (Color.red(color) * factor).toInt().coerceIn(0, 255),
+                (Color.green(color) * factor).toInt().coerceIn(0, 255),
+                (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+            )
+        }
+    }
+}

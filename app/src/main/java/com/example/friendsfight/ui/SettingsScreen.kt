@@ -3,8 +3,10 @@ package com.example.friendsfight.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -29,8 +31,12 @@ fun SettingsScreen(
     val context = LocalContext.current
     val repository = remember { PlayerStatsRepository(context) }
     val audioManager = remember { AudioManager(context) }
+
     var musicMuted by remember { mutableStateOf(audioManager.isMusicMuted()) }
     var soundMuted by remember { mutableStateOf(audioManager.isSoundMuted()) }
+    var musicVolume by remember { mutableFloatStateOf(audioManager.getMusicVolume()) }
+    var sfxVolume by remember { mutableFloatStateOf(audioManager.getSfxVolume()) }
+    var voiceVolume by remember { mutableFloatStateOf(audioManager.getVoiceVolume()) }
 
     var playerName by remember { mutableStateOf(repository.getPlayerName() ?: "Player") }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -51,7 +57,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter your new display name throughout the game:",
+                        text = "Enter your display name throughout the game:",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.LightGray
                     )
@@ -59,7 +65,7 @@ fun SettingsScreen(
                         value = editedNameInput,
                         onValueChange = { editedNameInput = it },
                         singleLine = true,
-                        placeholder = { Text("e.g. Fardin, Rahim") },
+                        placeholder = { Text("e.g. Fardin, Riya") },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color(0xFFFFD700),
                             unfocusedBorderColor = Color.Gray,
@@ -98,9 +104,9 @@ fun SettingsScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0F0C29),
-                        Color(0xFF302B63),
-                        Color(0xFF24243E)
+                        Color(0xFF0A0D1E),
+                        Color(0xFF192244),
+                        Color(0xFF121629)
                     )
                 )
             )
@@ -110,6 +116,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .systemBarsPadding()
                 .padding(16.dp)
+                .verticalScroll(rememberScrollState())
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -120,31 +127,31 @@ fun SettingsScreen(
                     onClick = onBack,
                     modifier = Modifier
                         .size(40.dp)
-                        .background(Color(0xFF1f4068), CircleShape)
+                        .background(Color(0xFF1F4068), CircleShape)
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Text(
-                    text = "SETTINGS & PROFILE",
+                    text = "SETTINGS & AUDIO",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color(0xFFFFD700),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Player Profile Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1a1a2e)),
-                border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.5f))
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF161D36)),
+                border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.55f))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -161,7 +168,7 @@ fun SettingsScreen(
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier
-                                    .padding(8.dp)
+                                    .padding(10.dp)
                                     .size(24.dp)
                             )
                         }
@@ -191,24 +198,25 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("EDIT NAME", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("EDIT", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // Audio Controls & Volume Sliders
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1a1a2e)),
-                border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.5f))
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF161D36)),
+                border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.55f))
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -223,7 +231,7 @@ fun SettingsScreen(
                             )
                             Column {
                                 Text(text = "Background Music", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                                Text(text = "Play immersive battle soundtracks", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                Text(text = "Action & running soundtracks", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                             }
                         }
                         Switch(
@@ -232,11 +240,21 @@ fun SettingsScreen(
                                 musicMuted = !isChecked
                                 audioManager.setMusicMuted(musicMuted)
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFD700), checkedTrackColor = Color(0xFFe94560))
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFD700), checkedTrackColor = Color(0xFFE94560))
                         )
                     }
 
-                    HorizontalDivider(color = Color.DarkGray)
+                    VolumeSliderRow(
+                        label = "Music Volume",
+                        value = musicVolume,
+                        enabled = !musicMuted,
+                        onValueChange = {
+                            musicVolume = it
+                            audioManager.setMusicVolume(it)
+                        }
+                    )
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -250,8 +268,8 @@ fun SettingsScreen(
                                 tint = Color(0xFFFFD700)
                             )
                             Column {
-                                Text(text = "Sound Effects", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                                Text(text = "Punch, kick, and special move audio", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                Text(text = "Sound Effects & Voice", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(text = "Combat hits, horns & Bengali voice", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                             }
                         }
                         Switch(
@@ -260,11 +278,74 @@ fun SettingsScreen(
                                 soundMuted = !isChecked
                                 audioManager.setSoundMuted(soundMuted)
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFD700), checkedTrackColor = Color(0xFFe94560))
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFD700), checkedTrackColor = Color(0xFFE94560))
                         )
+                    }
+
+                    VolumeSliderRow(
+                        label = "SFX Volume",
+                        value = sfxVolume,
+                        enabled = !soundMuted,
+                        onValueChange = {
+                            sfxVolume = it
+                            audioManager.setSfxVolume(it)
+                        }
+                    )
+
+                    VolumeSliderRow(
+                        label = "Bengali Voice Volume",
+                        value = voiceVolume,
+                        enabled = !soundMuted,
+                        onValueChange = {
+                            voiceVolume = it
+                            audioManager.setVoiceVolume(it)
+                        }
+                    )
+
+                    Button(
+                        onClick = {
+                            audioManager.playSoundEffect("powerup_pickup")
+                            audioManager.speakBangla("দৌড়া পাগলা দৌড়া!")
+                        },
+                        enabled = !soundMuted,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("TEST BENGALI VOICE & SFX", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VolumeSliderRow(
+    label: String,
+    value: Float,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelLarge, color = if (enabled) Color.White else Color.Gray)
+            Text(text = "${(value * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = Color(0xFFFFD700))
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = Color(0xFFFFD700),
+                activeTrackColor = Color(0xFFE94560),
+                inactiveTrackColor = Color.DarkGray
+            )
+        )
     }
 }

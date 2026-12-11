@@ -1,0 +1,543 @@
+package com.example.friendsfight.engine3d
+
+import androidx.compose.ui.graphics.Color
+import com.example.friendsfight.game.Fighter
+
+/**
+ * Renders an articulated, photo-textured 3D human character using the 17-joint skeletal hierarchy.
+ * All GPU meshes are constructed once per GL context and reused across frames with zero allocations.
+ */
+class HumanCharacter3DRenderer(private val textures: TextureManager) {
+    private val headMale = MeshPrimitives.createSculptedHead(isFemale = false)
+    private val headFemale = MeshPrimitives.createSculptedHead(isFemale = true)
+    private val torsoMale = MeshPrimitives.createSculptedTorso(isFemale = false, height = 0.52f)
+    private val torsoFemale = MeshPrimitives.createSculptedTorso(isFemale = true, height = 0.49f)
+    private val collarMesh = MeshPrimitives.createJacketCollar()
+
+    private val neckMesh = MeshPrimitives.createTaperedLimb(0.044f, 0.044f, 0.042f, 0.042f, 0.050f, 0.048f, 0.10f, upward = true)
+    private val upperArmMesh = MeshPrimitives.createTaperedLimb(0.054f, 0.054f, 0.048f, 0.048f, 0.040f, 0.040f, 0.27f)
+    private val forearmMesh = MeshPrimitives.createTaperedLimb(0.039f, 0.039f, 0.035f, 0.035f, 0.027f, 0.027f, 0.25f)
+    private val handMesh = MeshPrimitives.createHand()
+
+    private val thighFittedMesh = MeshPrimitives.createTaperedLimb(0.080f, 0.082f, 0.072f, 0.074f, 0.056f, 0.058f, 0.41f)
+    private val shinFittedMesh = MeshPrimitives.createTaperedLimb(0.054f, 0.056f, 0.052f, 0.056f, 0.038f, 0.040f, 0.40f)
+
+    // Wide-leg pleated trouser silhouette for Riya (Image 2)
+    private val thighWideMesh = MeshPrimitives.createTaperedLimb(0.094f, 0.096f, 0.092f, 0.094f, 0.088f, 0.090f, 0.41f)
+    private val shinWideMesh = MeshPrimitives.createTaperedLimb(0.088f, 0.090f, 0.090f, 0.092f, 0.088f, 0.090f, 0.40f)
+
+    private val sneakerMesh = MeshPrimitives.createFootwear(isSandal = false)
+    private val sandalMesh = MeshPrimitives.createFootwear(isSandal = true)
+
+    private val sunglassesMesh = MeshPrimitives.createSunglasses()
+    private val watchMesh = MeshPrimitives.createWatch()
+    private val unitCube = MeshPrimitives.createUnitCube()
+    private val unitSphere = MeshPrimitives.createUnitSphere(10, 14)
+
+    private val hairCache = HashMap<String, Mesh3D>()
+
+    private fun getHairMesh(style: String): Mesh3D {
+        return hairCache.getOrPut(style) { MeshPrimitives.createHairMesh(style) }
+    }
+
+    fun drawCharacter(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        fighter: Fighter,
+        pose: SkeletalPose3D,
+        worldX: Float,
+        worldY: Float,
+        worldZ: Float,
+        yawDeg: Float,
+        scale: Float,
+        isHurtFlash: Boolean = false,
+        showFardinAura: Boolean = false,
+        animTime: Float = 0f
+    ) {
+        val isFardin = fighter.id == "fardin"
+        val isRiya = fighter.id == "riya"
+        val isFemale = isRiya || fighter.id in FEMALE_IDS
+
+        val skin = fighter.skinTone
+        val top = fighter.shirtColor
+        val pants = fighter.pantsColor
+        val accent = fighter.accentColor
+        val hair = fighter.hairColor
+
+        val faceTex = textures.getFaceTexture(fighter)
+        val torsoTex = textures.getTorsoTexture(fighter)
+
+        // Draw grounded soft contact shadow at worldY = 0
+        drawContactShadow(shader, stack, vpMatrix, worldX, worldZ, worldY, scale)
+
+        stack.push()
+        stack.translate(worldX, worldY, worldZ)
+        stack.rotate(yawDeg, 0f, 1f, 0f)
+        stack.scale(scale, scale, scale)
+
+        // Hip root height above feet (~0.85m anatomical leg length)
+        val hipBaseY = 0.85f + pose.pelvisY
+        stack.translate(0f, hipBaseY, 0f)
+        stack.rotateEulerZYX(pose.pelvisRx, pose.pelvisRy, pose.pelvisRz)
+
+        // --- PELVIS & BELT ---
+        val pelvisR = if (isHurtFlash) 0.9f else pants.red
+        val pelvisG = if (isHurtFlash) 0.2f else pants.green
+        val pelvisB = if (isHurtFlash) 0.2f else pants.blue
+        shader.setMaterial(pelvisR, pelvisG, pelvisB, roughness = 0.72f)
+        stack.push()
+        stack.scale(0.28f, 0.14f, 0.20f)
+        unitSphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+
+        // Belt / waistband (gold buckle for Riya, clean athletic band for others)
+        stack.push()
+        stack.translate(0f, 0.055f, 0f)
+        shader.setMaterial(
+            if (isRiya) 0.22f else accent.red * 0.8f,
+            if (isRiya) 0.13f else accent.green * 0.8f,
+            if (isRiya) 0.10f else accent.blue * 0.8f,
+            roughness = 0.45f
+        )
+        stack.push()
+        stack.scale(0.285f, 0.042f, 0.215f)
+        unitCube.draw(shader, stack, vpMatrix)
+        stack.pop()
+        if (isRiya || isFardin) {
+            shader.setMaterial(0.95f, 0.78f, 0.22f, roughness = 0.22f, metallic = 0.85f)
+            stack.translate(0f, 0f, 0.112f)
+            stack.scale(0.052f, 0.040f, 0.015f)
+            unitCube.draw(shader, stack, vpMatrix)
+        }
+        stack.pop()
+
+        // --- LEGS ---
+        val thighMesh = if (isRiya) thighWideMesh else thighFittedMesh
+        val shinMesh = if (isRiya) shinWideMesh else shinFittedMesh
+        val footMesh = if (isRiya) sandalMesh else sneakerMesh
+
+        drawLeg(
+            shader, stack, vpMatrix,
+            isLeft = true,
+            hipRx = pose.lHipRx, hipRy = pose.lHipRy, hipRz = pose.lHipRz,
+            kneeRx = pose.lKneeRx, ankleRx = pose.lAnkleRx,
+            thighMesh = thighMesh, shinMesh = shinMesh, footMesh = footMesh,
+            pantsColor = pants, isFardin = isFardin, isRiya = isRiya
+        )
+        drawLeg(
+            shader, stack, vpMatrix,
+            isLeft = false,
+            hipRx = pose.rHipRx, hipRy = pose.rHipRy, hipRz = pose.rHipRz,
+            kneeRx = pose.rKneeRx, ankleRx = pose.rAnkleRx,
+            thighMesh = thighMesh, shinMesh = shinMesh, footMesh = footMesh,
+            pantsColor = pants, isFardin = isFardin, isRiya = isRiya
+        )
+
+        // --- SPINE / TORSO / HEAD / ARMS ---
+        stack.push()
+        stack.translate(0f, 0.04f, 0f)
+        stack.rotateEulerZYX(pose.spineRx, pose.spineRy, pose.spineRz)
+
+        // Torso with photo/custom clothing texture
+        val emissiveGlow = if (showFardinAura && isFardin) 0.10f else 0f
+        shader.setMaterial(
+            r = if (isHurtFlash) 1.0f else 1.0f,
+            g = if (isHurtFlash) 0.45f else 1.0f,
+            b = if (isHurtFlash) 0.45f else 1.0f,
+            roughness = 0.68f,
+            emissiveR = emissiveGlow,
+            emissiveG = emissiveGlow * 0.75f,
+            textureId = torsoTex
+        )
+        val torsoMesh = if (isFemale) torsoFemale else torsoMale
+        torsoMesh.draw(shader, stack, vpMatrix)
+
+        // Fardin standing track jacket collar
+        if (isFardin) {
+            stack.push()
+            stack.translate(0f, 0.485f, 0f)
+            shader.setMaterial(0.08f, 0.08f, 0.10f, roughness = 0.62f)
+            collarMesh.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // --- NECK & SCULPTED HEAD ---
+        val shoulderHeight = if (isFemale) 0.47f else 0.50f
+        stack.push()
+        stack.translate(0f, shoulderHeight, 0f)
+        // Neck uses pure skin tone
+        shader.setMaterial(skin.red, skin.green, skin.blue, roughness = 0.58f)
+        neckMesh.draw(shader, stack, vpMatrix)
+
+        stack.translate(0f, 0.075f, 0f)
+        stack.rotateEulerZYX(pose.headRx, pose.headRy, pose.headRz)
+
+        // Sculpted 3D Head with procedural skin shading
+        shader.setMaterial(
+            r = if (isHurtFlash) 1.0f else 1.0f,
+            g = if (isHurtFlash) 0.55f else 1.0f,
+            b = if (isHurtFlash) 0.55f else 1.0f,
+            roughness = 0.50f,
+            metallic = 0.02f,
+            textureId = faceTex
+        )
+        val headMesh = if (isFemale) headFemale else headMale
+        headMesh.draw(shader, stack, vpMatrix)
+
+        // Genuine 3D Sculpted Facial Features (3D eyeballs, irises, pupils, eyebrows, lips)
+        draw3DFacialGeometry(shader, stack, vpMatrix, fighter, isFemale)
+
+        // 3D Sculpted Hair
+        shader.setMaterial(hair.red, hair.green, hair.blue, roughness = 0.65f, metallic = 0.05f)
+        getHairMesh(fighter.hairStyle).draw(shader, stack, vpMatrix)
+
+        // Fardin's 3D wayfarer sunglasses (glossy frame + metallic hinges + dark reflective lenses)
+        if (isFardin) {
+            shader.setMaterial(0.05f, 0.06f, 0.08f, a = 0.90f, roughness = 0.12f, metallic = 0.45f)
+            sunglassesMesh.draw(shader, stack, vpMatrix)
+        }
+        stack.pop() // end head
+
+        // --- ARMS ---
+        val shoulderX = if (isFemale) 0.185f else 0.215f
+        val armY = shoulderHeight - 0.04f
+        drawArm(
+            shader, stack, vpMatrix,
+            isLeft = true, shoulderX = shoulderX, shoulderY = armY,
+            rx = pose.lShoulderRx, ry = pose.lShoulderRy, rz = pose.lShoulderRz,
+            elbowRx = pose.lElbowRx,
+            topColor = top, skinColor = skin, accentColor = accent,
+            isFardin = isFardin, isRiya = isRiya
+        )
+        drawArm(
+            shader, stack, vpMatrix,
+            isLeft = false, shoulderX = -shoulderX, shoulderY = armY,
+            rx = pose.rShoulderRx, ry = pose.rShoulderRy, rz = pose.rShoulderRz,
+            elbowRx = pose.rElbowRx,
+            topColor = top, skinColor = skin, accentColor = accent,
+            isFardin = isFardin, isRiya = isRiya
+        )
+
+        stack.pop() // end spine
+
+        // Optional golden boss aura ring around Fardin in fighting mode
+        if (showFardinAura && isFardin) {
+            val pulse = 1.0f + 0.08f * kotlin.math.sin(animTime * 5f)
+            stack.push()
+            stack.translate(0f, -hipBaseY + 0.02f, 0f)
+            stack.scale(0.85f * pulse, 0.02f, 0.85f * pulse)
+            shader.setMaterial(1.0f, 0.84f, 0.15f, a = 0.55f, roughness = 0.2f, emissiveR = 0.8f, emissiveG = 0.6f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        stack.pop() // end character root
+    }
+
+    private fun draw3DFacialGeometry(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        fighter: Fighter,
+        isFemale: Boolean
+    ) {
+        val eyeZ = if (isFemale) 0.092f else 0.098f
+        val eyeY = if (isFemale) 0.122f else 0.128f
+        val eyeX = if (isFemale) 0.034f else 0.036f
+
+        for (side in floatArrayOf(-1f, 1f)) {
+            val ex = side * eyeX
+            // Sclera
+            shader.setMaterial(0.95f, 0.95f, 0.97f, roughness = 0.18f)
+            stack.push()
+            stack.translate(ex, eyeY, eyeZ)
+            stack.scale(0.024f, 0.017f, 0.014f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Dark brown iris
+            shader.setMaterial(0.18f, 0.11f, 0.07f, roughness = 0.12f)
+            stack.push()
+            stack.translate(ex, eyeY, eyeZ + 0.006f)
+            stack.scale(0.013f, 0.013f, 0.008f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Black pupil
+            shader.setMaterial(0.02f, 0.02f, 0.02f, roughness = 0.08f)
+            stack.push()
+            stack.translate(ex, eyeY, eyeZ + 0.009f)
+            stack.scale(0.007f, 0.007f, 0.005f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Sculpted 3D eyebrow
+            shader.setMaterial(fighter.hairColor.red, fighter.hairColor.green, fighter.hairColor.blue, roughness = 0.7f)
+            stack.push()
+            stack.translate(ex, eyeY + 0.019f, eyeZ + 0.006f)
+            stack.rotate(side * -7f, 0f, 0f, 1f)
+            stack.scale(0.032f, if (isFemale) 0.006f else 0.009f, 0.010f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Upper eyelid crease / eyeliner for Riya & female fighters
+            if (isFemale) {
+                shader.setMaterial(0.06f, 0.05f, 0.06f, roughness = 0.4f)
+                stack.push()
+                stack.translate(ex, eyeY + 0.008f, eyeZ + 0.005f)
+                stack.scale(0.026f, 0.004f, 0.010f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+        }
+
+        // Sculpted 3D upper & lower lips
+        val lipY = if (isFemale) 0.056f else 0.058f
+        val lipZ = if (isFemale) 0.095f else 0.100f
+        if (isFemale) {
+            shader.setMaterial(0.72f, 0.28f, 0.30f, roughness = 0.38f)
+        } else {
+            shader.setMaterial(0.60f, 0.34f, 0.32f, roughness = 0.50f)
+        }
+        stack.push()
+        stack.translate(0f, lipY + 0.004f, lipZ)
+        stack.scale(if (isFemale) 0.038f else 0.042f, 0.009f, 0.014f)
+        unitSphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+        stack.push()
+        stack.translate(0f, lipY - 0.004f, lipZ - 0.001f)
+        stack.scale(if (isFemale) 0.034f else 0.038f, 0.009f, 0.013f)
+        unitSphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+    }
+
+    private fun drawLeg(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        isLeft: Boolean,
+        hipRx: Float, hipRy: Float, hipRz: Float,
+        kneeRx: Float, ankleRx: Float,
+        thighMesh: Mesh3D, shinMesh: Mesh3D, footMesh: Mesh3D,
+        pantsColor: Color,
+        isFardin: Boolean,
+        isRiya: Boolean
+    ) {
+        val hipX = if (isLeft) 0.095f else -0.095f
+        val sideSign = if (isLeft) 1f else -1f
+        stack.push()
+        stack.translate(hipX, -0.02f, 0f)
+        stack.rotateEulerZYX(hipRx, hipRy, hipRz)
+
+        // Thigh
+        shader.setMaterial(pantsColor.red, pantsColor.green, pantsColor.blue, roughness = 0.72f)
+        thighMesh.draw(shader, stack, vpMatrix)
+
+        // Fardin cargo pocket & white outer stripe on thigh
+        if (isFardin) {
+            shader.setMaterial(0.95f, 0.95f, 0.97f, roughness = 0.45f)
+            stack.push()
+            stack.translate(sideSign * 0.076f, -0.20f, 0f)
+            stack.scale(0.012f, 0.34f, 0.022f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Cargo pocket flap
+            shader.setMaterial(0.13f, 0.13f, 0.15f, roughness = 0.75f)
+            stack.push()
+            stack.translate(sideSign * 0.072f, -0.22f, 0.015f)
+            stack.scale(0.024f, 0.12f, 0.095f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        } else if (isRiya) {
+            // Riya's wide-leg trouser vertical front pleat fold
+            shader.setMaterial(pantsColor.red * 0.78f, pantsColor.green * 0.78f, pantsColor.blue * 0.78f, roughness = 0.78f)
+            stack.push()
+            stack.translate(0f, -0.18f, 0.088f)
+            stack.scale(0.014f, 0.34f, 0.018f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Shin
+        stack.translate(0f, -0.41f, 0f)
+        stack.rotateEulerZYX(kneeRx, 0f, 0f)
+        shader.setMaterial(pantsColor.red, pantsColor.green, pantsColor.blue, roughness = 0.72f)
+        shinMesh.draw(shader, stack, vpMatrix)
+
+        if (isFardin) {
+            shader.setMaterial(0.95f, 0.95f, 0.97f, roughness = 0.45f)
+            stack.push()
+            stack.translate(sideSign * 0.056f, -0.18f, 0f)
+            stack.scale(0.010f, 0.34f, 0.018f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Foot / Shoe
+        stack.translate(0f, -0.39f, 0f)
+        stack.rotateEulerZYX(ankleRx, 0f, 0f)
+        if (isRiya) {
+            // Riya's feet skin + white sandals
+            shader.setMaterial(0.92f, 0.92f, 0.94f, roughness = 0.38f)
+            footMesh.draw(shader, stack, vpMatrix)
+        } else {
+            shader.setMaterial(0.10f, 0.10f, 0.12f, roughness = 0.45f)
+            footMesh.draw(shader, stack, vpMatrix)
+            // Sneaker white sole accent
+            shader.setMaterial(0.92f, 0.92f, 0.94f, roughness = 0.55f)
+            stack.push()
+            stack.translate(0f, -0.052f, 0.045f)
+            stack.scale(0.090f, 0.014f, 0.224f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+        stack.pop()
+    }
+
+    private fun drawArm(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        isLeft: Boolean,
+        shoulderX: Float,
+        shoulderY: Float,
+        rx: Float, ry: Float, rz: Float,
+        elbowRx: Float,
+        topColor: Color,
+        skinColor: Color,
+        accentColor: Color,
+        isFardin: Boolean,
+        isRiya: Boolean
+    ) {
+        val sideSign = if (isLeft) 1f else -1f
+        val isShortSleeve = isRiya || !isFardin // Riya wears short-sleeve jersey; Fardin wears long track jacket
+        stack.push()
+        stack.translate(shoulderX, shoulderY, 0f)
+        stack.rotateEulerZYX(rx, ry, rz)
+
+        // Upper arm
+        shader.setMaterial(topColor.red, topColor.green, topColor.blue, roughness = 0.65f)
+        upperArmMesh.draw(shader, stack, vpMatrix)
+
+        if (isFardin) {
+            // Double white Adidas-style stripes down outer sleeve
+            shader.setMaterial(0.96f, 0.96f, 0.98f, roughness = 0.4f)
+            stack.push()
+            stack.translate(sideSign * 0.050f, -0.13f, -0.014f)
+            stack.scale(0.009f, 0.25f, 0.012f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+            stack.push()
+            stack.translate(sideSign * 0.050f, -0.13f, 0.014f)
+            stack.scale(0.009f, 0.25f, 0.012f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        } else if (isRiya) {
+            // Green Brazil sleeve cuff band
+            shader.setMaterial(accentColor.red, accentColor.green, accentColor.blue, roughness = 0.6f)
+            stack.push()
+            stack.translate(0f, -0.22f, 0f)
+            stack.scale(0.095f, 0.025f, 0.095f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Forearm
+        stack.translate(0f, -0.26f, 0f)
+        stack.rotateEulerZYX(elbowRx, 0f, 0f)
+        if (isFardin) {
+            // Fardin track jacket sleeves pushed slightly past mid-forearm
+            shader.setMaterial(topColor.red, topColor.green, topColor.blue, roughness = 0.65f)
+            forearmMesh.draw(shader, stack, vpMatrix)
+            shader.setMaterial(0.96f, 0.96f, 0.98f, roughness = 0.4f)
+            stack.push()
+            stack.translate(sideSign * 0.036f, -0.10f, -0.010f)
+            stack.scale(0.008f, 0.19f, 0.010f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+            stack.push()
+            stack.translate(sideSign * 0.036f, -0.10f, 0.010f)
+            stack.scale(0.008f, 0.19f, 0.010f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        } else if (isShortSleeve) {
+            shader.setMaterial(skinColor.red, skinColor.green, skinColor.blue, roughness = 0.56f)
+            forearmMesh.draw(shader, stack, vpMatrix)
+        } else {
+            shader.setMaterial(topColor.red, topColor.green, topColor.blue, roughness = 0.65f)
+            forearmMesh.draw(shader, stack, vpMatrix)
+        }
+
+        // Wrist accessories: Smartwatch on left wrist for Fardin & Riya; Yellow wristband on Riya's right wrist
+        if (isLeft && (isFardin || isRiya)) {
+            stack.push()
+            stack.translate(0f, -0.21f, 0f)
+            shader.setMaterial(0.10f, 0.10f, 0.12f, roughness = 0.25f, metallic = 0.6f)
+            watchMesh.draw(shader, stack, vpMatrix)
+            stack.pop()
+        } else if (!isLeft && isRiya) {
+            stack.push()
+            stack.translate(0f, -0.21f, 0f)
+            shader.setMaterial(0.98f, 0.82f, 0.08f, roughness = 0.45f)
+            stack.scale(0.072f, 0.022f, 0.072f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Hand
+        stack.translate(0f, -0.245f, 0f)
+        shader.setMaterial(skinColor.red, skinColor.green, skinColor.blue, roughness = 0.56f)
+        handMesh.draw(shader, stack, vpMatrix)
+
+        stack.pop()
+    }
+
+    private fun drawContactShadow(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        heightAboveGround: Float,
+        scale: Float
+    ) {
+        val hFactor = (1f - (heightAboveGround / 2.2f)).coerceIn(0.32f, 1f)
+        val r = 0.42f * scale * hFactor
+        stack.push()
+        stack.translate(x, 0.008f, z)
+        stack.scale(r, 0.005f, r * 0.78f)
+        shader.setMaterial(0.02f, 0.02f, 0.04f, a = 0.48f * hFactor, roughness = 1f)
+        unitSphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+    }
+
+    fun release() {
+        headMale.release()
+        headFemale.release()
+        torsoMale.release()
+        torsoFemale.release()
+        collarMesh.release()
+        neckMesh.release()
+        upperArmMesh.release()
+        forearmMesh.release()
+        handMesh.release()
+        thighFittedMesh.release()
+        shinFittedMesh.release()
+        thighWideMesh.release()
+        shinWideMesh.release()
+        sneakerMesh.release()
+        sandalMesh.release()
+        sunglassesMesh.release()
+        watchMesh.release()
+        unitCube.release()
+        unitSphere.release()
+        hairCache.values.forEach { it.release() }
+        hairCache.clear()
+    }
+
+    companion object {
+        private val FEMALE_IDS = setOf("riya", "afifa", "fatema", "muniya", "mitu", "edhita")
+    }
+}

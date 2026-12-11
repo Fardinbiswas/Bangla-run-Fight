@@ -45,8 +45,19 @@ fun MainMenuScreen(
 
     val context = LocalContext.current
     val repository = remember { PlayerStatsRepository(context) }
+    val levelRepo = remember { com.example.friendsfight.game.LevelRepository(context) }
     val playerName = repository.getPlayerName() ?: "Player"
     val totalCoins = repository.getTotalCoins()
+    val selectedId = repository.getSelectedCharacterId()
+    val selectedChar = remember(selectedId) {
+        com.example.friendsfight.game.getAllPlayableCharacters().find { it.id == selectedId }
+            ?: com.example.friendsfight.game.createRiya()
+    }
+    val bestRunScore = remember {
+        context.getSharedPreferences("friends_fight_prefs", android.content.Context.MODE_PRIVATE)
+            .getInt("city_run_best_score", 0)
+    }
+    val unlockedLvl = remember { levelRepo.getMaxUnlockedLevel() }
 
     Box(
         modifier = Modifier
@@ -54,9 +65,9 @@ fun MainMenuScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0F0C29),
-                        Color(0xFF302B63),
-                        Color(0xFF24243E)
+                        Color(0xFF0A0D1E),
+                        Color(0xFF192244),
+                        Color(0xFF121629)
                     )
                 )
             )
@@ -149,7 +160,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "FRIENDS FIGHT & BANGLA RUN",
+                    text = "BANGLA RUN & FRIENDS FIGHT",
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color(0xFFFFD700),
                     fontWeight = FontWeight.ExtraBold,
@@ -157,12 +168,42 @@ fun MainMenuScreen(
                 )
 
                 Text(
-                    text = "3D Bangladeshi Runner & Combat Showdown",
+                    text = "Next-Gen 3D Bangladeshi Runner & Combat Arena",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.LightGray,
                     textAlign = TextAlign.Center,
                     fontWeight = FontWeight.Bold
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Active 3D Hero + Stats Strip
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF161D36),
+                    border = BorderStroke(1.dp, selectedChar.accentColor.copy(alpha = 0.75f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CharacterAvatarBadge(character = selectedChar, modifier = Modifier.size(38.dp))
+                        Column {
+                            Text(
+                                text = "HERO: ${selectedChar.name.uppercase()}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Best Run: $bestRunScore  •  Campaign: Lv.$unlockedLvl/100",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF69F0AE)
+                            )
+                        }
+                    }
+                }
             }
 
             // Game Mode Buttons List

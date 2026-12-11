@@ -82,13 +82,13 @@ class PlayerStatsRepository(context: Context) {
         val attackLvl = getAttackLevel()
         val defenseLvl = getDefenseLevel()
 
-        val attackPower = (10f + (attackLvl * 2f)).coerceAtLeast(template.attackPower)
-        val defense = (0f + (defenseLvl * 1f)).coerceAtLeast(template.defense)
-        val maxHealth = 100f
-        val maxEnergy = 100f
+        val attackPower = template.attackPower + (attackLvl * 0.8f)
+        val defense = template.defense + (defenseLvl * 0.6f)
+        val maxHealth = template.maxHealth + (defenseLvl * 20f)
+        val maxEnergy = template.maxEnergy
 
         return template.copy(
-            name = displayName,
+            name = if (displayName == "Player") template.name else displayName,
             isPlayer = true,
             x = startX,
             y = 0f,

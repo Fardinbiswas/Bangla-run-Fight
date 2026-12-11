@@ -5,57 +5,132 @@ import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 
 class AudioManager(val context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
-    private val bgmLock = Any()
-    private var bgmTrack: AudioTrack? = null
-    @Volatile private var isBgmPlaying = false
-    @Volatile private var bgmVolumeMultiplier = 1.0f
-    private val scope = CoroutineScope(Dispatchers.Default)
+    enum class AudioMode {
+        FIGHTING, CITY_RUN
+    }
+
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = appContext.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
 
     companion object {
+        private const val SAMPLE_RATE = 44100
+        private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val bgmLock = Any()
+        private var bgmTrack: AudioTrack? = null
+        @Volatile private var isBgmPlaying = false
+        @Volatile private var currentBgmMode: AudioMode = AudioMode.FIGHTING
+        @Volatile private var bgmDuckMultiplier = 1.0f
+        @Volatile private var lastModeRef: AudioMode = AudioMode.FIGHTING
+
+        private val sfxCache = ConcurrentHashMap<String, ShortArray>()
+
         @Volatile private var sharedTts: TextToSpeech? = null
         @Volatile private var isTtsReady = false
-        private var pendingSpeechText: String? = null
+        @Volatile private var isBengaliVoiceAvailable = false
+        @Volatile private var pendingSpeechText: String? = null
+        @Volatile private var pendingSpeechVolume: Float = 1.0f
+        @Volatile private var lastSpeechTimestamp = 0L
         private val ttsInitLock = Any()
+
+        private val BENGALI_PHONETIC_FALLBACK = mapOf(
+            "দৌড়া পাগলা দৌড়া!" to "Dowra pagla dowra!",
+            "দৌড়া পাগলা, দৌড়া!" to "Dowra pagla dowra!",
+            "আরও জোরে!" to "Aaro jore!",
+            "কয়েন ধর!" to "Coin dhor!",
+            "বাইক নিয়ে দে!" to "Bike niye de!",
+            "সাইকেল চালা!" to "Cycle chala!",
+            "উড়ে যা!" to "Ure jaa!",
+            "সাবধানে!" to "Shabdhane!",
+            "ওভি কুত্তা পায়ে কামড় দিয়েছে" to "Ovi kutta paye kamor diyeche!",
+            "মার!" to "Maar!",
+            "আরও জোরে মার!" to "Aaro jore maar!",
+            "দারুণ চাল!" to "Darun chaal!",
+            "ব্লক কর!" to "Block kor!",
+            "কিক মার!" to "Kick maar!",
+            "স্পেশাল অ্যাটাক!" to "Special attack!",
+            "জিতে গেছিস!" to "Jite gechis!"
+        )
 
         fun initSharedTts(context: Context) {
             if (sharedTts != null) return
             synchronized(ttsInitLock) {
                 if (sharedTts == null) {
                     try {
-                        val appContext = context.applicationContext
-                        sharedTts = TextToSpeech(appContext) { status ->
+                        val appCtx = context.applicationContext
+                        sharedTts = TextToSpeech(appCtx) { status ->
                             if (status == TextToSpeech.SUCCESS) {
                                 val tts = sharedTts
                                 try {
-                                    tts?.setSpeechRate(0.92f)
-                                    tts?.setPitch(1.05f)
+                                    tts?.setSpeechRate(0.95f)
+                                    tts?.setPitch(1.04f)
+                                    tts?.setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes.USAGE_GAME)
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                            .build()
+                                    )
                                 } catch (_: Exception) {}
 
-                                var result = tts?.setLanguage(Locale("bn", "BD"))
-                                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                                    result = tts?.setLanguage(Locale("bn"))
+                                val candidates = listOf(
+                                    Locale.forLanguageTag("bn-BD"),
+                                    Locale.forLanguageTag("bn-IN"),
+                                    Locale.forLanguageTag("bn")
+                                )
+                                var foundBengali = false
+                                for (loc in candidates) {
+                                    val avail = tts?.isLanguageAvailable(loc) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                                    if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                                        val res = tts?.setLanguage(loc)
+                                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                            foundBengali = true
+                                            break
+                                        }
+                                    }
                                 }
-                                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                                    tts?.setLanguage(Locale.getDefault())
+                                if (!foundBengali) {
+                                    tts?.setLanguage(Locale.US)
                                 }
+                                isBengaliVoiceAvailable = foundBengali
+
+                                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                    override fun onStart(utteranceId: String?) {
+                                        bgmDuckMultiplier = 0.25f
+                                    }
+                                    override fun onDone(utteranceId: String?) {
+                                        bgmDuckMultiplier = 1.0f
+                                    }
+                                    @Deprecated("Deprecated in Java")
+                                    override fun onError(utteranceId: String?) {
+                                        bgmDuckMultiplier = 1.0f
+                                    }
+                                    override fun onError(utteranceId: String?, errorCode: Int) {
+                                        bgmDuckMultiplier = 1.0f
+                                    }
+                                })
 
                                 isTtsReady = true
                                 pendingSpeechText?.let { text ->
+                                    val vol = pendingSpeechVolume
                                     pendingSpeechText = null
-                                    speakNow(text)
+                                    speakNow(text, vol)
                                 }
                             }
                         }
@@ -66,47 +141,63 @@ class AudioManager(val context: Context) {
             }
         }
 
-        private fun speakNow(text: String) {
+        private fun speakNow(text: String, volume: Float) {
             try {
-                if (isTtsReady && sharedTts != null) {
-                    val params = android.os.Bundle().apply {
-                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                    }
-                    sharedTts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "bangla_tts_${System.currentTimeMillis()}")
+                val tts = sharedTts ?: return
+                if (!isTtsReady) return
+                val now = System.currentTimeMillis()
+                // Avoid cutting off an utterance started less than 650ms ago
+                val queueMode = if (tts.isSpeaking && (now - lastSpeechTimestamp) < 650L) {
+                    TextToSpeech.QUEUE_ADD
+                } else {
+                    TextToSpeech.QUEUE_FLUSH
                 }
+                lastSpeechTimestamp = now
+                val spokenText = if (isBengaliVoiceAvailable) {
+                    text
+                } else {
+                    BENGALI_PHONETIC_FALLBACK[text] ?: text
+                }
+                val params = Bundle().apply {
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0f, 1f))
+                }
+                tts.speak(spokenText, queueMode, params, "bangla_tts_$now")
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
 
-        fun speak(context: Context, text: String, isMuted: Boolean) {
-            if (isMuted) return
+        fun speak(context: Context, text: String, isMuted: Boolean, volume: Float = 1.0f) {
+            if (isMuted || volume <= 0.01f) return
             initSharedTts(context)
             if (isTtsReady) {
-                speakNow(text)
+                speakNow(text, volume)
             } else {
                 pendingSpeechText = text
+                pendingSpeechVolume = volume
             }
         }
     }
 
     init {
-        initSharedTts(context)
+        initSharedTts(appContext)
     }
 
-    fun duckBgmForSpeech(durationMs: Long = 2500L) {
-        scope.launch {
-            bgmVolumeMultiplier = 0.20f
+    fun duckBgmForSpeech(durationMs: Long = 2200L) {
+        sharedScope.launch {
+            bgmDuckMultiplier = 0.25f
             delay(durationMs)
-            bgmVolumeMultiplier = 1.0f
+            bgmDuckMultiplier = 1.0f
         }
     }
 
     fun speakBangla(text: String) {
         if (isSoundMuted()) return
-        duckBgmForSpeech(2500L)
-        scope.launch(Dispatchers.Main) {
-            speak(context, text, false)
+        val voiceVol = getVoiceVolume()
+        if (voiceVol <= 0.01f) return
+        duckBgmForSpeech(2200L)
+        sharedScope.launch(Dispatchers.Main) {
+            speak(appContext, text, false, voiceVol)
         }
     }
 
@@ -116,7 +207,7 @@ class AudioManager(val context: Context) {
         if (muted) {
             stopBackgroundMusic()
         } else {
-            startBackgroundMusic()
+            startBackgroundMusic(lastModeRef)
         }
     }
 
@@ -125,21 +216,51 @@ class AudioManager(val context: Context) {
         prefs.edit { putBoolean("sound_muted", muted) }
     }
 
+    fun getMusicVolume(): Float = prefs.getFloat("music_volume", 0.75f).coerceIn(0f, 1f)
+    fun setMusicVolume(volume: Float) {
+        prefs.edit { putFloat("music_volume", volume.coerceIn(0f, 1f)) }
+    }
+
+    fun getSfxVolume(): Float = prefs.getFloat("sfx_volume", 0.90f).coerceIn(0f, 1f)
+    fun setSfxVolume(volume: Float) {
+        prefs.edit { putFloat("sfx_volume", volume.coerceIn(0f, 1f)) }
+    }
+
+    fun getVoiceVolume(): Float = prefs.getFloat("voice_volume", 1.0f).coerceIn(0f, 1f)
+    fun setVoiceVolume(volume: Float) {
+        prefs.edit { putFloat("voice_volume", volume.coerceIn(0f, 1f)) }
+    }
+
     fun startBackgroundMusic() {
+        startBackgroundMusic(lastModeRef)
+    }
+
+    fun startBackgroundMusic(mode: AudioMode) {
+        lastModeRef = mode
         synchronized(bgmLock) {
-            if (isMusicMuted() || isBgmPlaying) return
+            if (isMusicMuted()) return
+            if (isBgmPlaying && currentBgmMode == mode) return
+            if (isBgmPlaying && currentBgmMode != mode) {
+                isBgmPlaying = false
+                try {
+                    bgmTrack?.pause()
+                    bgmTrack?.flush()
+                    bgmTrack?.stop()
+                } catch (_: Exception) {}
+            }
+            currentBgmMode = mode
             isBgmPlaying = true
         }
-        scope.launch {
+
+        sharedScope.launch {
             var localTrack: AudioTrack? = null
             try {
-                val sampleRate = 22050
                 val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
+                    SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
+                    AudioFormat.ENCODING_PCM_16BIT
                 )
-                val bufferSize = minBuf.coerceAtLeast(sampleRate / 2)
+                val bufferSize = minBuf.coerceAtLeast(SAMPLE_RATE / 2)
                 localTrack = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
@@ -150,7 +271,7 @@ class AudioManager(val context: Context) {
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
+                            .setSampleRate(SAMPLE_RATE)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build()
                     )
@@ -166,19 +287,48 @@ class AudioManager(val context: Context) {
                 }
 
                 localTrack.play()
-                val notes = intArrayOf(261, 293, 329, 392, 440, 392, 329, 293)
-                var noteIdx = 0
-                val pcm = ShortArray(sampleRate / 4) // 250ms note length
 
+                // Distinct musical motifs & tempos per game mode
+                val stepMs = if (mode == AudioMode.FIGHTING) 175 else 160
+                val stepSamples = (SAMPLE_RATE * stepMs) / 1000
+                val pcm = ShortArray(stepSamples)
+
+                val fightLead = doubleArrayOf(220.0, 261.63, 293.66, 329.63, 293.66, 392.0, 329.63, 261.63)
+                val fightBass = doubleArrayOf(110.0, 110.0, 130.81, 146.83, 110.0, 110.0, 164.81, 146.83)
+
+                val runLead = doubleArrayOf(329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63, 293.66, 329.63, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 329.63)
+                val runBass = doubleArrayOf(164.81, 164.81, 196.0, 196.0, 220.0, 220.0, 146.83, 164.81)
+
+                var step = 0
                 while (isBgmPlaying && !isMusicMuted()) {
-                    val freq = notes[noteIdx % notes.size]
-                    noteIdx++
-                    val currentVolMultiplier = bgmVolumeMultiplier
+                    val userVol = getMusicVolume()
+                    val vol = userVol * bgmDuckMultiplier
+                    val leadArr = if (mode == AudioMode.FIGHTING) fightLead else runLead
+                    val bassArr = if (mode == AudioMode.FIGHTING) fightBass else runBass
+                    val leadFreq = leadArr[step % leadArr.size]
+                    val bassFreq = bassArr[step % bassArr.size]
+                    val isKick = (step % 2 == 0)
+                    val isSnare = (step % 4 == 2)
+                    step++
+
                     for (i in pcm.indices) {
-                        val t = i.toDouble() / sampleRate
-                        val wave = sin(2.0 * Math.PI * freq * t) * (5500 * currentVolMultiplier)
-                        val decay = (1.0 - (i.toDouble() / pcm.size)).coerceIn(0.0, 1.0)
-                        pcm[i] = (wave * decay).toInt().toShort()
+                        val t = i.toDouble() / SAMPLE_RATE
+                        val norm = i.toDouble() / pcm.size
+                        val leadEnv = exp(-norm * 3.4)
+                        val bassEnv = exp(-norm * 2.2)
+
+                        // Harmonic lead + warm bass + electronic kick/hihat groove
+                        val leadWave = (sin(2.0 * PI * leadFreq * t) + 0.35 * sin(4.0 * PI * leadFreq * t)) * 0.40 * leadEnv
+                        val bassWave = sin(2.0 * PI * bassFreq * t) * 0.42 * bassEnv
+                        val kickWave = if (isKick && norm < 0.35) {
+                            sin(2.0 * PI * (115.0 - norm * 220.0).coerceAtLeast(45.0) * t) * 0.50 * exp(-norm * 10.0)
+                        } else 0.0
+                        val hatWave = if (isSnare && norm < 0.20) {
+                            ((i * 73 % 200) / 100.0 - 1.0) * 0.16 * exp(-norm * 16.0)
+                        } else 0.0
+
+                        val sample = ((leadWave + bassWave + kickWave + hatWave) * 6200.0 * vol)
+                        pcm[i] = sample.toInt().coerceIn(-32000, 32000).toShort()
                     }
                     if (!isBgmPlaying) break
                     localTrack.write(pcm, 0, pcm.size)
@@ -187,18 +337,18 @@ class AudioManager(val context: Context) {
                 e.printStackTrace()
             } finally {
                 synchronized(bgmLock) {
-                    try {
-                        localTrack?.stop()
-                    } catch (_: Exception) {}
-                    try {
-                        localTrack?.release()
-                    } catch (_: Exception) {}
+                    try { localTrack?.stop() } catch (_: Exception) {}
+                    try { localTrack?.release() } catch (_: Exception) {}
                     if (bgmTrack === localTrack) {
                         bgmTrack = null
                     }
                 }
             }
         }
+    }
+
+    fun pauseBackgroundMusic() {
+        stopBackgroundMusic()
     }
 
     fun stopBackgroundMusic() {
@@ -208,201 +358,25 @@ class AudioManager(val context: Context) {
                 bgmTrack?.pause()
                 bgmTrack?.flush()
                 bgmTrack?.stop()
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
     }
 
     fun playSoundEffect(effectName: String) {
         if (isSoundMuted()) return
-        scope.launch {
+        val sfxVol = getSfxVolume()
+        if (sfxVol <= 0.01f) return
+        sharedScope.launch {
             try {
-                playSynthesizedEffect(effectName)
+                playCachedEffect(effectName, sfxVol)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
-    private fun playSynthesizedEffect(name: String) {
-        val sampleRate = 22050
-        val durationMs = when (name) {
-            "punch" -> 90
-            "kick" -> 130
-            "heavy" -> 160
-            "block" -> 70
-            "hit" -> 110
-            "special" -> 280
-            "jump" -> 110
-            "land" -> 80
-            "ko" -> 450
-            "dog_bark" -> 140
-            "dog_catch" -> 300
-            "coin" -> 110
-            "motorcycle_horn" -> 350
-            "bicycle_bell" -> 280
-            "jetpack" -> 300
-            "powerup_pickup" -> 220
-            "powerup_expire" -> 200
-            else -> 90
-        }
-        val numSamples = (sampleRate * (durationMs / 1000.0)).toInt()
-        val buffer = ShortArray(numSamples)
-
-        when (name) {
-            "motorcycle_horn" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val wave1 = sin(2.0 * Math.PI * 440.0 * t)
-                    val wave2 = sin(2.0 * Math.PI * 520.0 * t)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = ((wave1 + wave2) * 12000 * env).toInt().toShort()
-                }
-            }
-            "bicycle_bell" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = if ((i / 800) % 2 == 0) 1760.0 else 2200.0
-                    val sine = sin(2.0 * Math.PI * freq * t)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sine * 16000 * env).toInt().toShort()
-                }
-            }
-            "jetpack" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.7
-                    val hum = sin(2.0 * Math.PI * 180.0 * t) * 0.3
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = ((noise + hum) * 14000 * env).toInt().toShort()
-                }
-            }
-            "powerup_pickup" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = 400.0 + (t * 2400.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 19000 * env).toInt().toShort()
-                }
-            }
-            "powerup_expire" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = (1200.0 - t * 1800.0).coerceAtLeast(200.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 15000 * env).toInt().toShort()
-                }
-            }
-            "punch" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = (170.0 - (t * 900.0)).coerceAtLeast(40.0)
-                    val sine = sin(2.0 * Math.PI * freq * t)
-                    val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.35
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = ((sine + noise) * 18000 * env).toInt().toShort()
-                }
-            }
-            "kick" -> {
-                // Impact kick sound
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = (140.0 - t * 700.0).coerceAtLeast(35.0)
-                    val sine = sin(2.0 * Math.PI * freq * t)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sine * 24000 * env).toInt().toShort()
-                }
-            }
-            "heavy" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = (220.0 - t * 1100.0).coerceAtLeast(30.0)
-                    val wave = sin(2.0 * Math.PI * freq * t) + (Random.nextDouble() - 0.5) * 0.5
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (wave.coerceIn(-1.0, 1.0) * 26000 * env).toInt().toShort()
-                }
-            }
-            "block" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val sine = sin(2.0 * Math.PI * 850.0 * t)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sine * 15000 * env).toInt().toShort()
-                }
-            }
-            "hit" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = (240.0 - t * 600.0).coerceAtLeast(50.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 19000 * env).toInt().toShort()
-                }
-            }
-            "special" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = 320.0 + (t * 4000.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 22000 * env).toInt().toShort()
-                }
-            }
-            "jump" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = 220.0 + (t * 3200.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 14000 * env).toInt().toShort()
-                }
-            }
-            "land" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * 100.0 * t) * 18000 * env).toInt().toShort()
-                }
-            }
-            "ko" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = (420.0 - t * 800.0).coerceAtLeast(70.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 24000 * env).toInt().toShort()
-                }
-            }
-            "dog_bark" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val mod = if ((i / 700) % 2 == 0) 1.0 else 0.25
-                    val sine = sin(2.0 * Math.PI * 480.0 * t) + (Random.nextDouble() - 0.5) * 0.35
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sine * 20000 * mod * env).toInt().toShort()
-                }
-            }
-            "dog_catch" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = 190.0 + (Random.nextDouble() * 50.0)
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 24000 * env).toInt().toShort()
-                }
-            }
-            "coin" -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = if (t < 0.05) 1046.5 else 1318.5
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * freq * t) * 18000 * env).toInt().toShort()
-                }
-            }
-            else -> {
-                for (i in buffer.indices) {
-                    val t = i.toDouble() / sampleRate
-                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
-                    buffer[i] = (sin(2.0 * Math.PI * 440.0 * t) * 12000 * env).toInt().toShort()
-                }
-            }
-        }
-
+    private fun playCachedEffect(name: String, volume: Float) {
+        val basePcm = sfxCache.getOrPut(name) { synthesizeEffectBuffer(name) }
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -413,22 +387,199 @@ class AudioManager(val context: Context) {
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
+                    .setSampleRate(SAMPLE_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(buffer.size * 2)
+            .setBufferSizeInBytes(basePcm.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
 
-        track.write(buffer, 0, buffer.size)
+        track.write(basePcm, 0, basePcm.size)
+        track.setVolume(volume.coerceIn(0f, 1f))
         track.play()
-        scope.launch {
+        val durationMs = (basePcm.size * 1000L) / SAMPLE_RATE
+        sharedScope.launch {
             delay((durationMs + 80).milliseconds)
             try {
                 track.stop()
                 track.release()
             } catch (_: Exception) {}
         }
+    }
+
+    private fun synthesizeEffectBuffer(name: String): ShortArray {
+        val durationMs = when (name) {
+            "punch" -> 95
+            "kick" -> 140
+            "heavy" -> 175
+            "block" -> 80
+            "hit" -> 115
+            "special" -> 300
+            "jump" -> 115
+            "land" -> 85
+            "ko" -> 460
+            "dog_bark" -> 150
+            "dog_catch" -> 320
+            "coin" -> 120
+            "motorcycle_horn" -> 360
+            "bicycle_bell" -> 280
+            "jetpack" -> 320
+            "powerup_pickup" -> 240
+            "powerup_expire" -> 210
+            else -> 90
+        }
+        val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
+        val buffer = ShortArray(numSamples)
+
+        when (name) {
+            "motorcycle_horn" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val wave = sin(2.0 * PI * 420.0 * t) + sin(2.0 * PI * 525.0 * t)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (wave * 11500 * env).toInt().toShort()
+                }
+            }
+            "bicycle_bell" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = if ((i / 800) % 2 == 0) 1760.0 else 2200.0
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 15500 * env).toInt().toShort()
+                }
+            }
+            "jetpack" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.7
+                    val hum = sin(2.0 * PI * 180.0 * t) * 0.3
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = ((noise + hum) * 14000 * env).toInt().toShort()
+                }
+            }
+            "powerup_pickup" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 420.0 + (t * 2500.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 18500 * env).toInt().toShort()
+                }
+            }
+            "powerup_expire" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (1200.0 - t * 1800.0).coerceAtLeast(200.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 15000 * env).toInt().toShort()
+                }
+            }
+            "punch" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (180.0 - (t * 950.0)).coerceAtLeast(42.0)
+                    val sine = sin(2.0 * PI * freq * t)
+                    val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.38
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = ((sine + noise).coerceIn(-1.0, 1.0) * 18500 * env).toInt().toShort()
+                }
+            }
+            "kick" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (150.0 - t * 720.0).coerceAtLeast(38.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 24000 * env).toInt().toShort()
+                }
+            }
+            "heavy" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (230.0 - t * 1150.0).coerceAtLeast(32.0)
+                    val wave = sin(2.0 * PI * freq * t) + (Random.nextDouble() - 0.5) * 0.5
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (wave.coerceIn(-1.0, 1.0) * 26000 * env).toInt().toShort()
+                }
+            }
+            "block" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * 860.0 * t) * 15500 * env).toInt().toShort()
+                }
+            }
+            "hit" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (250.0 - t * 650.0).coerceAtLeast(50.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 19500 * env).toInt().toShort()
+                }
+            }
+            "special" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 320.0 + (t * 4200.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 22000 * env).toInt().toShort()
+                }
+            }
+            "jump" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 230.0 + (t * 3200.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 14500 * env).toInt().toShort()
+                }
+            }
+            "land" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * 100.0 * t) * 17500 * env).toInt().toShort()
+                }
+            }
+            "ko" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (420.0 - t * 800.0).coerceAtLeast(70.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 24000 * env).toInt().toShort()
+                }
+            }
+            "dog_bark" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val mod = if ((i / 700) % 2 == 0) 1.0 else 0.25
+                    val sine = sin(2.0 * PI * 480.0 * t) + (Random.nextDouble() - 0.5) * 0.35
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sine * 20000 * mod * env).toInt().toShort()
+                }
+            }
+            "dog_catch" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 190.0 + (Random.nextDouble() * 50.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 24000 * env).toInt().toShort()
+                }
+            }
+            "coin" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = if (t < 0.05) 1046.5 else 1318.5
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 18000 * env).toInt().toShort()
+                }
+            }
+            else -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * 440.0 * t) * 12000 * env).toInt().toShort()
+                }
+            }
+        }
+        return buffer
     }
 }

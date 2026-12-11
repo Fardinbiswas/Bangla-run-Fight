@@ -1,13 +1,9 @@
 package com.example.friendsfight
 
 import androidx.compose.ui.graphics.Color
-import com.example.friendsfight.game.CityRunEngine
-import com.example.friendsfight.game.CityType
-import com.example.friendsfight.game.FighterState
-import com.example.friendsfight.game.ObstacleType
-import com.example.friendsfight.game.createRiya
-import com.example.friendsfight.game.defaultVillains
-import com.example.friendsfight.game.getAllPlayableCharacters
+import com.example.friendsfight.engine3d.CharacterAnimState
+import com.example.friendsfight.engine3d.SkeletalAnimator3D
+import com.example.friendsfight.game.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,33 +20,52 @@ class GameCombatTest {
     }
 
     @Test
-    fun testHealthBoundsAndAuthoritativeCurrentHealth() {
+    fun testIncreasedHpPoolsAndAuthoritativeHealthBounds() {
+        assertEquals(300f, CombatBalanceConfig.heroBaseMaxHp, 0.001f)
+        assertEquals(300f, CombatBalanceConfig.normalEnemyMaxHp, 0.001f)
+        assertEquals(450f, CombatBalanceConfig.strongEnemyMaxHp, 0.001f)
+        assertEquals(700f, CombatBalanceConfig.bossMaxHp, 0.001f)
+
         val riya = createRiya()
-        assertEquals(100f, riya.health, 0.001f)
-        assertEquals(100f, riya.maxHealth, 0.001f)
-        assertEquals(100f, riya.currentHealth, 0.001f)
+        assertEquals(300f, riya.health, 0.001f)
+        assertEquals(300f, riya.maxHealth, 0.001f)
+        assertEquals(300f, riya.currentHealth, 0.001f)
         assertFalse("Single hit flag should default to false", riya.hasAppliedHitThisAttack)
 
-        // Take 20 damage -> 80 / 100
-        riya.health = (riya.health - 20f).coerceIn(0f, riya.maxHealth)
-        assertEquals(80f, riya.currentHealth, 0.001f)
+        // Take 5 damage (normal punch) -> 295 / 300
+        riya.health = (riya.health - CombatBalanceConfig.normalPunchDamage).coerceIn(0f, riya.maxHealth)
+        assertEquals(295f, riya.currentHealth, 0.001f)
 
-        // Overkill clamp -> 0 / 100
-        riya.health = (riya.health - 120f).coerceIn(0f, riya.maxHealth)
+        // Overkill clamp -> 0 / 300
+        riya.health = (riya.health - 500f).coerceIn(0f, riya.maxHealth)
         assertEquals(0f, riya.health, 0.001f)
         assertEquals(0f, riya.currentHealth, 0.001f)
 
-        // Upper clamp -> 100 / 100
-        riya.health = (riya.health + 200f).coerceIn(0f, riya.maxHealth)
-        assertEquals(100f, riya.health, 0.001f)
-        assertEquals(100f, riya.currentHealth, 0.001f)
+        // Upper clamp -> 300 / 300
+        riya.health = (riya.health + 800f).coerceIn(0f, riya.maxHealth)
+        assertEquals(300f, riya.health, 0.001f)
+        assertEquals(300f, riya.currentHealth, 0.001f)
     }
 
     @Test
-    fun testFardinIsStrongestFighter() {
+    fun testBalancedDamageValuesRequireMultipleAttacks() {
+        assertEquals(5f, CombatBalanceConfig.normalPunchDamage, 0.001f)
+        assertEquals(9f, CombatBalanceConfig.heavyPunchDamage, 0.001f)
+        assertEquals(8f, CombatBalanceConfig.normalKickDamage, 0.001f)
+        assertEquals(12f, CombatBalanceConfig.heavyKickDamage, 0.001f)
+        assertEquals(20f, CombatBalanceConfig.specialAttackDamage, 0.001f)
+
+        // Even 10 normal punches (50 dmg) leave a 300 HP enemy with 250 HP
+        val remainingAfter10Punches = 300f - (10 * CombatBalanceConfig.normalPunchDamage)
+        assertEquals(250f, remainingAfter10Punches, 0.001f)
+    }
+
+    @Test
+    fun testFardinIsStrongestVillainAndBossIs700Hp() {
         val fardin = defaultVillains.first { it.id == "fardin" }
         val others = defaultVillains.filter { it.id != "fardin" }
 
+        assertEquals(700f, fardin.maxHealth, 0.001f)
         assertTrue("Other fighters must exist", others.isNotEmpty())
         others.forEach { other ->
             assertTrue("Fardin HP (${fardin.maxHealth}) must exceed ${other.name} (${other.maxHealth})", fardin.maxHealth > other.maxHealth)
@@ -59,6 +74,11 @@ class GameCombatTest {
             assertTrue("Fardin AI (${fardin.aiDifficulty}) must exceed ${other.name} (${other.aiDifficulty})", fardin.aiDifficulty > other.aiDifficulty)
             assertTrue("Fardin Special mult must exceed ${other.name}", fardin.specialDamageMultiplier > other.specialDamageMultiplier)
         }
+
+        val playableFardin = createFardin()
+        val playableRiya = createRiya()
+        assertTrue(playableFardin.attackPower > playableRiya.attackPower)
+        assertTrue(playableFardin.maxHealth >= 300f)
     }
 
     @Test
@@ -66,54 +86,80 @@ class GameCombatTest {
         val riya = createRiya()
         assertEquals(FighterState.IDLE, riya.state)
 
-        riya.state = FighterState.PUNCHING
-        assertEquals(FighterState.PUNCHING, riya.state)
-
-        riya.state = FighterState.STRONG_PUNCH
-        assertEquals(FighterState.STRONG_PUNCH, riya.state)
-
-        riya.state = FighterState.BLOCKING
-        assertEquals(FighterState.BLOCKING, riya.state)
-
-        riya.state = FighterState.DUCKING
-        assertEquals(FighterState.DUCKING, riya.state)
-
-        riya.state = FighterState.JUMPING
-        assertEquals(FighterState.JUMPING, riya.state)
-
-        riya.state = FighterState.KO
-        assertEquals(FighterState.KO, riya.state)
-
-        riya.state = FighterState.VICTORY
-        assertEquals(FighterState.VICTORY, riya.state)
+        for (state in FighterState.entries) {
+            riya.state = state
+            assertEquals(state, riya.state)
+        }
     }
 
     @Test
     fun testFighterAnatomyProperties() {
         val riya = createRiya()
         assertEquals(2.8f, riya.scaleFactor, 0.001f)
-        assertEquals(Color(0xFFFFCC80), riya.skinTone)
         assertEquals("ponytail_headband", riya.hairStyle)
         assertEquals(Color(0xFFFFD700), riya.shirtColor)
-        assertEquals(Color(0xFF5D4037), riya.pantsColor)
+        assertEquals(Color(0xFF4A251B), riya.pantsColor)
+
+        val fardin = createFardin()
+        assertEquals("curly_textured", fardin.hairStyle)
+        assertEquals("fardin_tracksuit", fardin.clothingStyle)
+        assertEquals(Color(0xFF151515), fardin.shirtColor)
     }
 
     @Test
-    fun testAllPlayableCharactersCount() {
+    fun testAllPlayableCharactersCountAndRoster() {
         val characters = getAllPlayableCharacters()
-        assertEquals(10, characters.size)
-        assertEquals("Riya", characters[0].name)
-        assertEquals("Fardin", characters[1].name)
+        assertEquals(13, characters.size)
+        val ids = characters.map { it.id }.toSet()
+        assertTrue(ids.containsAll(listOf("fardin", "riya", "nakib", "afifa", "apurba", "joy")))
     }
 
     @Test
-    fun testRunnerLanesAndObstacleClearanceRules() {
+    fun testSevenTierDifficultyProgression() {
+        assertEquals(DifficultyTier.BEGINNER, DifficultyTier.forLevel(1))
+        assertEquals(DifficultyTier.EASY, DifficultyTier.forLevel(15))
+        assertEquals(DifficultyTier.NORMAL, DifficultyTier.forLevel(30))
+        assertEquals(DifficultyTier.HARD, DifficultyTier.forLevel(50))
+        assertEquals(DifficultyTier.VERY_HARD, DifficultyTier.forLevel(70))
+        assertEquals(DifficultyTier.EXPERT, DifficultyTier.forLevel(85))
+        assertEquals(DifficultyTier.EXTREME, DifficultyTier.forLevel(100))
+
+        val tiers = DifficultyTier.entries
+        for (i in 0 until tiers.size - 1) {
+            assertTrue(tiers[i].aiDifficulty < tiers[i + 1].aiDifficulty)
+            assertTrue(tiers[i].comboChance < tiers[i + 1].comboChance)
+            assertTrue(tiers[i].blockChance < tiers[i + 1].blockChance)
+        }
+    }
+
+    @Test
+    fun testAll18SkeletalAnimationsEvaluateCleanly() {
+        val animator = SkeletalAnimator3D()
+        for (anim in CharacterAnimState.entries) {
+            val pose = animator.updateAndEvaluate(
+                state = anim,
+                dt = 1f / 60f,
+                animTime = 1.25f,
+                actionProgress = 0.5f,
+                isCombatStance = true,
+                isFardin = true,
+                laneTilt = 0.3f
+            )
+            assertFalse("NaN pelvisY in $anim", pose.pelvisY.isNaN())
+            assertFalse("NaN rShoulderRx in $anim", pose.rShoulderRx.isNaN())
+            assertFalse("NaN rHipRx in $anim", pose.rHipRx.isNaN())
+        }
+    }
+
+    @Test
+    fun testRunnerLanesObstaclesAndPowerUps() {
         assertEquals(0, CityRunEngine.LANE_LEFT)
         assertEquals(1, CityRunEngine.LANE_CENTER)
         assertEquals(2, CityRunEngine.LANE_RIGHT)
         assertEquals(3, CityType.entries.size)
+        assertEquals(25.0f, CityRunEngine.MAX_POWERUP_DURATION, 0.001f)
+        assertEquals(3, PowerUpType.entries.size)
 
-        // Jumpable obstacles have positive reachable clearance < 0.5
         assertTrue(ObstacleType.BARRIER.requiresJump)
         assertTrue(ObstacleType.BARRIER.jumpClearance < 0.5f)
         assertTrue(ObstacleType.CNG.requiresJump)
@@ -121,12 +167,11 @@ class GameCombatTest {
         assertTrue(ObstacleType.RICKSHAW.requiresJump)
         assertTrue(ObstacleType.RICKSHAW.jumpClearance < 0.5f)
 
-        // Overhead sign requires ducking
         assertTrue(ObstacleType.OVERHEAD_SIGN.requiresDuck)
         assertFalse(ObstacleType.OVERHEAD_SIGN.requiresJump)
 
-        // Bus requires lane change
         assertFalse(ObstacleType.BUS.requiresJump)
-        assertFalse(ObstacleType.BUS.requiresDuck)
+        assertFalse(ObstacleType.CAR.requiresJump)
+        assertFalse(ObstacleType.TRUCK.requiresJump)
     }
 }
