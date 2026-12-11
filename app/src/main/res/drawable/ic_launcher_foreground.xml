@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Golden Shield -->
+    <path
+        android:fillColor="#FFD700"
+        android:pathData="M54,18 L80,30 L80,62 C80,78 54,90 54,90 C54,90 28,78 28,62 L28,30 Z" />
+    <!-- Inner Dark Shield -->
+    <path
+        android:fillColor="#1A1A2E"
+        android:pathData="M54,22 L76,33 L76,60 C76,74 54,84 54,84 C54,84 32,74 32,60 L32,33 Z" />
+    <!-- Red Boxing Fist Impact -->
+    <path
+        android:fillColor="#E94560"
+        android:pathData="M44,40 C40,40 36,44 36,48 L36,58 C36,62 40,66 44,66 L56,66 C62,66 68,60 68,54 C68,48 62,40 56,40 Z" />
+    <path
+        android:fillColor="#D32F2F"
+        android:pathData="M36,54 L68,54 L68,58 C68,62 62,66 56,66 L44,66 C40,66 36,62 36,58 Z" />
+    <!-- Gold Star Emblem -->
+    <path
+        android:fillColor="#FFD700"
+        android:pathData="M54,44 L56.5,50 L63,50.5 L58,55 L59.5,61.5 L54,58 L48.5,61.5 L50,55 L45,50.5 L51.5,50 Z" />
+</vector>
