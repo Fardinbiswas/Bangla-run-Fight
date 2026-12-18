@@ -12,6 +12,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.friendsfight.game.EnemySpecies
 import com.example.friendsfight.game.Fighter
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -78,6 +79,8 @@ private class CharacterPreviewRenderer : GLSurfaceView.Renderer {
     private var shader: LitShaderProgram? = null
     private var textures: TextureManager? = null
     private var humanRenderer: HumanCharacter3DRenderer? = null
+    private var alienRenderer: AlienCharacter3DRenderer? = null
+    private var creatureRenderer: CreatureCharacter3DRenderer? = null
     private var pedestalMesh: Mesh3D? = null
     private var floorRingMesh: Mesh3D? = null
 
@@ -101,6 +104,8 @@ private class CharacterPreviewRenderer : GLSurfaceView.Renderer {
         shader = LitShaderProgram()
         textures = TextureManager(appContext)
         humanRenderer = HumanCharacter3DRenderer(textures!!)
+        alienRenderer = AlienCharacter3DRenderer(textures!!)
+        creatureRenderer = CreatureCharacter3DRenderer(textures!!)
         pedestalMesh = MeshPrimitives.createUnitCylinder(28)
         floorRingMesh = MeshPrimitives.createGroundPlane(10f, 10f)
         lastFrameNs = System.nanoTime()
@@ -177,25 +182,37 @@ private class CharacterPreviewRenderer : GLSurfaceView.Renderer {
             isFardin = currentFighter.id == "fardin"
         )
 
-        hr.drawCharacter(
-            shader = sh,
-            stack = stack,
-            vpMatrix = vpMatrix,
-            fighter = currentFighter,
-            pose = pose,
-            worldX = 0f,
-            worldY = 0f,
-            worldZ = 0f,
-            yawDeg = rotationDeg,
-            scale = 1.0f,
-            showFardinAura = currentFighter.id == "fardin",
-            animTime = elapsedTime
-        )
+        when (currentFighter.species) {
+            EnemySpecies.HUMAN -> hr.drawCharacter(
+                shader = sh, stack = stack, vpMatrix = vpMatrix,
+                fighter = currentFighter, pose = pose,
+                worldX = 0f, worldY = 0f, worldZ = 0f,
+                yawDeg = rotationDeg, scale = 1.0f,
+                showFardinAura = currentFighter.id == "fardin",
+                animTime = elapsedTime
+            )
+            EnemySpecies.ALIEN -> alienRenderer?.drawAlien(
+                shader = sh, stack = stack, vpMatrix = vpMatrix,
+                fighter = currentFighter, pose = pose,
+                worldX = 0f, worldY = 0f, worldZ = 0f,
+                yawDeg = rotationDeg, scale = 1.0f,
+                animTime = elapsedTime
+            )
+            EnemySpecies.CREATURE -> creatureRenderer?.drawCreature(
+                shader = sh, stack = stack, vpMatrix = vpMatrix,
+                fighter = currentFighter, pose = pose,
+                worldX = 0f, worldY = 0f, worldZ = 0f,
+                yawDeg = rotationDeg, scale = 0.92f,
+                animTime = elapsedTime
+            )
+        }
     }
 
     fun release() {
         shader?.release()
         humanRenderer?.release()
+        alienRenderer?.release()
+        creatureRenderer?.release()
         pedestalMesh?.release()
         floorRingMesh?.release()
         textures?.releaseAll()

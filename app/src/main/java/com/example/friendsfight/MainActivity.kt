@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
                             stars = screen.stars,
                             coinsEarned = screen.coinsEarned,
                             onNextLevel = {
-                                if (screen.levelConfig != null && screen.levelNumber < 100) {
+                                if (screen.levelConfig != null && screen.levelNumber < LevelRepository.MAX_LEVEL) {
                                     val nextLevelNum = screen.levelNumber + 1
                                     val nextConfig = LevelRepository(this@MainActivity).getLevelConfig(nextLevelNum)
                                     currentScreen = AppScreen.Combat(

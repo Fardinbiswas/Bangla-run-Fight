@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.*
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import com.example.friendsfight.game.ArenaTheme
+import com.example.friendsfight.game.EnemyArchetype
 import com.example.friendsfight.game.Fighter
 
 /**
@@ -41,6 +43,30 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         cache["arena_mat_hd"]?.let { return it }
         val tex = createArenaMatTexture()
         cache["arena_mat_hd"] = tex
+        return tex
+    }
+
+    fun getArenaFloorTexture(theme: ArenaTheme): Int {
+        val key = "arena_floor_${theme.name}"
+        cache[key]?.let { return it }
+        val tex = createThemedArenaTexture(theme)
+        cache[key] = tex
+        return tex
+    }
+
+    fun getAlienExoTexture(fighter: Fighter): Int {
+        val key = "alien_exo_${fighter.archetype.name}_${fighter.primaryColor.hashCode()}"
+        cache[key]?.let { return it }
+        val tex = createAlienExoTexture(fighter)
+        cache[key] = tex
+        return tex
+    }
+
+    fun getCreatureHideTexture(fighter: Fighter): Int {
+        val key = "creature_hide_${fighter.archetype.name}_${fighter.primaryColor.hashCode()}"
+        cache[key]?.let { return it }
+        val tex = createCreatureHideTexture(fighter)
+        cache[key] = tex
         return tex
     }
 
@@ -386,6 +412,134 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         paint.color = Color.argb(110, 0, 229, 255)
         paint.strokeWidth = 6f
         c.drawCircle(size * 0.5f, size * 0.5f, 305f, paint)
+
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createAlienExoTexture(fighter: Fighter): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val base = toAndroidColor(fighter.primaryColor)
+        val dark = toAndroidColor(fighter.secondaryColor)
+        val glow = toAndroidColor(fighter.glowColor)
+        c.drawColor(base)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = dark
+        paint.strokeWidth = 8f
+        paint.style = Paint.Style.STROKE
+        for (y in 32 until size step 64) {
+            c.drawArc(RectF(64f, y - 24f, size - 64f, y + 48f), 15f, 150f, false, paint)
+        }
+        paint.color = Color.argb(180, Color.red(glow), Color.green(glow), Color.blue(glow))
+        paint.strokeWidth = 4f
+        c.drawLine(size * 0.5f, 40f, size * 0.5f, size - 40f, paint)
+        c.drawCircle(size * 0.5f, size * 0.34f, 48f, paint)
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createCreatureHideTexture(fighter: Fighter): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val base = toAndroidColor(fighter.primaryColor)
+        val dark = toAndroidColor(fighter.secondaryColor)
+        val glow = toAndroidColor(fighter.glowColor)
+        c.drawColor(base)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val isFire = fighter.archetype == EnemyArchetype.CREATURE_FIRE || fighter.archetype == EnemyArchetype.CREATURE_FINAL_BOSS
+        val isIce = fighter.archetype == EnemyArchetype.CREATURE_ICE
+
+        if (isFire) {
+            paint.color = glow
+            paint.strokeWidth = 7f
+            paint.style = Paint.Style.STROKE
+            for (i in 0..14) {
+                val x = (i * 83 % 440 + 36).toFloat()
+                val y = (i * 137 % 440 + 36).toFloat()
+                c.drawLine(x, y, x + 54f, y + 38f, paint)
+            }
+        } else if (isIce) {
+            paint.color = Color.argb(110, 225, 245, 254)
+            paint.style = Paint.Style.FILL
+            for (i in 0..18) {
+                val x = (i * 97 % 460 + 24).toFloat()
+                val y = (i * 151 % 460 + 24).toFloat()
+                val p = Path().apply {
+                    moveTo(x, y - 26f)
+                    lineTo(x + 22f, y + 18f)
+                    lineTo(x - 22f, y + 18f)
+                    close()
+                }
+                c.drawPath(p, paint)
+            }
+        } else {
+            paint.color = dark
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 5f
+            for (row in 0..9) {
+                for (col in 0..7) {
+                    val cx = col * 64f + (if (row % 2 == 0) 0f else 32f)
+                    val cy = row * 52f
+                    c.drawCircle(cx, cy, 26f, paint)
+                }
+            }
+        }
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createThemedArenaTexture(theme: ArenaTheme): Int {
+        if (theme == ArenaTheme.CITY_ARENA) return createArenaMatTexture()
+        val size = 1024
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        val (bgOuter, bgCenter, ringAccent, gridAlpha) = when (theme) {
+            ArenaTheme.ROOFTOP -> listOf(Color.rgb(38, 42, 52), Color.rgb(68, 74, 90), Color.rgb(255, 204, 0), 34)
+            ArenaTheme.FACTORY -> listOf(Color.rgb(34, 34, 36), Color.rgb(58, 56, 52), Color.rgb(255, 152, 0), 48)
+            ArenaTheme.UNDERGROUND -> listOf(Color.rgb(22, 18, 26), Color.rgb(46, 34, 48), Color.rgb(229, 57, 53), 38)
+            ArenaTheme.DESERT -> listOf(Color.rgb(154, 112, 62), Color.rgb(198, 152, 92), Color.rgb(255, 213, 79), 20)
+            ArenaTheme.ALIEN_SPACESHIP -> listOf(Color.rgb(12, 20, 38), Color.rgb(24, 46, 78), Color.rgb(0, 229, 255), 55)
+            ArenaTheme.ALIEN_PLANET -> listOf(Color.rgb(32, 14, 58), Color.rgb(66, 26, 108), Color.rgb(224, 64, 251), 38)
+            ArenaTheme.DARK_FOREST -> listOf(Color.rgb(14, 28, 18), Color.rgb(28, 52, 32), Color.rgb(118, 255, 3), 24)
+            ArenaTheme.ANCIENT_TEMPLE -> listOf(Color.rgb(58, 52, 44), Color.rgb(92, 82, 68), Color.rgb(255, 193, 7), 44)
+            ArenaTheme.LAVA_BATTLEFIELD -> listOf(Color.rgb(24, 14, 14), Color.rgb(54, 22, 16), Color.rgb(255, 87, 34), 45)
+            ArenaTheme.FROZEN_BATTLEFIELD -> listOf(Color.rgb(74, 134, 178), Color.rgb(156, 212, 244), Color.rgb(225, 245, 254), 35)
+            ArenaTheme.FINAL_BOSS_ARENA -> listOf(Color.rgb(18, 6, 30), Color.rgb(56, 12, 64), Color.rgb(255, 215, 0), 50)
+            ArenaTheme.CITY_ARENA -> listOf(Color.rgb(24, 34, 62), Color.rgb(62, 86, 142), Color.rgb(255, 215, 0), 24)
+        }
+
+        paint.shader = RadialGradient(
+            size * 0.5f, size * 0.5f, size * 0.5f,
+            intArrayOf(bgCenter, bgOuter),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+        paint.shader = null
+
+        paint.color = Color.argb(gridAlpha, 255, 255, 255)
+        paint.strokeWidth = 3f
+        for (i in 0 until size step 64) {
+            c.drawLine(i.toFloat(), 0f, i.toFloat(), size.toFloat(), paint)
+            c.drawLine(0f, i.toFloat(), size.toFloat(), i.toFloat(), paint)
+        }
+
+        paint.style = Paint.Style.STROKE
+        paint.color = ringAccent
+        paint.strokeWidth = 14f
+        c.drawRect(44f, 44f, size - 44f, size - 44f, paint)
+        c.drawCircle(size * 0.5f, size * 0.5f, 220f, paint)
+
+        if (theme == ArenaTheme.ROOFTOP) {
+            paint.strokeWidth = 24f
+            c.drawLine(430f, 410f, 430f, 614f, paint)
+            c.drawLine(594f, 410f, 594f, 614f, paint)
+            c.drawLine(430f, 512f, 594f, 512f, paint)
+        }
 
         return uploadBitmap(bmp, repeat = false)
     }

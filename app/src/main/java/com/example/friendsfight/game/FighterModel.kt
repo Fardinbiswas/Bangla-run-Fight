@@ -3,7 +3,83 @@ package com.example.friendsfight.game
 import androidx.compose.ui.graphics.Color
 
 enum class FighterState {
-    IDLE, WALKING, JUMPING, DUCKING, PUNCHING, STRONG_PUNCH, KICKING, HEAVY_KICK, BLOCKING, SPECIAL, HURT, KO, VICTORY
+    IDLE,
+    WALKING,
+    JUMPING,
+    DUCKING,
+    PUNCHING,
+    STRONG_PUNCH,
+    UPPERCUT,
+    HOOK_LEFT,
+    HOOK_RIGHT,
+    KICKING,
+    FRONT_KICK,
+    ROUNDHOUSE_KICK,
+    HEAVY_KICK,
+    BLOCKING,
+    DODGING,
+    COUNTERING,
+    SPECIAL,
+    HURT,
+    STAGGERED,
+    RECOVERING,
+    KO,
+    VICTORY
+}
+
+enum class EnemySpecies {
+    HUMAN,
+    ALIEN,
+    CREATURE
+}
+
+enum class EnemyArchetype {
+    STREET_FIGHTER,
+    MARTIAL_ARTIST,
+    POWER_WARRIOR,
+    ELITE_GUARD,
+    HEAVY_FIGHTER,
+    FAST_ATTACKER,
+    DEFENSIVE_FIGHTER,
+    BOSS_FIGHTER,
+    ALIEN_SCOUT,
+    ALIEN_WARRIOR,
+    ALIEN_BRUTE,
+    ALIEN_ASSASSIN,
+    ALIEN_COMMANDER,
+    ALIEN_OVERLORD,
+    CREATURE_ARMORED_BEAST,
+    CREATURE_MUTATED_MONSTER,
+    CREATURE_SHADOW,
+    CREATURE_REPTILIAN,
+    CREATURE_QUADRUPED,
+    CREATURE_FLYING,
+    CREATURE_FIRE,
+    CREATURE_ICE,
+    CREATURE_FINAL_BOSS
+}
+
+enum class BodyBuild(val widthScale: Float, val heightScale: Float) {
+    SLIM(0.90f, 0.98f),
+    NORMAL(1.0f, 1.0f),
+    ATHLETIC(1.08f, 1.03f),
+    HEAVY(1.24f, 1.08f),
+    GIANT(1.40f, 1.22f)
+}
+
+enum class ArenaTheme(val displayName: String) {
+    CITY_ARENA("Modern City Arena"),
+    ROOFTOP("Skyline Rooftop Arena"),
+    FACTORY("Industrial Factory"),
+    UNDERGROUND("Underground Fight Pit"),
+    DESERT("Desert Battlefield"),
+    ALIEN_SPACESHIP("Alien Warship Deck"),
+    ALIEN_PLANET("Xenon Alien Planet"),
+    DARK_FOREST("Dark Creature Forest"),
+    ANCIENT_TEMPLE("Ancient Stone Temple"),
+    LAVA_BATTLEFIELD("Volcanic Lava Pit"),
+    FROZEN_BATTLEFIELD("Frozen Glacier Arena"),
+    FINAL_BOSS_ARENA("Omega Citadel Arena")
 }
 
 /**
@@ -14,12 +90,20 @@ object CombatBalanceConfig {
     var fardinHeroMaxHp: Float = 320f
     var normalEnemyMaxHp: Float = 300f
     var strongEnemyMaxHp: Float = 450f
+    var alienWarriorMaxHp: Float = 500f
+    var creatureMaxHp: Float = 600f
     var bossMaxHp: Float = 700f
+    var majorBossMinHp: Float = 900f
 
     var normalPunchDamage: Float = 5f
     var heavyPunchDamage: Float = 9f
+    var uppercutDamage: Float = 11f
+    var hookDamage: Float = 8f
     var normalKickDamage: Float = 8f
+    var frontKickDamage: Float = 7f
+    var roundhouseKickDamage: Float = 11f
     var heavyKickDamage: Float = 12f
+    var counterDamage: Float = 13f
     var specialAttackDamage: Float = 20f
 }
 
@@ -53,6 +137,13 @@ data class Fighter(
     var actionTimer: Int = 0, // frames remaining in current action
     var hasAppliedHitThisAttack: Boolean = false, // Ensures single-hit damage per attack animation cycle
     var aiDifficulty: Float = 0.5f, // 0.1 (easy) to 1.0 (hard)
+    val species: EnemySpecies = EnemySpecies.HUMAN,
+    val archetype: EnemyArchetype = EnemyArchetype.STREET_FIGHTER,
+    val bodyBuild: BodyBuild = BodyBuild.NORMAL,
+    val fightingStyle: String = "balanced",
+    val isBoss: Boolean = false,
+    val specialTitle: String = "",
+    val glowColor: Color = accentColor,
 ) {
     val currentHealth: Float get() = health.coerceIn(0f, maxHealth)
 }

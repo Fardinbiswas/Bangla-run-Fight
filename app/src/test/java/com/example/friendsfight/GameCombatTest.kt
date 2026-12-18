@@ -174,4 +174,61 @@ class GameCombatTest {
         assertFalse(ObstacleType.CAR.requiresJump)
         assertFalse(ObstacleType.TRUCK.requiresJump)
     }
+
+    @Test
+    fun testSixChaptersCoverAll300Levels() {
+        assertEquals(300, LevelRepository.MAX_LEVEL)
+        assertEquals(6, ChapterInfo.entries.size)
+        assertEquals(ChapterInfo.CHAPTER_1, ChapterInfo.forLevel(1))
+        assertEquals(ChapterInfo.CHAPTER_1, ChapterInfo.forLevel(50))
+        assertEquals(ChapterInfo.CHAPTER_2, ChapterInfo.forLevel(51))
+        assertEquals(ChapterInfo.CHAPTER_2, ChapterInfo.forLevel(100))
+        assertEquals(ChapterInfo.CHAPTER_3, ChapterInfo.forLevel(101))
+        assertEquals(ChapterInfo.CHAPTER_3, ChapterInfo.forLevel(150))
+        assertEquals(ChapterInfo.CHAPTER_4, ChapterInfo.forLevel(151))
+        assertEquals(ChapterInfo.CHAPTER_4, ChapterInfo.forLevel(200))
+        assertEquals(ChapterInfo.CHAPTER_5, ChapterInfo.forLevel(201))
+        assertEquals(ChapterInfo.CHAPTER_5, ChapterInfo.forLevel(250))
+        assertEquals(ChapterInfo.CHAPTER_6, ChapterInfo.forLevel(251))
+        assertEquals(ChapterInfo.CHAPTER_6, ChapterInfo.forLevel(300))
+        assertEquals(setOf(50, 100, 150, 200, 250, 300), LevelRepository.CHAPTER_BOSS_LEVELS)
+    }
+
+    @Test
+    fun testHumanAlienCreatureRostersAndLevel300Boss() {
+        assertTrue(EnemyRoster300.chapter1HumanEnemies.size >= 6)
+        assertTrue(EnemyRoster300.chapter2EliteHumanEnemies.size >= 5)
+        assertEquals(6, EnemyRoster300.alienEnemies.size)
+        assertTrue(EnemyRoster300.alienEnemies.all { it.species == EnemySpecies.ALIEN })
+        assertTrue(EnemyRoster300.creatureEnemies.size >= 8)
+        assertTrue(EnemyRoster300.creatureEnemies.all { it.species == EnemySpecies.CREATURE })
+
+        val finalBoss = EnemyRoster300.createFinalBossLevel300()
+        assertTrue(finalBoss.isBoss)
+        assertEquals(EnemySpecies.CREATURE, finalBoss.species)
+        assertEquals(EnemyArchetype.CREATURE_FINAL_BOSS, finalBoss.archetype)
+        assertTrue(finalBoss.maxHealth >= 2000f)
+        assertEquals(12, ArenaTheme.entries.size)
+    }
+
+    @Test
+    fun testAllExpandedCombatAnimationsEvaluateCleanly() {
+        val animator = SkeletalAnimator3D()
+        assertTrue(CharacterAnimState.entries.size >= 29)
+        for (anim in CharacterAnimState.entries) {
+            val pose = animator.updateAndEvaluate(
+                state = anim,
+                dt = 1f / 60f,
+                animTime = 1.5f,
+                actionProgress = 0.5f,
+                isCombatStance = true,
+                isFardin = false,
+                laneTilt = 0.25f
+            )
+            assertFalse("NaN pelvisY in $anim", pose.pelvisY.isNaN())
+            assertFalse("NaN spineRy in $anim", pose.spineRy.isNaN())
+            assertFalse("NaN rShoulderRx in $anim", pose.rShoulderRx.isNaN())
+            assertFalse("NaN rHipRx in $anim", pose.rHipRx.isNaN())
+        }
+    }
 }

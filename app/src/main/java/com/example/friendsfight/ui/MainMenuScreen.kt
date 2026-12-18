@@ -50,7 +50,8 @@ fun MainMenuScreen(
     val totalCoins = repository.getTotalCoins()
     val selectedId = repository.getSelectedCharacterId()
     val selectedChar = remember(selectedId) {
-        com.example.friendsfight.game.getAllPlayableCharacters().find { it.id == selectedId }
+        (com.example.friendsfight.game.getAllPlayableCharacters() + com.example.friendsfight.game.EnemyRoster300.bonusUnlockableHeroes)
+            .find { it.id == selectedId }
             ?: com.example.friendsfight.game.createRiya()
     }
     val bestRunScore = remember {
@@ -197,7 +198,7 @@ fun MainMenuScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Best Run: $bestRunScore  •  Campaign: Lv.$unlockedLvl/100",
+                                text = "Best Run: $bestRunScore  •  Campaign: Lv.$unlockedLvl/300",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF69F0AE)
                             )

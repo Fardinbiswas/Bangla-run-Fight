@@ -12,22 +12,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.friendsfight.game.Fighter
-import com.example.friendsfight.game.FighterState
-import com.example.friendsfight.game.GameEngine
+import com.example.friendsfight.game.*
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
 @Composable
 fun FightingArenaGLView(
     engine: GameEngine,
+    arenaTheme: ArenaTheme = ArenaTheme.CITY_ARENA,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val renderer = remember(engine) { FightingArenaRenderer(engine) }
+    val renderer = remember(engine) { FightingArenaRenderer(engine, arenaTheme) }
     var glViewRef: GLSurfaceView? = null
 
     DisposableEffect(lifecycleOwner, engine) {
@@ -65,18 +65,18 @@ fun FightingArenaGLView(
 }
 
 private class FightingArenaRenderer(
-    private val engine: GameEngine
+    private val engine: GameEngine,
+    private val arenaTheme: ArenaTheme
 ) : GLSurfaceView.Renderer {
     private lateinit var appContext: Context
     private var shader: LitShaderProgram? = null
     private var textures: TextureManager? = null
     private var humanRenderer: HumanCharacter3DRenderer? = null
+    private var alienRenderer: AlienCharacter3DRenderer? = null
+    private var creatureRenderer: CreatureCharacter3DRenderer? = null
+    private var arenaRenderer: ArenaEnvironment3DRenderer? = null
 
-    private var ringMatMesh: Mesh3D? = null
-    private var outerFloorMesh: Mesh3D? = null
-    private var cube: Mesh3D? = null
     private var sphere: Mesh3D? = null
-    private var cylinder: Mesh3D? = null
 
     private val stack = MatrixStack()
     private val playerAnimator = SkeletalAnimator3D()
@@ -89,7 +89,7 @@ private class FightingArenaRenderer(
     private var lastFrameNs = 0L
     private var elapsedTime = 0f
     private var smoothCamX = 0f
-    private var smoothCamZ = 6.2f
+    private var smoothCamZ = 6.3f
     private var aspectRatio = 1.77f
 
     fun initContext(ctx: Context) {
@@ -102,22 +102,21 @@ private class FightingArenaRenderer(
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
         shader = LitShaderProgram()
-        textures = TextureManager(appContext)
-        humanRenderer = HumanCharacter3DRenderer(textures!!)
+        val tex = TextureManager(appContext)
+        textures = tex
+        humanRenderer = HumanCharacter3DRenderer(tex)
+        alienRenderer = AlienCharacter3DRenderer(tex)
+        creatureRenderer = CreatureCharacter3DRenderer(tex)
+        arenaRenderer = ArenaEnvironment3DRenderer(tex)
 
-        ringMatMesh = MeshPrimitives.createGroundPlane(11.6f, 6.8f)
-        outerFloorMesh = MeshPrimitives.createGroundPlane(36f, 24f)
-        cube = MeshPrimitives.createUnitCube()
         sphere = MeshPrimitives.createUnitSphere(12, 16)
-        cylinder = MeshPrimitives.createUnitCylinder(14)
-
         lastFrameNs = System.nanoTime()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
         aspectRatio = width.toFloat() / height.coerceAtLeast(1)
-        Matrix.perspectiveM(projMatrix, 0, 38f, aspectRatio, 0.25f, 80f)
+        Matrix.perspectiveM(projMatrix, 0, 38f, aspectRatio, 0.25f, 85f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -126,13 +125,13 @@ private class FightingArenaRenderer(
         lastFrameNs = now
         elapsedTime += dt
 
-        GLES30.glClearColor(0.04f, 0.04f, 0.11f, 1f)
+        val ar = arenaRenderer ?: return
+        val clear = ar.getClearColor(arenaTheme)
+        GLES30.glClearColor(clear[0], clear[1], clear[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         val sh = shader ?: return
-        val hr = humanRenderer ?: return
 
-        // Snapshot current fighters
         val p = engine.player
         val o = engine.opponent
 
@@ -143,7 +142,8 @@ private class FightingArenaRenderer(
 
         val midX = (pWorldX + oWorldX) * 0.5f
         val sep = abs(pWorldX - oWorldX)
-        val targetCamZ = (5.4f + sep * 0.42f).coerceIn(5.4f, 8.2f)
+        val bossDistBonus = if (o.isBoss && o.species == EnemySpecies.CREATURE) 0.45f else 0f
+        val targetCamZ = (5.4f + sep * 0.42f + bossDistBonus).coerceIn(5.4f, 8.8f)
         val camLerp = 1f - kotlin.math.exp(-8f * dt)
         smoothCamX += (midX - smoothCamX) * camLerp
         smoothCamZ += (targetCamZ - smoothCamZ) * camLerp
@@ -153,32 +153,23 @@ private class FightingArenaRenderer(
         val sy = if (shake > 0f) (Random.nextFloat() - 0.5f) * shake * 0.025f else 0f
 
         val camX = smoothCamX + sx
-        val camY = 1.85f + sy
+        val camY = 1.90f + sy
         val camZ = smoothCamZ
         Matrix.setLookAtM(
             viewMatrix, 0,
             camX, camY, camZ,
-            smoothCamX, 1.08f, 0f,
+            smoothCamX, 1.10f, 0f,
             0f, 1f, 0f
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         sh.use()
-        sh.setLighting(
-            lightDirX = 1.5f, lightDirY = 5.5f, lightDirZ = 3.5f,
-            lightR = 1.15f, lightG = 1.06f, lightB = 0.96f,
-            skyR = 0.34f, skyG = 0.38f, skyB = 0.62f,
-            groundR = 0.14f, groundG = 0.12f, groundB = 0.22f,
-            rimR = 0.25f, rimG = 0.72f, rimB = 1.0f,
-            camX = camX, camY = camY, camZ = camZ,
-            fogR = 0.05f, fogG = 0.05f, fogB = 0.14f,
-            fogDensity = 0.028f
-        )
+        ar.applyLighting(sh, arenaTheme, camX, camY, camZ)
 
         stack.reset()
-        drawArenaEnvironment(sh)
+        ar.drawArena(sh, stack, vpMatrix, arenaTheme, elapsedTime)
 
-        // Draw Player Fighter (scaled large & imposing ~1.18x)
+        // Draw Player Fighter
         val pState = mapFighterState(p.state)
         val pProgress = computeActionProgress(p)
         val pPose = playerAnimator.updateAndEvaluate(
@@ -190,21 +181,7 @@ private class FightingArenaRenderer(
             isFardin = p.id == "fardin"
         )
         val pScale = (p.scaleFactor / 2.8f) * 1.16f
-        hr.drawCharacter(
-            shader = sh,
-            stack = stack,
-            vpMatrix = vpMatrix,
-            fighter = p,
-            pose = pPose,
-            worldX = pWorldX,
-            worldY = pWorldY,
-            worldZ = 0f,
-            yawDeg = if (p.facingRight) 74f else -74f,
-            scale = pScale,
-            isHurtFlash = p.state == FighterState.HURT,
-            showFardinAura = p.id == "fardin" && p.state != FighterState.KO,
-            animTime = elapsedTime
-        )
+        drawSpeciesCharacter(sh, p, pPose, pWorldX, pWorldY, if (p.facingRight) 74f else -74f, pScale)
         drawCombatVfx(sh, p, pWorldX, pWorldY, pScale)
 
         // Draw Opponent Fighter
@@ -219,154 +196,120 @@ private class FightingArenaRenderer(
             isFardin = o.id == "fardin"
         )
         val oScale = (o.scaleFactor / 2.8f) * 1.16f
-        hr.drawCharacter(
-            shader = sh,
-            stack = stack,
-            vpMatrix = vpMatrix,
-            fighter = o,
-            pose = oPose,
-            worldX = oWorldX,
-            worldY = oWorldY,
-            worldZ = 0f,
-            yawDeg = if (o.facingRight) 74f else -74f,
-            scale = oScale,
-            isHurtFlash = o.state == FighterState.HURT,
-            showFardinAura = o.id == "fardin" && o.state != FighterState.KO,
-            animTime = elapsedTime
-        )
+        drawSpeciesCharacter(sh, o, oPose, oWorldX, oWorldY, if (o.facingRight) 74f else -74f, oScale)
         drawCombatVfx(sh, o, oWorldX, oWorldY, oScale)
     }
 
-    private fun drawArenaEnvironment(sh: LitShaderProgram) {
-        val matTex = textures?.getArenaMatTexture() ?: 0
-
-        // Outer stadium floor
-        sh.setMaterial(0.06f, 0.07f, 0.14f, roughness = 0.45f, metallic = 0.25f)
-        stack.push()
-        stack.translate(0f, -0.45f, -2f)
-        outerFloorMesh?.draw(sh, stack, vpMatrix)
-        stack.pop()
-
-        // Elevated championship ring platform
-        sh.setMaterial(0.14f, 0.16f, 0.24f, roughness = 0.45f, metallic = 0.35f)
-        drawBox(sh, 0f, -0.24f, 0f, 12.0f, 0.44f, 7.2f)
-
-        // Textured championship ring canvas mat
-        sh.setMaterial(1f, 1f, 1f, roughness = 0.38f, metallic = 0.12f, textureId = matTex)
-        stack.push()
-        stack.translate(0f, 0.002f, 0f)
-        ringMatMesh?.draw(sh, stack, vpMatrix)
-        stack.pop()
-
-        // Four corner ring posts with gold caps & glowing arena floodlights
-        val postXs = floatArrayOf(-5.6f, 5.6f)
-        val postZs = floatArrayOf(-3.2f, 3.2f)
-        for (px in postXs) {
-            for (pz in postZs) {
-                sh.setMaterial(0.18f, 0.22f, 0.34f, roughness = 0.28f, metallic = 0.78f)
-                stack.push()
-                stack.translate(px, 1.1f, pz)
-                stack.scale(0.18f, 2.2f, 0.18f)
-                cylinder?.draw(sh, stack, vpMatrix)
-                stack.pop()
-
-                sh.setMaterial(1.0f, 0.84f, 0.12f, roughness = 0.2f, metallic = 0.85f, emissiveR = 0.5f, emissiveG = 0.38f)
-                stack.push()
-                stack.translate(px, 2.24f, pz)
-                stack.scale(0.26f, 0.26f, 0.26f)
-                sphere?.draw(sh, stack, vpMatrix)
-                stack.pop()
-            }
-        }
-
-        // Back ring ropes (red, gold, cyan)
-        sh.setMaterial(0.92f, 0.20f, 0.32f, roughness = 0.35f, emissiveR = 0.18f)
-        drawBox(sh, 0f, 1.68f, -3.2f, 11.2f, 0.05f, 0.05f)
-        sh.setMaterial(0.95f, 0.82f, 0.25f, roughness = 0.35f, emissiveR = 0.16f, emissiveG = 0.12f)
-        drawBox(sh, 0f, 1.18f, -3.2f, 11.2f, 0.05f, 0.05f)
-        sh.setMaterial(0.0f, 0.82f, 0.96f, roughness = 0.35f, emissiveB = 0.22f)
-        drawBox(sh, 0f, 0.68f, -3.2f, 11.2f, 0.05f, 0.05f)
-
-        // Side ropes
-        for (sx in floatArrayOf(-5.6f, 5.6f)) {
-            sh.setMaterial(0.92f, 0.20f, 0.32f, roughness = 0.35f)
-            drawBox(sh, sx, 1.68f, 0f, 0.05f, 0.05f, 6.4f)
-            sh.setMaterial(0.0f, 0.82f, 0.96f, roughness = 0.35f)
-            drawBox(sh, sx, 0.68f, 0f, 0.05f, 0.05f, 6.4f)
-        }
-
-        // Stadium crowd bleacher tiers & distant Dhaka skyline backdrop
-        sh.setMaterial(0.09f, 0.09f, 0.17f, roughness = 0.85f)
-        drawBox(sh, 0f, 0.4f, -6.5f, 24f, 1.2f, 2.5f)
-        drawBox(sh, 0f, 1.2f, -8.5f, 26f, 1.6f, 2.5f)
-
-        // Stadium floodlight towers & Dhaka city skyscrapers behind arena
-        for (i in -6..6) {
-            val bx = i * 2.4f
-            val bh = 4.2f + ((abs(i) * 3 + 2) % 5) * 1.4f
-            sh.setMaterial(0.07f, 0.08f, 0.18f, roughness = 0.78f)
-            drawBox(sh, bx, bh * 0.5f - 0.5f, -13.5f, 1.9f, bh, 1.9f)
-            // Lit skyline windows
-            if (i % 2 == 0) {
-                sh.setMaterial(1.0f, 0.85f, 0.38f, roughness = 0.2f, emissiveR = 0.6f, emissiveG = 0.48f)
-                drawBox(sh, bx, bh * 0.65f, -12.52f, 0.65f, 0.35f, 0.05f)
-                drawBox(sh, bx, bh * 0.42f, -12.52f, 0.65f, 0.35f, 0.05f)
-            }
-        }
-
-        // Overhead floodlight trusses
-        for (lx in floatArrayOf(-4.5f, 4.5f)) {
-            sh.setMaterial(1.0f, 0.95f, 0.80f, roughness = 0.1f, emissiveR = 1.0f, emissiveG = 0.92f, emissiveB = 0.7f)
-            drawBox(sh, lx, 5.2f, -2.5f, 1.6f, 0.25f, 0.35f)
+    private fun drawSpeciesCharacter(
+        sh: LitShaderProgram,
+        f: Fighter,
+        pose: SkeletalPose3D,
+        worldX: Float,
+        worldY: Float,
+        yawDeg: Float,
+        scale: Float
+    ) {
+        val hurt = f.state == FighterState.HURT || f.state == FighterState.STAGGERED
+        when (f.species) {
+            EnemySpecies.HUMAN -> humanRenderer?.drawCharacter(
+                shader = sh, stack = stack, vpMatrix = vpMatrix,
+                fighter = f, pose = pose,
+                worldX = worldX, worldY = worldY, worldZ = 0f,
+                yawDeg = yawDeg, scale = scale,
+                isHurtFlash = hurt,
+                showFardinAura = f.id == "fardin" && f.state != FighterState.KO,
+                animTime = elapsedTime
+            )
+            EnemySpecies.ALIEN -> alienRenderer?.drawAlien(
+                shader = sh, stack = stack, vpMatrix = vpMatrix,
+                fighter = f, pose = pose,
+                worldX = worldX, worldY = worldY, worldZ = 0f,
+                yawDeg = yawDeg, scale = scale,
+                isHurtFlash = hurt,
+                animTime = elapsedTime
+            )
+            EnemySpecies.CREATURE -> creatureRenderer?.drawCreature(
+                shader = sh, stack = stack, vpMatrix = vpMatrix,
+                fighter = f, pose = pose,
+                worldX = worldX, worldY = worldY, worldZ = 0f,
+                yawDeg = yawDeg, scale = scale,
+                isHurtFlash = hurt,
+                animTime = elapsedTime
+            )
         }
     }
 
     private fun drawCombatVfx(sh: LitShaderProgram, f: Fighter, wx: Float, wy: Float, scale: Float) {
         val dir = if (f.facingRight) 1f else -1f
         val isFardin = f.id == "fardin"
+        val glow = f.glowColor
+
         when (f.state) {
             FighterState.BLOCKING -> {
-                sh.setMaterial(0.0f, 0.82f, 1.0f, a = 0.38f, roughness = 0.1f, emissiveG = 0.6f, emissiveB = 0.9f)
+                sh.setMaterial(0.0f, 0.82f, 1.0f, a = 0.34f, roughness = 0.1f, emissiveG = 0.6f, emissiveB = 0.9f)
                 stack.push()
                 stack.translate(wx + dir * 0.48f * scale, wy + 1.05f * scale, 0f)
-                stack.scale(0.18f, 1.35f * scale, 0.85f * scale)
+                stack.scale(0.16f, 1.30f * scale, 0.82f * scale)
+                sphere?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+            FighterState.DODGING -> {
+                // Ground dust puff at feet without obscuring character
+                sh.setMaterial(0.75f, 0.72f, 0.68f, a = 0.42f, roughness = 0.95f)
+                stack.push()
+                stack.translate(wx - dir * 0.30f, 0.08f, 0f)
+                stack.scale(0.45f, 0.14f, 0.35f)
                 sphere?.draw(sh, stack, vpMatrix)
                 stack.pop()
             }
             FighterState.SPECIAL -> {
                 val pulse = 1.0f + 0.18f * sin(elapsedTime * 22f)
-                val r = if (isFardin) 1.0f else 0.0f
-                val g = if (isFardin) 0.55f else 0.86f
-                val b = if (isFardin) 0.12f else 1.0f
-                sh.setMaterial(r, g, b, a = 0.82f, roughness = 0.1f, emissiveR = r, emissiveG = g, emissiveB = b)
+                val r = if (isFardin) 1.0f else if (f.species != EnemySpecies.HUMAN) glow.red else 0.0f
+                val g = if (isFardin) 0.55f else if (f.species != EnemySpecies.HUMAN) glow.green else 0.86f
+                val b = if (isFardin) 0.12f else if (f.species != EnemySpecies.HUMAN) glow.blue else 1.0f
+                sh.setMaterial(r, g, b, a = 0.78f, roughness = 0.1f, emissiveR = r, emissiveG = g, emissiveB = b)
                 stack.push()
-                stack.translate(wx + dir * 0.95f * scale, wy + 1.25f * scale, 0f)
-                stack.scale(0.62f * pulse, 0.62f * pulse, 0.62f * pulse)
+                stack.translate(wx + dir * 1.05f * scale, wy + 1.25f * scale, 0f)
+                stack.scale(0.54f * pulse, 0.54f * pulse, 0.54f * pulse)
                 sphere?.draw(sh, stack, vpMatrix)
                 stack.pop()
             }
-            FighterState.STRONG_PUNCH, FighterState.HEAVY_KICK -> {
-                if (f.actionTimer in 4..15) {
-                    val isKick = f.state == FighterState.HEAVY_KICK
-                    val g = if (isFardin) 0.78f else if (isKick) 0.55f else 0.40f
-                    sh.setMaterial(1.0f, g, 0.1f, a = 0.65f, roughness = 0.1f, emissiveR = 1.0f, emissiveG = g)
-                    stack.push()
-                    stack.translate(wx + dir * (if (isKick) 1.02f else 0.86f) * scale, wy + (if (isKick) 1.15f else 1.32f) * scale, 0f)
-                    stack.scale(0.38f, 0.38f, 0.38f)
-                    sphere?.draw(sh, stack, vpMatrix)
-                    stack.pop()
+            FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.HOOK_LEFT,
+            FighterState.HOOK_RIGHT, FighterState.COUNTERING, FighterState.ROUNDHOUSE_KICK,
+            FighterState.HEAVY_KICK -> {
+                if (f.actionTimer in 4..16) {
+                    val isKick = f.state == FighterState.HEAVY_KICK || f.state == FighterState.ROUNDHOUSE_KICK
+                    val tr = if (f.state == FighterState.COUNTERING) 0.2f else 1.0f
+                    val tg = if (f.state == FighterState.COUNTERING) 1.0f else if (isKick) 0.55f else 0.75f
+                    val tb = if (f.state == FighterState.COUNTERING) 0.95f else 0.12f
+                    sh.setMaterial(tr, tg, tb, a = 0.52f, roughness = 0.1f, emissiveR = tr, emissiveG = tg, emissiveB = tb)
+                    // 3 trailing motion spheres
+                    for (tIdx in 0..2) {
+                        val trailOffset = (tIdx - 1) * 0.16f
+                        val ts = 0.28f - tIdx * 0.06f
+                        stack.push()
+                        stack.translate(
+                            wx + dir * ((if (isKick) 0.96f else 0.82f) - tIdx * 0.14f) * scale,
+                            wy + (if (isKick) 1.15f else 1.30f + trailOffset) * scale,
+                            0f
+                        )
+                        stack.scale(ts, ts, ts)
+                        sphere?.draw(sh, stack, vpMatrix)
+                        stack.pop()
+                    }
                 }
+            }
+            FighterState.KO -> {
+                // Ground impact dust ring when KO'd
+                sh.setMaterial(0.72f, 0.68f, 0.62f, a = 0.28f, roughness = 0.95f)
+                stack.push()
+                stack.translate(wx, 0.04f, 0f)
+                stack.scale(0.95f, 0.06f, 0.85f)
+                sphere?.draw(sh, stack, vpMatrix)
+                stack.pop()
             }
             else -> {}
         }
-    }
-
-    private fun drawBox(sh: LitShaderProgram, cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float) {
-        stack.push()
-        stack.translate(cx, cy, cz)
-        stack.scale(sx, sy, sz)
-        cube?.draw(sh, stack, vpMatrix)
-        stack.pop()
     }
 
     private fun mapFighterState(state: FighterState): CharacterAnimState = when (state) {
@@ -376,10 +319,20 @@ private class FightingArenaRenderer(
         FighterState.DUCKING -> CharacterAnimState.SLIDING
         FighterState.PUNCHING -> CharacterAnimState.PUNCHING
         FighterState.STRONG_PUNCH -> CharacterAnimState.STRONG_PUNCH
-        FighterState.KICKING, FighterState.HEAVY_KICK -> CharacterAnimState.KICKING
+        FighterState.UPPERCUT -> CharacterAnimState.UPPERCUT
+        FighterState.HOOK_LEFT -> CharacterAnimState.HOOK_LEFT
+        FighterState.HOOK_RIGHT -> CharacterAnimState.HOOK_RIGHT
+        FighterState.KICKING -> CharacterAnimState.KICKING
+        FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK
+        FighterState.ROUNDHOUSE_KICK -> CharacterAnimState.ROUNDHOUSE_KICK
+        FighterState.HEAVY_KICK -> CharacterAnimState.HEAVY_KICK
         FighterState.BLOCKING -> CharacterAnimState.BLOCKING
-        FighterState.SPECIAL -> CharacterAnimState.STRONG_PUNCH
+        FighterState.DODGING -> CharacterAnimState.DODGING
+        FighterState.COUNTERING -> CharacterAnimState.COUNTERING
+        FighterState.SPECIAL -> CharacterAnimState.SPECIAL_BEAM
         FighterState.HURT -> CharacterAnimState.HURT
+        FighterState.STAGGERED -> CharacterAnimState.STAGGERING
+        FighterState.RECOVERING -> CharacterAnimState.RECOVERING
         FighterState.KO -> CharacterAnimState.FALLING
         FighterState.VICTORY -> CharacterAnimState.VICTORY
     }
@@ -387,11 +340,17 @@ private class FightingArenaRenderer(
     private fun computeActionProgress(f: Fighter): Float {
         val total = when (f.state) {
             FighterState.PUNCHING -> 14f
-            FighterState.STRONG_PUNCH -> 18f
-            FighterState.KICKING -> 18f
+            FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15f
+            FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 18f
+            FighterState.KICKING, FighterState.FRONT_KICK -> 18f
+            FighterState.ROUNDHOUSE_KICK -> 20f
             FighterState.HEAVY_KICK -> 21f
+            FighterState.DODGING -> 14f
+            FighterState.COUNTERING -> 16f
             FighterState.SPECIAL -> 30f
             FighterState.HURT -> 13f
+            FighterState.STAGGERED -> 22f
+            FighterState.RECOVERING -> 16f
             else -> return 0.5f
         }
         return (1f - (f.actionTimer / total)).coerceIn(0f, 1f)
@@ -400,11 +359,10 @@ private class FightingArenaRenderer(
     fun release() {
         shader?.release()
         humanRenderer?.release()
-        ringMatMesh?.release()
-        outerFloorMesh?.release()
-        cube?.release()
+        alienRenderer?.release()
+        creatureRenderer?.release()
+        arenaRenderer?.release()
         sphere?.release()
-        cylinder?.release()
         textures?.releaseAll()
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -89,9 +90,10 @@ fun CombatArenaScreen(
             .fillMaxSize()
             .background(Color(0xFF0A081D))
     ) {
-        // Real 3D OpenGL ES 3.0 Fighting Arena & Skeletal Human Fighters
+        // Real 3D OpenGL ES 3.0 Fighting Arena & Skeletal Fighters
         FightingArenaGLView(
             engine = engine,
+            arenaTheme = levelConfig?.arenaTheme ?: ArenaTheme.CITY_ARENA,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -120,8 +122,11 @@ fun CombatArenaScreen(
                 opponentMaxHealth = engine.opponent.maxHealth,
                 opponentEnergy = engine.opponent.energy,
                 opponentMaxEnergy = engine.opponent.maxEnergy,
-                opponentIsBoss = engine.opponent.id == "fardin",
-                difficultyLabel = levelConfig?.difficultyTier?.label,
+                opponentIsBoss = engine.opponent.isBoss || engine.opponent.id == "fardin",
+                bossPhase = engine.bossPhase,
+                difficultyLabel = levelConfig?.let { "CH.${it.chapter.chapterNumber} • ${it.difficultyTier.label}" },
+                arenaLabel = levelConfig?.arenaTheme?.displayName,
+                comboCount = engine.playerComboCount,
                 roundTimer = engine.roundTimer,
                 onRestart = { engine.startMatch() },
                 onBack = onBackToMenu
@@ -278,12 +283,8 @@ fun CombatArenaScreen(
 
                             Button(
                                 onClick = {
-                                    if (isPlayerWinner && levelConfig != null) {
-                                        levelRepository.setLevelUnlocked(levelConfig.levelNumber + 1)
-                                        levelRepository.setStarsEarned(levelConfig.levelNumber, stars)
-                                        levelRepository.addCoins(coins)
-                                    } else if (isPlayerWinner) {
-                                        levelRepository.addCoins(50)
+                                    if (isPlayerWinner) {
+                                        levelRepository.recordMatchVictory(levelConfig, stars, coins)
                                     }
                                     onMatchOver(isPlayerWinner, stars, if (levelConfig != null) coins else 50)
                                 },
@@ -370,7 +371,10 @@ fun CombatHud(
     opponentEnergy: Float,
     opponentMaxEnergy: Float,
     opponentIsBoss: Boolean,
+    bossPhase: Int = 1,
     difficultyLabel: String? = null,
+    arenaLabel: String? = null,
+    comboCount: Int = 0,
     roundTimer: Int,
     onRestart: () -> Unit,
     onBack: () -> Unit
@@ -380,16 +384,34 @@ fun CombatHud(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FighterHudInfo(
-            name = playerName,
-            health = playerHealth,
-            maxHealth = playerMaxHealth,
-            energy = playerEnergy,
-            maxEnergy = playerMaxEnergy,
-            isBoss = false,
-            isLeft = true,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            FighterHudInfo(
+                name = playerName,
+                health = playerHealth,
+                maxHealth = playerMaxHealth,
+                energy = playerEnergy,
+                maxEnergy = playerMaxEnergy,
+                isBoss = false,
+                isLeft = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (comboCount >= 2) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xCCFF6F00),
+                    border = BorderStroke(1.dp, Color(0xFFFFD700)),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Text(
+                        text = "$comboCount HIT COMBO!",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -410,6 +432,15 @@ fun CombatHud(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+            if (arenaLabel != null) {
+                Text(
+                    text = arenaLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF80D8FF),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
             Surface(
                 shape = CircleShape,
@@ -443,6 +474,7 @@ fun CombatHud(
             energy = opponentEnergy,
             maxEnergy = opponentMaxEnergy,
             isBoss = opponentIsBoss,
+            bossPhase = bossPhase,
             isLeft = false,
             modifier = Modifier.weight(1f)
         )
@@ -457,6 +489,7 @@ fun FighterHudInfo(
     energy: Float,
     maxEnergy: Float,
     isBoss: Boolean,
+    bossPhase: Int = 1,
     isLeft: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -487,13 +520,27 @@ fun FighterHudInfo(
             if (isBoss) {
                 Surface(
                     shape = RoundedCornerShape(5.dp),
-                    color = Color(0xFFFFD700)
+                    color = if (bossPhase >= 3) Color(0xFFFF1744) else Color(0xFFFFD700)
                 ) {
                     Text(
-                        text = "BOSS",
+                        text = if (bossPhase > 1) "BOSS P$bossPhase" else "BOSS",
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.Black,
+                        color = if (bossPhase >= 3) Color.White else Color.Black,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+            if (isCritical && isLeft) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color(0xFFD50000)
+                ) {
+                    Text(
+                        text = "CRITICAL!",
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -687,7 +734,16 @@ fun RightActionCluster(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            PressHoldButton(
+                icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+                label = "DODGE",
+                color = Color(0xFF00897B),
+                size = 54.dp,
+                onPressDown = { engine.playerDodge() },
+                onRelease = {}
+            )
+
             PressHoldButton(
                 icon = Icons.Rounded.Shield,
                 label = "BLOCK",

@@ -19,7 +19,7 @@ class PlayerStatsRepository(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
 
     companion object {
-        const val MAX_UPGRADE_LEVEL = 5
+        const val MAX_UPGRADE_LEVEL = 10
     }
 
     fun getAttackLevel(): Int = prefs.getInt("upgrade_attack", 0)
@@ -59,7 +59,12 @@ class PlayerStatsRepository(context: Context) {
             2 -> 200
             3 -> 400
             4 -> 800
-            else -> 1000
+            5 -> 1200
+            6 -> 1800
+            7 -> 2600
+            8 -> 3600
+            9 -> 5000
+            else -> 6500
         }
     }
 
@@ -75,7 +80,7 @@ class PlayerStatsRepository(context: Context) {
 
     fun createUpgradedPlayerFighter(startX: Float = 360f): Fighter {
         val charId = getSelectedCharacterId()
-        val allChars = getAllPlayableCharacters()
+        val allChars = getAllPlayableCharacters() + EnemyRoster300.bonusUnlockableHeroes
         val template = allChars.find { it.id == charId } ?: createRiya(startX)
         val displayName = getPlayerName() ?: "Player"
 

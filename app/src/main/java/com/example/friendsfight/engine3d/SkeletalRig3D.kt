@@ -15,9 +15,20 @@ enum class CharacterAnimState {
     SLIDING,
     PUNCHING,
     STRONG_PUNCH,
+    UPPERCUT,
+    HOOK_LEFT,
+    HOOK_RIGHT,
     KICKING,
+    FRONT_KICK,
+    ROUNDHOUSE_KICK,
+    HEAVY_KICK,
     BLOCKING,
+    DODGING,
+    COUNTERING,
+    SPECIAL_BEAM,
     HURT,
+    STAGGERING,
+    RECOVERING,
     FALLING,
     VICTORY,
     DEFEAT,
@@ -140,11 +151,22 @@ class SkeletalAnimator3D {
         val blendSpeed = when (state) {
             CharacterAnimState.PUNCHING,
             CharacterAnimState.STRONG_PUNCH,
+            CharacterAnimState.UPPERCUT,
+            CharacterAnimState.HOOK_LEFT,
+            CharacterAnimState.HOOK_RIGHT,
             CharacterAnimState.KICKING,
-            CharacterAnimState.HURT -> 26f
+            CharacterAnimState.FRONT_KICK,
+            CharacterAnimState.ROUNDHOUSE_KICK,
+            CharacterAnimState.HEAVY_KICK,
+            CharacterAnimState.COUNTERING,
+            CharacterAnimState.SPECIAL_BEAM,
+            CharacterAnimState.HURT,
+            CharacterAnimState.STAGGERING -> 28f
             CharacterAnimState.JUMPING,
             CharacterAnimState.SLIDING,
-            CharacterAnimState.BLOCKING -> 20f
+            CharacterAnimState.DODGING,
+            CharacterAnimState.RECOVERING,
+            CharacterAnimState.BLOCKING -> 22f
             else -> 14f
         }
         val alpha = 1f - kotlin.math.exp(-blendSpeed * dt.coerceIn(0.001f, 0.05f))
@@ -313,6 +335,146 @@ class SkeletalAnimator3D {
                     out.rAnkleRx = 24f * snap
                     out.lShoulderRx = -45f; out.lShoulderRz = 24f; out.lElbowRx = -92f
                     out.rShoulderRx = 18f; out.rShoulderRz = -28f; out.rElbowRx = -64f
+                }
+                CharacterAnimState.UPPERCUT -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.10f * (1f - snap) + 0.06f * snap
+                    out.pelvisRy = -22f + snap * 44f
+                    out.spineRx = -16f * snap
+                    out.spineRy = 38f * snap
+                    out.headRx = -12f * snap
+                    out.rShoulderRx = -132f * snap - 10f
+                    out.rShoulderRz = -8f
+                    out.rElbowRx = -78f * snap - 25f
+                    out.lShoulderRx = -58f; out.lShoulderRz = 18f; out.lElbowRx = -108f
+                    out.lHipRx = -24f; out.lKneeRx = 34f
+                    out.rHipRx = 18f; out.rKneeRx = 22f
+                }
+                CharacterAnimState.HOOK_LEFT -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.05f
+                    out.pelvisRy = 24f - snap * 56f
+                    out.spineRx = 14f * snap
+                    out.spineRy = -48f * snap
+                    out.headRy = 26f * snap
+                    out.lShoulderRx = -72f * snap - 16f
+                    out.lShoulderRy = 52f * snap
+                    out.lShoulderRz = 28f * snap
+                    out.lElbowRx = -88f
+                    out.rShoulderRx = -52f; out.rShoulderRz = -16f; out.rElbowRx = -104f
+                    out.lHipRx = -20f; out.lKneeRx = 28f
+                    out.rHipRx = 16f; out.rKneeRx = 24f
+                }
+                CharacterAnimState.HOOK_RIGHT -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.05f
+                    out.pelvisRy = -24f + snap * 56f
+                    out.spineRx = 14f * snap
+                    out.spineRy = 48f * snap
+                    out.headRy = -26f * snap
+                    out.rShoulderRx = -72f * snap - 16f
+                    out.rShoulderRy = -52f * snap
+                    out.rShoulderRz = -28f * snap
+                    out.rElbowRx = -88f
+                    out.lShoulderRx = -52f; out.lShoulderRz = 16f; out.lElbowRx = -104f
+                    out.lHipRx = -22f; out.lKneeRx = 30f
+                    out.rHipRx = 16f; out.rKneeRx = 24f
+                }
+                CharacterAnimState.FRONT_KICK -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.02f
+                    out.spineRx = -18f * snap
+                    out.lHipRx = 8f; out.lKneeRx = 14f
+                    out.rHipRx = -98f * snap - 12f
+                    out.rKneeRx = 88f * (1f - snap) + 4f
+                    out.rAnkleRx = -18f * snap
+                    out.lShoulderRx = -46f; out.lShoulderRz = 18f; out.lElbowRx = -96f
+                    out.rShoulderRx = -20f; out.rShoulderRz = -18f; out.rElbowRx = -82f
+                }
+                CharacterAnimState.ROUNDHOUSE_KICK -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = 0.01f
+                    out.pelvisRy = -56f * snap
+                    out.pelvisRz = 24f * snap
+                    out.spineRx = -18f * snap
+                    out.spineRy = 28f * snap
+                    out.lHipRx = 4f; out.lKneeRx = 12f
+                    out.rHipRx = -112f * snap - 16f
+                    out.rHipRz = -28f * snap
+                    out.rKneeRx = 64f * (1f - snap) + 4f
+                    out.rAnkleRx = 28f * snap
+                    out.lShoulderRx = -42f; out.lShoulderRz = 28f; out.lElbowRx = -86f
+                    out.rShoulderRx = 24f; out.rShoulderRz = -32f; out.rElbowRx = -58f
+                }
+                CharacterAnimState.HEAVY_KICK -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = 0.03f * snap
+                    out.pelvisRy = -62f * snap
+                    out.pelvisRz = 28f * snap
+                    out.spineRx = -22f * snap
+                    out.spineRy = 34f * snap
+                    out.lHipRx = 10f; out.lKneeRx = 18f
+                    out.rHipRx = -118f * snap - 14f
+                    out.rHipRz = -26f * snap
+                    out.rKneeRx = 48f * (1f - snap) + 2f
+                    out.rAnkleRx = 32f * snap
+                    out.lShoulderRx = -38f; out.lShoulderRz = 32f; out.lElbowRx = -78f
+                    out.rShoulderRx = 28f; out.rShoulderRz = -36f; out.rElbowRx = -52f
+                }
+                CharacterAnimState.DODGING -> {
+                    val ev = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.18f * ev
+                    out.pelvisRz = 18f * ev
+                    out.spineRx = 26f * ev
+                    out.spineRy = -28f * ev
+                    out.headRx = -16f * ev
+                    out.lShoulderRx = -58f; out.lShoulderRz = 16f; out.lElbowRx = -104f
+                    out.rShoulderRx = -52f; out.rShoulderRz = -16f; out.rElbowRx = -104f
+                    out.lHipRx = -38f * ev; out.lKneeRx = 58f * ev
+                    out.rHipRx = -16f * ev; out.rKneeRx = 42f * ev
+                }
+                CharacterAnimState.COUNTERING -> {
+                    val snap = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.06f
+                    out.pelvisRy = -28f + snap * 66f
+                    out.spineRx = 16f * snap
+                    out.spineRy = 52f * snap
+                    out.rShoulderRx = -104f * snap - 12f
+                    out.rElbowRx = -14f
+                    out.lShoulderRx = -78f; out.lShoulderRz = 14f; out.lElbowRx = -112f
+                    out.lHipRx = -28f; out.lKneeRx = 38f
+                    out.rHipRx = 22f; out.rKneeRx = 26f
+                }
+                CharacterAnimState.SPECIAL_BEAM -> {
+                    val surge = sin(actionProgress * PI.toFloat())
+                    out.pelvisY = -0.08f
+                    out.pelvisRy = -18f + surge * 26f
+                    out.spineRx = 18f * surge
+                    out.lShoulderRx = -86f * surge - 24f; out.lShoulderRz = 10f; out.lElbowRx = -22f
+                    out.rShoulderRx = -86f * surge - 24f; out.rShoulderRz = -10f; out.rElbowRx = -22f
+                    out.lHipRx = -28f; out.lKneeRx = 42f
+                    out.rHipRx = 22f; out.rKneeRx = 30f
+                }
+                CharacterAnimState.STAGGERING -> {
+                    val wob = sin(animTime * 22f)
+                    out.pelvisY = -0.10f
+                    out.spineRx = -18f + wob * 8f
+                    out.spineRz = wob * 12f
+                    out.headRx = -24f
+                    out.headRy = wob * 18f
+                    out.lShoulderRx = 18f; out.lShoulderRz = 34f; out.lElbowRx = -42f
+                    out.rShoulderRx = 18f; out.rShoulderRz = -34f; out.rElbowRx = -42f
+                    out.lHipRx = -14f; out.lKneeRx = 30f
+                    out.rHipRx = 16f; out.rKneeRx = 28f
+                }
+                CharacterAnimState.RECOVERING -> {
+                    val rise = (1f - actionProgress).coerceIn(0f, 1f)
+                    out.pelvisY = -0.35f * rise
+                    out.spineRx = 22f * rise
+                    out.lShoulderRx = -52f; out.lShoulderRz = 16f; out.lElbowRx = -98f
+                    out.rShoulderRx = -46f; out.rShoulderRz = -16f; out.rElbowRx = -98f
+                    out.lHipRx = -42f * rise; out.lKneeRx = 64f * rise
+                    out.rHipRx = -28f * rise; out.rKneeRx = 48f * rise
                 }
                 CharacterAnimState.BLOCKING -> {
                     out.pelvisY = -0.09f

@@ -54,6 +54,7 @@ class AudioManager(val context: Context) {
             "দৌড়া পাগলা দৌড়া!" to "Dowra pagla dowra!",
             "দৌড়া পাগলা, দৌড়া!" to "Dowra pagla dowra!",
             "আরও জোরে!" to "Aaro jore!",
+            "সামনে গাড়ি!" to "Shamne gari!",
             "কয়েন ধর!" to "Coin dhor!",
             "বাইক নিয়ে দে!" to "Bike niye de!",
             "সাইকেল চালা!" to "Cycle chala!",
@@ -61,12 +62,17 @@ class AudioManager(val context: Context) {
             "সাবধানে!" to "Shabdhane!",
             "ওভি কুত্তা পায়ে কামড় দিয়েছে" to "Ovi kutta paye kamor diyeche!",
             "মার!" to "Maar!",
+            "মার! আরও জোরে মার!" to "Maar! Aaro jore maar!",
             "আরও জোরে মার!" to "Aaro jore maar!",
             "দারুণ চাল!" to "Darun chaal!",
             "ব্লক কর!" to "Block kor!",
             "কিক মার!" to "Kick maar!",
             "স্পেশাল অ্যাটাক!" to "Special attack!",
-            "জিতে গেছিস!" to "Jite gechis!"
+            "এবার শেষ করে দে!" to "Ebar shesh kore de!",
+            "জিতে গেছিস!" to "Jite gechis!",
+            "সাবধান! বস চলে এসেছে!" to "Shabdhane! Boss chole esheche!",
+            "এবার কঠিন লড়াই!" to "Ebar kothin lorai!",
+            "আরও জোরে আক্রমণ কর!" to "Aaro jore akromon kor!"
         )
 
         fun initSharedTts(context: Context) {
@@ -427,6 +433,12 @@ class AudioManager(val context: Context) {
             "jetpack" -> 320
             "powerup_pickup" -> 240
             "powerup_expire" -> 210
+            "dodge" -> 110
+            "counter" -> 200
+            "uppercut" -> 190
+            "boss_intro" -> 480
+            "roar" -> 420
+            "laser" -> 260
             else -> 90
         }
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -570,6 +582,41 @@ class AudioManager(val context: Context) {
                     val freq = if (t < 0.05) 1046.5 else 1318.5
                     val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
                     buffer[i] = (sin(2.0 * PI * freq * t) * 18000 * env).toInt().toShort()
+                }
+            }
+            "dodge" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.55
+                    val whoosh = sin(2.0 * PI * (340.0 - t * 1400.0).coerceAtLeast(90.0) * t) * 0.45
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = ((noise + whoosh) * 15000 * env).toInt().toShort()
+                }
+            }
+            "counter", "uppercut" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 220.0 + t * 1900.0
+                    val wave = sin(2.0 * PI * freq * t) + (Random.nextDouble() - 0.5) * 0.4
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (wave.coerceIn(-1.0, 1.0) * 23000 * env).toInt().toShort()
+                }
+            }
+            "boss_intro", "roar" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (135.0 - t * 140.0).coerceAtLeast(48.0)
+                    val growl = sin(2.0 * PI * freq * t) + 0.5 * sin(2.0 * PI * freq * 1.5 * t) + (Random.nextDouble() - 0.5) * 0.45
+                    val env = (1.0 - (i.toDouble() / numSamples) * 0.85).coerceIn(0.0, 1.0)
+                    buffer[i] = (growl.coerceIn(-1.0, 1.0) * 22000 * env).toInt().toShort()
+                }
+            }
+            "laser" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (1400.0 - t * 3800.0).coerceAtLeast(220.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 20000 * env).toInt().toShort()
                 }
             }
             else -> {

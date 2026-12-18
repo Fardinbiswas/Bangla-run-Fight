@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.dp
 import com.example.friendsfight.engine3d.CharacterAnimState
 import com.example.friendsfight.engine3d.CharacterPreviewGLView
 import com.example.friendsfight.game.CityType
+import com.example.friendsfight.game.EnemyRoster300
 import com.example.friendsfight.game.Fighter
+import com.example.friendsfight.game.LevelRepository
 import com.example.friendsfight.game.PlayerStatsRepository
 import com.example.friendsfight.game.getAllPlayableCharacters
 
@@ -39,7 +41,12 @@ fun CityRunCharacterSelectScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { PlayerStatsRepository(context) }
-    val characters = remember { getAllPlayableCharacters() }
+    val levelRepo = remember { LevelRepository(context) }
+    val characters = remember {
+        val unlockedIds = levelRepo.getUnlockedBonusCharacterIds()
+        val unlockedBonus = EnemyRoster300.bonusUnlockableHeroes.filter { it.id in unlockedIds }
+        getAllPlayableCharacters() + unlockedBonus
+    }
     var selectedChar by remember {
         val savedId = repository.getSelectedCharacterId()
         mutableStateOf(characters.find { it.id == savedId } ?: characters.first())
@@ -88,7 +95,7 @@ fun CityRunCharacterSelectScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Drag 3D preview to inspect • All 13 runners FREE",
+                        text = "Drag 3D preview to inspect • All ${characters.size} runners FREE",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF69F0AE)
                     )

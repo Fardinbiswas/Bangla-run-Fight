@@ -25,7 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.friendsfight.engine3d.CharacterAnimState
 import com.example.friendsfight.engine3d.CharacterPreviewGLView
+import com.example.friendsfight.game.EnemyRoster300
 import com.example.friendsfight.game.Fighter
+import com.example.friendsfight.game.LevelRepository
 import com.example.friendsfight.game.PlayerStatsRepository
 import com.example.friendsfight.game.getAllPlayableCharacters
 
@@ -36,8 +38,19 @@ fun CharacterSelectionScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { PlayerStatsRepository(context) }
+    val levelRepo = remember { LevelRepository(context) }
     var selectedHeroId by remember { mutableStateOf(repository.getSelectedCharacterId()) }
-    val playableCharacters = remember { getAllPlayableCharacters() }
+    val playableCharacters = remember {
+        val unlockedIds = levelRepo.getUnlockedBonusCharacterIds()
+        val unlockedBonus = EnemyRoster300.bonusUnlockableHeroes.filter { it.id in unlockedIds }
+        val showcaseEnemies = if (onSelectVillain != null) {
+            listOf(
+                EnemyRoster300.alienEnemies[1],
+                EnemyRoster300.creatureEnemies[6]
+            )
+        } else emptyList()
+        getAllPlayableCharacters() + unlockedBonus + showcaseEnemies
+    }
     var inspectedChar by remember {
         mutableStateOf(playableCharacters.find { it.id == selectedHeroId } ?: playableCharacters.first())
     }
@@ -98,7 +111,7 @@ fun CharacterSelectionScreen(
                     color = Color(0xFF2E7D32)
                 ) {
                     Text(
-                        text = "ALL 13 UNLOCKED",
+                        text = "${playableCharacters.size} FIGHTERS READY",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,

@@ -152,12 +152,19 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         // Colorful Bangladeshi truck cab (front +Z)
         shader.setMaterial(0.12f, 0.42f, 0.72f, roughness = 0.35f, metallic = 0.3f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 1.10f, 1.15f, 1.68f, 1.38f, 1.18f)
+        // Iconic decorative Bangladeshi truck crown arch above cab
+        shader.setMaterial(0.92f, 0.16f, 0.24f, roughness = 0.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.92f, 1.25f, 1.62f, 0.28f, 0.24f)
+        shader.setMaterial(0.0f, 0.76f, 0.45f, roughness = 0.4f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.92f, 1.38f, 1.24f, 0.14f, 0.05f)
         // Cab windshield
         shader.setMaterial(0.14f, 0.25f, 0.34f, roughness = 0.12f, metallic = 0.7f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 1.42f, 1.75f, 1.44f, 0.48f, 0.04f)
-        // Decorative yellow/orange bumper & cargo container
+        // Decorative yellow/orange bumper & ribbed cargo container
         shader.setMaterial(0.86f, 0.52f, 0.12f, roughness = 0.58f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 1.38f, -0.72f, 1.78f, 1.78f, 2.55f)
+        shader.setMaterial(0.08f, 0.56f, 0.28f, roughness = 0.50f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.40f, -0.72f, 1.81f, 0.26f, 2.48f)
         shader.setMaterial(0.95f, 0.78f, 0.12f, roughness = 0.45f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.48f, 1.76f, 1.72f, 0.20f, 0.08f)
         // Headlights
@@ -380,13 +387,15 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             PowerUpType.BICYCLE -> Triple(0.18f, 0.76f, 0.32f)
             PowerUpType.JETPACK -> Triple(0.0f, 0.85f, 1.0f)
         }
-        // Glowing outer gold ring
-        shader.setMaterial(1.0f, 0.84f, 0.12f, roughness = 0.2f, metallic = 0.85f, emissiveR = 0.4f, emissiveG = 0.3f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.38f, 0f, 0.72f, 0.08f, 0.08f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, -0.38f, 0f, 0.72f, 0.08f, 0.08f)
-        // Core emblem cube/orb
-        shader.setMaterial(r, g, b, roughness = 0.22f, metallic = 0.4f, emissiveR = r * 0.45f, emissiveG = g * 0.45f, emissiveB = b * 0.45f)
-        stack.scale(0.55f, 0.55f, 0.55f)
+        // Glowing outer energy ring
+        shader.setMaterial(1.0f, 0.84f, 0.12f, roughness = 0.2f, metallic = 0.85f, emissiveR = 0.45f, emissiveG = 0.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0f, 0.78f, 0.09f, 0.09f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, -0.42f, 0f, 0.78f, 0.09f, 0.09f)
+        drawBoxPart(shader, stack, vpMatrix, -0.39f, 0f, 0f, 0.09f, 0.78f, 0.09f)
+        drawBoxPart(shader, stack, vpMatrix, 0.39f, 0f, 0f, 0.09f, 0.78f, 0.09f)
+        // Core emblem orb
+        shader.setMaterial(r, g, b, roughness = 0.16f, metallic = 0.45f, emissiveR = r * 0.55f, emissiveG = g * 0.55f, emissiveB = b * 0.55f)
+        stack.scale(0.58f, 0.58f, 0.58f)
         sphere.draw(shader, stack, vpMatrix)
         stack.pop()
     }
@@ -504,9 +513,12 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 val facadeTex = textures.getBuildingFacadeTexture()
                 shader.setMaterial(c[0], c[1], c[2], roughness = 0.62f, textureId = facadeTex)
                 drawBoxPart(shader, stack, vpMatrix, bOffset, h * 0.5f, 0f, 3.6f, h, 4.2f)
-                // Ground-floor shop awning
+                // Ground-floor shop awning + neon Dhaka signboard
                 shader.setMaterial(0.88f, 0.20f, 0.24f, roughness = 0.48f)
                 drawBoxPart(shader, stack, vpMatrix, bOffset + (if (isLeft) 1.5f else -1.5f), 1.65f, 0f, 0.90f, 0.24f, 3.9f)
+                val signX = bOffset + (if (isLeft) 1.85f else -1.85f)
+                shader.setMaterial(0.0f, 0.88f, 1.0f, roughness = 0.1f, emissiveG = 0.65f, emissiveB = 0.90f)
+                drawBoxPart(shader, stack, vpMatrix, signX, 2.35f, 0f, 0.12f, 0.46f, 2.2f)
                 // Rooftop parapet trim
                 shader.setMaterial(0.28f, 0.30f, 0.36f, roughness = 0.65f)
                 drawBoxPart(shader, stack, vpMatrix, bOffset, h + 0.14f, 0f, 3.72f, 0.28f, 4.32f)
@@ -541,11 +553,13 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     sphere.draw(shader, stack, vpMatrix)
                     stack.pop()
                 } else {
-                    // Bangladeshi village tin-roof cottage
+                    // Bangladeshi village tin-roof cottage with warm lit window
                     val isLeft = worldX < 0f
                     val bx = if (isLeft) -1.8f else 1.8f
                     shader.setMaterial(0.84f, 0.78f, 0.66f, roughness = 0.85f)
                     drawBoxPart(shader, stack, vpMatrix, bx, 1.0f, 0f, 2.6f, 2.0f, 3.0f)
+                    shader.setMaterial(1.0f, 0.86f, 0.42f, roughness = 0.2f, emissiveR = 0.55f, emissiveG = 0.42f)
+                    drawBoxPart(shader, stack, vpMatrix, bx + (if (isLeft) 1.32f else -1.32f), 1.1f, 0f, 0.05f, 0.55f, 0.65f)
                     shader.setMaterial(0.68f, 0.24f, 0.18f, roughness = 0.55f, metallic = 0.35f)
                     stack.push()
                     stack.translate(bx, 2.45f, 0f)
@@ -591,6 +605,18 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 }
             }
         }
+        stack.pop()
+    }
+
+    fun drawRiverBoat(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, worldX: Float, worldZ: Float, animTime: Float) {
+        val bob = sin(animTime * 2.5f + worldX) * 0.08f
+        stack.push()
+        stack.translate(worldX, -1.42f + bob, worldZ)
+        shader.setMaterial(0.36f, 0.20f, 0.10f, roughness = 0.75f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.15f, 0f, 3.2f, 0.35f, 0.95f)
+        // Curved Bangladeshi Nouka bamboo canopy
+        shader.setMaterial(0.82f, 0.66f, 0.36f, roughness = 0.8f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.55f, 0f, 1.5f, 0.55f, 0.85f)
         stack.pop()
     }
 

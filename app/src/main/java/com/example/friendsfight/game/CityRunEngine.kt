@@ -377,10 +377,14 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             val nextZ = prevZ + dz
             var passed = obs.passed
 
-            // Approaching danger Bengali alert: "সাবধানে!"
+            // Approaching danger Bengali alert: "সামনে গাড়ি!" for vehicles or "সাবধানে!" for barriers/signs
             if (!passed && dangerSpeechCooldown <= 0f && obs.laneIndex == playerLane && nextZ in 0.46f..0.60f && invulnerableTimer <= 0f) {
-                dangerSpeechCooldown = 8.0f
-                announceBangla("সাবধানে!", duration = 1.6f)
+                dangerSpeechCooldown = 7.5f
+                val alertText = when (obs.type) {
+                    ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK, ObstacleType.CNG -> "সামনে গাড়ি!"
+                    else -> "সাবধানে!"
+                }
+                announceBangla(alertText, duration = 1.6f)
             }
 
             if (!collidedThisFrame && !passed) {

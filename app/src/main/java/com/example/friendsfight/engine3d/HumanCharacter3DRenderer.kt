@@ -1,6 +1,8 @@
 package com.example.friendsfight.engine3d
 
 import androidx.compose.ui.graphics.Color
+import com.example.friendsfight.game.BodyBuild
+import com.example.friendsfight.game.EnemyArchetype
 import com.example.friendsfight.game.Fighter
 
 /**
@@ -74,7 +76,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         stack.push()
         stack.translate(worldX, worldY, worldZ)
         stack.rotate(yawDeg, 0f, 1f, 0f)
-        stack.scale(scale, scale, scale)
+        val buildW = if (isFardin || isRiya) 1f else fighter.bodyBuild.widthScale
+        val buildH = if (isFardin || isRiya) 1f else fighter.bodyBuild.heightScale
+        stack.scale(scale * buildW, scale * buildH, scale * buildW)
 
         // Hip root height above feet (~0.85m anatomical leg length)
         val hipBaseY = 0.85f + pose.pelvisY
@@ -153,13 +157,39 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         val torsoMesh = if (isFemale) torsoFemale else torsoMale
         torsoMesh.draw(shader, stack, vpMatrix)
 
-        // Fardin standing track jacket collar
+        // Fardin standing track jacket collar or Elite/Boss armored pauldrons
         if (isFardin) {
             stack.push()
             stack.translate(0f, 0.485f, 0f)
             shader.setMaterial(0.08f, 0.08f, 0.10f, roughness = 0.62f)
             collarMesh.draw(shader, stack, vpMatrix)
             stack.pop()
+        } else if (fighter.archetype == EnemyArchetype.ELITE_GUARD ||
+            fighter.archetype == EnemyArchetype.BOSS_FIGHTER ||
+            fighter.archetype == EnemyArchetype.HEAVY_FIGHTER ||
+            fighter.isBoss
+        ) {
+            // Layered armored shoulder pauldrons & chest guard trim
+            shader.setMaterial(
+                accent.red * 0.85f, accent.green * 0.85f, accent.blue * 0.85f,
+                roughness = 0.28f, metallic = 0.72f
+            )
+            for (sx in floatArrayOf(-0.22f, 0.22f)) {
+                stack.push()
+                stack.translate(sx, 0.45f, 0f)
+                stack.scale(0.14f, 0.085f, 0.16f)
+                unitSphere.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+            if (fighter.isBoss) {
+                // Chest emblem core
+                shader.setMaterial(1f, 0.82f, 0.18f, roughness = 0.2f, metallic = 0.8f, emissiveR = 0.45f, emissiveG = 0.30f)
+                stack.push()
+                stack.translate(0f, 0.34f, 0.135f)
+                stack.scale(0.08f, 0.08f, 0.03f)
+                unitSphere.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
         }
 
         // --- NECK & SCULPTED HEAD ---
@@ -221,13 +251,18 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
 
         stack.pop() // end spine
 
-        // Optional golden boss aura ring around Fardin in fighting mode
-        if (showFardinAura && isFardin) {
+        // Optional boss aura ring around Fardin or any Human Boss in fighting mode
+        if ((showFardinAura && isFardin) || (fighter.isBoss && !isRiya)) {
             val pulse = 1.0f + 0.08f * kotlin.math.sin(animTime * 5f)
+            val auraCol = if (isFardin) Color(0xFFFFD700) else fighter.glowColor
             stack.push()
             stack.translate(0f, -hipBaseY + 0.02f, 0f)
             stack.scale(0.85f * pulse, 0.02f, 0.85f * pulse)
-            shader.setMaterial(1.0f, 0.84f, 0.15f, a = 0.55f, roughness = 0.2f, emissiveR = 0.8f, emissiveG = 0.6f)
+            shader.setMaterial(
+                auraCol.red, auraCol.green, auraCol.blue,
+                a = 0.55f, roughness = 0.2f,
+                emissiveR = auraCol.red * 0.7f, emissiveG = auraCol.green * 0.7f, emissiveB = auraCol.blue * 0.7f
+            )
             unitSphere.draw(shader, stack, vpMatrix)
             stack.pop()
         }

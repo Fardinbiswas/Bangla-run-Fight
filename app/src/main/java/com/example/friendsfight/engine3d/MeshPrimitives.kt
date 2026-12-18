@@ -545,6 +545,10 @@ object MeshPrimitives {
                 b.addEllipsoid(0f, 0.170f, -0.012f, 0.096f, 0.072f, 0.110f, 8, 12)
                 b.addEllipsoid(0f, 0.210f, 0.025f, 0.072f, 0.036f, 0.075f, 8, 10)
             }
+            "topknot" -> {
+                b.addEllipsoid(0f, 0.160f, -0.014f, 0.098f, 0.078f, 0.110f, 8, 12)
+                b.addEllipsoid(0f, 0.242f, -0.048f, 0.044f, 0.046f, 0.044f, 8, 10)
+            }
             else -> { // buzz / short
                 b.addEllipsoid(0f, 0.155f, -0.012f, 0.102f, 0.082f, 0.112f, 8, 12)
             }

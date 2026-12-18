@@ -73,6 +73,8 @@ private class CityRunRenderer(
     private var shader: LitShaderProgram? = null
     private var textures: TextureManager? = null
     private var humanRenderer: HumanCharacter3DRenderer? = null
+    private var alienRenderer: AlienCharacter3DRenderer? = null
+    private var creatureRenderer: CreatureCharacter3DRenderer? = null
     private var propsRenderer: WorldProps3DRenderer? = null
 
     private var roadSegmentMesh: Mesh3D? = null
@@ -107,6 +109,8 @@ private class CityRunRenderer(
         shader = LitShaderProgram()
         textures = TextureManager(appContext)
         humanRenderer = HumanCharacter3DRenderer(textures!!)
+        alienRenderer = AlienCharacter3DRenderer(textures!!)
+        creatureRenderer = CreatureCharacter3DRenderer(textures!!)
         propsRenderer = WorldProps3DRenderer(textures!!)
 
         roadSegmentMesh = MeshPrimitives.createGroundPlane(ROAD_WIDTH, 12f, repeatU = 1f, repeatV = 2f)
@@ -266,19 +270,47 @@ private class CityRunRenderer(
 
         // Facing away from camera (-Z) -> yaw = 180°
         val runnerYaw = 180f - engine.laneTilt * 18f
-        hr.drawCharacter(
-            shader = sh,
-            stack = stack,
-            vpMatrix = vpMatrix,
-            fighter = engine.character,
-            pose = pose,
-            worldX = playerWorldX,
-            worldY = playerWorldY + rideHeightOffset,
-            worldZ = 0f,
-            yawDeg = runnerYaw,
-            scale = 1.0f,
-            animTime = elapsedTime
-        )
+        when (engine.character.species) {
+            EnemySpecies.ALIEN -> alienRenderer?.drawAlien(
+                shader = sh,
+                stack = stack,
+                vpMatrix = vpMatrix,
+                fighter = engine.character,
+                pose = pose,
+                worldX = playerWorldX,
+                worldY = playerWorldY + rideHeightOffset,
+                worldZ = 0f,
+                yawDeg = runnerYaw,
+                scale = 1.0f,
+                animTime = elapsedTime
+            )
+            EnemySpecies.CREATURE -> creatureRenderer?.drawCreature(
+                shader = sh,
+                stack = stack,
+                vpMatrix = vpMatrix,
+                fighter = engine.character,
+                pose = pose,
+                worldX = playerWorldX,
+                worldY = playerWorldY + rideHeightOffset,
+                worldZ = 0f,
+                yawDeg = runnerYaw,
+                scale = 1.0f,
+                animTime = elapsedTime
+            )
+            EnemySpecies.HUMAN -> hr.drawCharacter(
+                shader = sh,
+                stack = stack,
+                vpMatrix = vpMatrix,
+                fighter = engine.character,
+                pose = pose,
+                worldX = playerWorldX,
+                worldY = playerWorldY + rideHeightOffset,
+                worldZ = 0f,
+                yawDeg = runnerYaw,
+                scale = 1.0f,
+                animTime = elapsedTime
+            )
+        }
 
         // Draw AVI Dog Chase Sequence
         if (engine.dogZ < 1.24f) {
@@ -353,7 +385,7 @@ private class CityRunRenderer(
         val waterTex = textures?.getWaterTexture() ?: 0
         val scrollOffset = (engine.distanceMeters * 0.85f) % 12f
 
-        // Terrain or Flowing River under Bridge
+        // Terrain or Flowing River under Bridge (with gliding Bangladeshi river boats)
         if (engine.bridgeSectionActive) {
             val waterScroll = (engine.distanceMeters * 0.45f) % 12f
             sh.setMaterial(0.85f, 0.95f, 1.0f, roughness = 0.12f, metallic = 0.45f, textureId = waterTex)
@@ -361,6 +393,9 @@ private class CityRunRenderer(
             stack.translate(0f, -1.6f, -35f + waterScroll)
             groundMesh?.draw(sh, stack, vpMatrix)
             stack.pop()
+            val boatSlide = ((elapsedTime * 1.4f) % 24f) - 12f
+            pr.drawRiverBoat(sh, stack, vpMatrix, -8.5f + boatSlide * 0.4f, -24f, elapsedTime)
+            pr.drawRiverBoat(sh, stack, vpMatrix, 9.0f - boatSlide * 0.35f, -34f, elapsedTime + 1.5f)
         } else {
             val (gr, gg, gb) = when (city) {
                 CityType.DHAKA -> Triple(0.18f, 0.19f, 0.23f)
