@@ -86,13 +86,13 @@ class MultiplayerCombatEngine(
         val scaleHp = 0.85f + playerCount * 0.30f
         when (wave) {
             1 -> {
-                val e1 = EnemyRoster300.chapter1HumanEnemies[0]
-                val e2 = EnemyRoster300.chapter2EliteHumanEnemies[0]
+                val e1 = EnemyRoster300.chapter1HumanEnemies[0].copy(equippedWeaponId = "wooden_stick", equippedWeaponLevel = 1)
+                val e2 = EnemyRoster300.chapter2EliteHumanEnemies[0].copy(equippedWeaponId = "tactical_baton", equippedWeaponLevel = 2)
                 addAiFighter(e1, "ai_w1_1", 700f, e1.maxHealth * scaleHp, false)
                 addAiFighter(e2, "ai_w1_2", 830f, e2.maxHealth * scaleHp, false)
             }
             2 -> {
-                val a1 = EnemyRoster300.alienEnemies[0]
+                val a1 = EnemyRoster300.alienEnemies[0].copy(equippedWeaponId = "plasma_saber", equippedWeaponLevel = 2)
                 val c1 = EnemyRoster300.creatureEnemies[0]
                 addAiFighter(a1, "ai_w2_1", 690f, a1.maxHealth * scaleHp, false)
                 addAiFighter(c1, "ai_w2_2", 830f, c1.maxHealth * scaleHp, false)
@@ -315,6 +315,8 @@ class MultiplayerCombatEngine(
     }
 
     private fun updateCoopAi(dt60: Float) {
+        // Coordinated multi-enemy turn slot: prevent all enemies attacking simultaneously unfairly
+        var activeAttackerCount = fighters.count { !it.isPlayer && isAttacking(it.state) }
         for (i in fighters.indices) {
             val ai = fighters[i]
             if (ai.isPlayer || ai.state == FighterState.KO || ai.state == FighterState.HURT || ai.state == FighterState.STAGGERED) continue
@@ -326,17 +328,38 @@ class MultiplayerCombatEngine(
             val target = findNearestTarget(i) ?: continue
             val dist = abs(ai.x - target.x)
             val skills = skillSets[ai.id] ?: CharacterSkillRegistry.forFighter(ai)
-            if (dist > 158f) {
-                val spd = 4.2f + ai.aiDifficulty * 2.6f
+            val style = EnemyCombatProfile.styleFor(ai)
+            val hasWeapon = !ai.equippedWeaponId.isNullOrBlank()
+            val prefRange = if (hasWeapon) style.preferredRange else 158f
+
+            // If another enemy is already swinging, reposition or jump-over to flank from opposite side!
+            if (activeAttackerCount >= 1 && dist < prefRange + 45f) {
+                val sideDir = if (ai.x <= target.x) 1f else -1f
+                if (ai.y == 0f && Random.nextFloat() < 0.35f) {
+                    fighters[i] = ai.copy(y = 2f, velocityY = 22.0f, velocityX = sideDir * 10.8f, state = FighterState.JUMPING)
+                } else {
+                    fighters[i] = ai.copy(velocityX = -sideDir * 4.5f, state = FighterState.WALKING)
+                }
+                continue
+            }
+
+            if (dist > prefRange) {
+                val spd = (4.2f + ai.aiDifficulty * 2.6f) * (if (style == EnemyCombatStyle.AGGRESSIVE) 1.12f else 1.0f)
                 fighters[i] = ai.copy(velocityX = if (ai.x > target.x) -spd else spd, state = FighterState.WALKING)
             } else if ((cooldowns[ai.id] ?: 0f) <= 0f) {
                 val roll = Random.nextFloat()
-                when {
-                    roll < 0.25f -> startAttack(i, FighterState.PUNCHING, skills)
-                    roll < 0.50f -> startAttack(i, FighterState.STRONG_PUNCH, skills)
-                    roll < 0.72f -> startAttack(i, FighterState.ROUNDHOUSE_KICK, skills)
-                    roll < 0.88f && ai.energy >= 45f -> startAttack(i, FighterState.SPECIAL, skills, 45f)
-                    else -> fighters[i] = ai.copy(state = FighterState.BLOCKING, actionTimer = 14)
+                if (hasWeapon && roll < style.weaponBias) {
+                    val mv = WeaponCatalog.attackStateFor(ai.equippedWeaponId, isHeavy = roll < 0.28f)
+                    startAttack(i, mv, skills)
+                    activeAttackerCount++
+                } else {
+                    when {
+                        roll < 0.24f -> { startAttack(i, FighterState.PUNCHING, skills); activeAttackerCount++ }
+                        roll < 0.48f -> { startAttack(i, FighterState.STRONG_PUNCH, skills); activeAttackerCount++ }
+                        roll < 0.70f -> { startAttack(i, FighterState.ROUNDHOUSE_KICK, skills); activeAttackerCount++ }
+                        roll < 0.86f && ai.energy >= 45f -> { startAttack(i, FighterState.SPECIAL, skills, 45f); activeAttackerCount++ }
+                        else -> fighters[i] = ai.copy(state = FighterState.BLOCKING, actionTimer = 14)
+                    }
                 }
             }
         }

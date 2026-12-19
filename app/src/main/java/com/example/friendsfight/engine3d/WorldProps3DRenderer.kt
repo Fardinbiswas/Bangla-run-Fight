@@ -4,6 +4,10 @@ import com.example.friendsfight.game.CityType
 import com.example.friendsfight.game.ObstacleType
 import com.example.friendsfight.game.PowerUpType
 import com.example.friendsfight.game.RunnerState
+import com.example.friendsfight.game.TrainCarriage
+import com.example.friendsfight.game.TrainKind
+import com.example.friendsfight.game.TrainMovement
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -59,6 +63,9 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             ObstacleType.TRACTOR -> draw3DTractorObstacle(shader, stack, vpMatrix)
             ObstacleType.BARRIER -> draw3DBarrier(shader, stack, vpMatrix)
             ObstacleType.OVERHEAD_SIGN -> draw3DOverheadSign(shader, stack, vpMatrix)
+            ObstacleType.RAILWAY_BARRIER -> draw3DRailwayBarrier(shader, stack, vpMatrix)
+            ObstacleType.TRACK_CRATE -> draw3DTrackCrate(shader, stack, vpMatrix)
+            ObstacleType.STATION_OVERHEAD -> draw3DStationOverhead(shader, stack, vpMatrix)
         }
 
         stack.pop()
@@ -334,6 +341,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     stack.pop()
                 }
             }
+            else -> {}
         }
         stack.pop()
     }
@@ -346,24 +354,40 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         worldY: Float,
         worldZ: Float,
         animTime: Float,
-        id: Long
+        id: Long,
+        isGolden: Boolean = false
     ) {
         val bob = sin(animTime * 5f + id * 0.7f) * 0.08f
         val spin = (animTime * 190f + id * 35f) % 360f
-        drawGroundShadowAt(shader, stack, vpMatrix, worldX, worldZ, 0.36f, 0.36f)
+        if (worldY < 0.2f) {
+            drawGroundShadowAt(shader, stack, vpMatrix, worldX, worldZ, if (isGolden) 0.50f else 0.36f, if (isGolden) 0.50f else 0.36f)
+        }
 
         stack.push()
         stack.translate(worldX, 0.54f + worldY + bob, worldZ)
         stack.rotate(spin, 0f, 1f, 0f)
-        stack.scale(0.68f, 0.68f, 0.68f)
-        shader.setMaterial(
-            1.0f, 0.85f, 0.18f,
-            roughness = 0.18f,
-            metallic = 0.88f,
-            emissiveR = 0.25f,
-            emissiveG = 0.18f,
-            textureId = textures.getCoinTexture()
-        )
+        val sc = if (isGolden) 1.02f else 0.68f
+        stack.scale(sc, sc, sc)
+        if (isGolden) {
+            shader.setMaterial(
+                1.0f, 0.94f, 0.28f,
+                roughness = 0.10f,
+                metallic = 0.95f,
+                emissiveR = 0.72f,
+                emissiveG = 0.58f,
+                emissiveB = 0.08f,
+                textureId = textures.getCoinTexture()
+            )
+        } else {
+            shader.setMaterial(
+                1.0f, 0.85f, 0.18f,
+                roughness = 0.18f,
+                metallic = 0.88f,
+                emissiveR = 0.25f,
+                emissiveG = 0.18f,
+                textureId = textures.getCoinTexture()
+            )
+        }
         coinMesh.draw(shader, stack, vpMatrix)
         stack.pop()
     }
@@ -375,20 +399,29 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         type: PowerUpType,
         worldX: Float,
         worldZ: Float,
-        animTime: Float
+        animTime: Float,
+        worldY: Float = 0f
     ) {
         val bob = sin(animTime * 4f) * 0.12f
         val spin = (animTime * 110f) % 360f
-        drawGroundShadowAt(shader, stack, vpMatrix, worldX, worldZ, 0.65f, 0.65f)
+        if (worldY < 0.2f) {
+            drawGroundShadowAt(shader, stack, vpMatrix, worldX, worldZ, 0.65f, 0.65f)
+        }
 
         stack.push()
-        stack.translate(worldX, 0.76f + bob, worldZ)
+        stack.translate(worldX, 0.76f + worldY + bob, worldZ)
         stack.rotate(spin, 0f, 1f, 0f)
 
         val (r, g, b) = when (type) {
             PowerUpType.MOTORBIKE -> Triple(0.94f, 0.22f, 0.32f)
             PowerUpType.BICYCLE -> Triple(0.18f, 0.76f, 0.32f)
             PowerUpType.JETPACK -> Triple(0.0f, 0.85f, 1.0f)
+            PowerUpType.COIN_MAGNET -> Triple(1.0f, 0.18f, 0.36f)
+            PowerUpType.SCORE_MULTIPLIER -> Triple(1.0f, 0.78f, 0.0f)
+            PowerUpType.SHIELD -> Triple(0.18f, 0.74f, 1.0f)
+            PowerUpType.SUPER_JUMP -> Triple(0.42f, 1.0f, 0.28f)
+            PowerUpType.SPEED_BOOST -> Triple(1.0f, 0.45f, 0.08f)
+            PowerUpType.RAILWAY_BONUS -> Triple(0.84f, 0.26f, 1.0f)
         }
         // Glowing outer energy ring
         shader.setMaterial(1.0f, 0.84f, 0.12f, roughness = 0.2f, metallic = 0.85f, emissiveR = 0.45f, emissiveG = 0.35f)
@@ -397,7 +430,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         drawBoxPart(shader, stack, vpMatrix, -0.39f, 0f, 0f, 0.09f, 0.78f, 0.09f)
         drawBoxPart(shader, stack, vpMatrix, 0.39f, 0f, 0f, 0.09f, 0.78f, 0.09f)
         // Core emblem orb
-        shader.setMaterial(r, g, b, roughness = 0.16f, metallic = 0.45f, emissiveR = r * 0.55f, emissiveG = g * 0.55f, emissiveB = b * 0.55f)
+        shader.setMaterial(r, g, b, roughness = 0.16f, metallic = 0.45f, emissiveR = r * 0.65f, emissiveG = g * 0.65f, emissiveB = b * 0.65f)
         stack.scale(0.58f, 0.58f, 0.58f)
         sphere.draw(shader, stack, vpMatrix)
         stack.pop()
@@ -910,6 +943,168 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(0.82f, 0.66f, 0.36f, roughness = 0.8f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.55f, 0f, 1.5f, 0.55f, 0.85f)
         stack.pop()
+    }
+
+    fun drawRailwayTracks(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, segZ: Float, laneSpacing: Float) {
+        // Wooden sleepers & dual steel rails along all 3 lanes
+        shader.setMaterial(0.32f, 0.22f, 0.14f, roughness = 0.94f)
+        for (szOff in -5..5) {
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0.02f, segZ + szOff * 1.08f, laneSpacing * 3.1f, 0.04f, 0.22f)
+        }
+        shader.setMaterial(0.68f, 0.72f, 0.76f, roughness = 0.25f, metallic = 0.88f)
+        for (lane in -1..1) {
+            val lx = lane * laneSpacing
+            drawBoxPart(shader, stack, vpMatrix, lx - 0.68f, 0.06f, segZ, 0.10f, 0.08f, 12.1f)
+            drawBoxPart(shader, stack, vpMatrix, lx + 0.68f, 0.06f, segZ, 0.10f, 0.08f, 12.1f)
+        }
+    }
+
+    fun draw3DTrainCarriage(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        carriage: TrainCarriage,
+        worldX: Float,
+        wzFront: Float,
+        wzBack: Float,
+        roofWorldY: Float,
+        rampWorldLen: Float,
+        animTime: Float
+    ) {
+        val totalLen = (wzFront - wzBack).coerceAtLeast(2.0f)
+        val bodyFront = if (carriage.hasRamp) wzFront - rampWorldLen else wzFront
+        val bodyLen = (bodyFront - wzBack).coerceAtLeast(1.2f)
+        val bodyCenterZ = (bodyFront + wzBack) * 0.5f
+
+        val pal = when (carriage.kind) {
+            TrainKind.EXPRESS -> floatArrayOf(0.82f, 0.12f, 0.14f, 0.06f, 0.52f, 0.24f)     // Red & Green Sonar Bangla Express
+            TrainKind.PASSENGER -> floatArrayOf(0.10f, 0.44f, 0.26f, 0.94f, 0.78f, 0.14f)   // Classic BD Railway Green & Gold
+            TrainKind.COMMUTER -> floatArrayOf(0.16f, 0.36f, 0.68f, 0.92f, 0.94f, 0.96f)    // Blue & White Commuter
+            TrainKind.FREIGHT -> floatArrayOf(0.46f, 0.26f, 0.16f, 0.78f, 0.52f, 0.18f)     // Rust Freight Boxcar
+            TrainKind.SPECIAL_EVENT -> floatArrayOf(0.95f, 0.72f, 0.10f, 0.78f, 0.10f, 0.22f) // Golden Victory Express
+        }
+        val bodyR = pal[0]; val bodyG = pal[1]; val bodyB = pal[2]
+        val stripeR = pal[3]; val stripeG = pal[4]; val stripeB = pal[5]
+
+        // Ground shadow under entire carriage footprint
+        drawGroundShadowAt(shader, stack, vpMatrix, worldX, (wzFront + wzBack) * 0.5f, 2.15f, totalLen)
+
+        // Bogie wheels along steel rails
+        val wheelCount = (bodyLen / 4.2f).toInt().coerceIn(2, 4)
+        for (wi in 0 until wheelCount) {
+            val wz = wzBack + 1.4f + wi * ((bodyLen - 2.8f) / (wheelCount - 1).coerceAtLeast(1))
+            drawWheelWithRim(shader, stack, vpMatrix, worldX - 0.78f, 0.24f, wz, 0.48f)
+            drawWheelWithRim(shader, stack, vpMatrix, worldX + 0.78f, 0.24f, wz, 0.48f)
+        }
+
+        // Main steel carriage body
+        val hullH = roofWorldY - 0.26f
+        val hullCenterY = 0.26f + hullH * 0.5f
+        shader.setMaterial(bodyR, bodyG, bodyB, roughness = 0.36f, metallic = 0.32f)
+        drawBoxPart(shader, stack, vpMatrix, worldX, hullCenterY, bodyCenterZ, 1.98f, hullH, bodyLen)
+
+        // Decorative side livery stripe
+        shader.setMaterial(stripeR, stripeG, stripeB, roughness = 0.42f, metallic = 0.25f)
+        drawBoxPart(shader, stack, vpMatrix, worldX, 1.05f, bodyCenterZ, 2.02f, 0.26f, bodyLen + 0.02f)
+
+        // Flat runnable corrugated roof deck
+        shader.setMaterial(0.68f, 0.70f, 0.74f, roughness = 0.52f, metallic = 0.42f)
+        drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY - 0.06f, bodyCenterZ, 1.92f, 0.14f, bodyLen + 0.04f)
+        // Subtle safety rail strips along roof edges for crisp portrait visibility
+        shader.setMaterial(1.0f, 0.80f, 0.14f, roughness = 0.42f)
+        drawBoxPart(shader, stack, vpMatrix, worldX - 0.90f, roofWorldY + 0.02f, bodyCenterZ, 0.08f, 0.05f, bodyLen)
+        drawBoxPart(shader, stack, vpMatrix, worldX + 0.90f, roofWorldY + 0.02f, bodyCenterZ, 0.08f, 0.05f, bodyLen)
+
+        // Passenger windows (skipped for solid freight boxcars)
+        if (carriage.kind != TrainKind.FREIGHT) {
+            val winCount = (bodyLen / 2.0f).toInt().coerceIn(2, 6)
+            shader.setMaterial(0.16f, 0.28f, 0.42f, roughness = 0.12f, metallic = 0.72f)
+            for (wi in 0 until winCount) {
+                val wz = wzBack + 1.1f + wi * ((bodyLen - 2.2f) / (winCount - 1).coerceAtLeast(1))
+                drawBoxPart(shader, stack, vpMatrix, worldX - 1.00f, 1.62f, wz, 0.04f, 0.52f, 0.92f)
+                drawBoxPart(shader, stack, vpMatrix, worldX + 1.00f, 1.62f, wz, 0.04f, 0.52f, 0.92f)
+            }
+        }
+
+        // Locomotive cab windshield & blazing dual headlights (+ warning beacon on incoming trains!)
+        if (carriage.isLocomotive) {
+            val frontFaceZ = if (carriage.movement == TrainMovement.INCOMING || carriage.movement == TrainMovement.STATION_ARRIVE) bodyFront else wzBack
+            val faceDir = if (frontFaceZ == bodyFront) 1f else -1f
+            shader.setMaterial(0.14f, 0.24f, 0.34f, roughness = 0.10f, metallic = 0.85f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 1.72f, frontFaceZ + faceDir * 0.03f, 1.54f, 0.58f, 0.06f)
+            val blink = 0.75f + 0.25f * sin(animTime * 14f)
+            shader.setMaterial(1.0f, 0.94f, 0.62f, roughness = 0.08f, emissiveR = 1.0f * blink, emissiveG = 0.88f * blink, emissiveB = 0.45f)
+            drawBoxPart(shader, stack, vpMatrix, worldX - 0.58f, 0.95f, frontFaceZ + faceDir * 0.05f, 0.28f, 0.22f, 0.08f)
+            drawBoxPart(shader, stack, vpMatrix, worldX + 0.58f, 0.95f, frontFaceZ + faceDir * 0.05f, 0.28f, 0.22f, 0.08f)
+            // Rooftop warning beacon
+            shader.setMaterial(1.0f, 0.38f, 0.06f, roughness = 0.1f, emissiveR = 1.0f * blink, emissiveG = 0.32f * blink)
+            stack.push(); stack.translate(worldX, roofWorldY + 0.16f, frontFaceZ - faceDir * 0.75f); stack.scale(0.28f, 0.22f, 0.28f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            // Cowcatcher steel nose
+            shader.setMaterial(0.95f, 0.72f, 0.10f, roughness = 0.42f, metallic = 0.55f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 0.42f, frontFaceZ + faceDir * 0.18f, 1.88f, 0.36f, 0.36f)
+        }
+
+        // Sloped Train-Access Ramp (smooth ground -> roof climb transition!)
+        if (carriage.hasRamp) {
+            val slopeDeg = (atan2(roofWorldY, rampWorldLen) * 180.0 / Math.PI).toFloat()
+            val hyp = kotlin.math.sqrt(roofWorldY * roofWorldY + rampWorldLen * rampWorldLen)
+            val rampMidZ = (wzFront + bodyFront) * 0.5f
+            val rampMidY = roofWorldY * 0.5f
+            stack.push()
+            stack.translate(worldX, rampMidY, rampMidZ)
+            stack.rotate(slopeDeg, 1f, 0f, 0f)
+            shader.setMaterial(0.96f, 0.68f, 0.08f, roughness = 0.52f, metallic = 0.35f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 1.94f, 0.18f, hyp)
+            // Glowing chevron side rails guiding player onto ramp
+            shader.setMaterial(1.0f, 0.92f, 0.32f, roughness = 0.2f, emissiveR = 0.5f, emissiveG = 0.4f)
+            drawBoxPart(shader, stack, vpMatrix, -0.92f, 0.14f, 0f, 0.10f, 0.14f, hyp)
+            drawBoxPart(shader, stack, vpMatrix, 0.92f, 0.14f, 0f, 0.10f, 0.14f, hyp)
+            stack.pop()
+            // Solid triangular support wedge filler under ramp
+            shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.72f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY * 0.26f, bodyFront + rampWorldLen * 0.24f, 1.80f, roofWorldY * 0.52f, rampWorldLen * 0.48f)
+        }
+
+        // Raised Train Roof Ventilation Unit obstacle (jump over!)
+        if (carriage.hasRoofVent) {
+            val ventZ = wzFront - totalLen * carriage.roofVentFrac
+            shader.setMaterial(0.88f, 0.24f, 0.18f, roughness = 0.42f, metallic = 0.45f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY + 0.18f, ventZ, 1.38f, 0.36f, 0.85f)
+            shader.setMaterial(1.0f, 0.88f, 0.16f, roughness = 0.35f, emissiveR = 0.4f, emissiveG = 0.3f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY + 0.38f, ventZ, 1.42f, 0.06f, 0.88f)
+        }
+    }
+
+    private fun draw3DRailwayBarrier(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.4f, metallic = 0.75f)
+        drawBoxPart(shader, stack, vpMatrix, -0.78f, 0.46f, 0f, 0.16f, 0.92f, 0.16f)
+        drawBoxPart(shader, stack, vpMatrix, 0.78f, 0.46f, 0f, 0.16f, 0.92f, 0.16f)
+        shader.setMaterial(0.95f, 0.76f, 0.08f, roughness = 0.38f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.68f, 0f, 1.76f, 0.24f, 0.14f)
+        shader.setMaterial(0.14f, 0.14f, 0.16f, roughness = 0.4f)
+        drawBoxPart(shader, stack, vpMatrix, -0.45f, 0.68f, 0f, 0.24f, 0.25f, 0.15f)
+        drawBoxPart(shader, stack, vpMatrix, 0.45f, 0.68f, 0f, 0.24f, 0.25f, 0.15f)
+        shader.setMaterial(1.0f, 0.14f, 0.14f, roughness = 0.1f, emissiveR = 1.0f, emissiveG = 0.08f)
+        stack.push(); stack.translate(-0.78f, 0.98f, 0f); stack.scale(0.18f, 0.18f, 0.18f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0.78f, 0.98f, 0f); stack.scale(0.18f, 0.18f, 0.18f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+    }
+
+    private fun draw3DTrackCrate(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        shader.setMaterial(0.62f, 0.42f, 0.22f, roughness = 0.88f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0f, 1.24f, 0.84f, 0.96f)
+        shader.setMaterial(0.42f, 0.26f, 0.14f, roughness = 0.90f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0.49f, 1.26f, 0.14f, 0.04f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.78f, 0f, 1.26f, 0.10f, 0.98f)
+    }
+
+    private fun draw3DStationOverhead(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        shader.setMaterial(0.36f, 0.40f, 0.44f, roughness = 0.35f, metallic = 0.80f)
+        drawBoxPart(shader, stack, vpMatrix, -1.0f, 1.35f, 0f, 0.16f, 2.70f, 0.16f)
+        drawBoxPart(shader, stack, vpMatrix, 1.0f, 1.35f, 0f, 0.16f, 2.70f, 0.16f)
+        shader.setMaterial(0.10f, 0.46f, 0.26f, roughness = 0.40f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 2.08f, 0f, 2.04f, 0.82f, 0.18f)
+        shader.setMaterial(1.0f, 0.82f, 0.10f, roughness = 0.3f, emissiveR = 0.4f, emissiveG = 0.3f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.64f, 0.02f, 2.08f, 0.10f, 0.20f)
     }
 
     private fun drawWheelWithRim(

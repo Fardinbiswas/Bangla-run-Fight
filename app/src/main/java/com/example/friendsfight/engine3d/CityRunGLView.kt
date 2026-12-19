@@ -242,25 +242,39 @@ private class CityRunRenderer(
             }
         }
 
-        // Draw Coins
+        // Draw 3D Bangladeshi Trains, Access Ramps & Roof Obstacles
+        val trainList = engine.trains
+        val roofWorldY = CityRunEngine.TRAIN_ROOF_Y * 2.2f
+        val rampWorldLen = CityRunEngine.TRAIN_RAMP_LENGTH * Z_SCALE
+        for (i in trainList.indices) {
+            val car = trainList[i]
+            if (car.zBack <= 1.25f && car.zFront >= -0.20f) {
+                val wx = (car.laneIndex - 1f) * LANE_SPACING
+                val wzFront = (car.zFront - CityRunEngine.PLAYER_Z) * Z_SCALE
+                val wzBack = (car.zBack - CityRunEngine.PLAYER_Z) * Z_SCALE
+                pr.draw3DTrainCarriage(sh, stack, vpMatrix, car, wx, wzFront, wzBack, roofWorldY, rampWorldLen, elapsedTime)
+            }
+        }
+
+        // Draw Coins (including Golden Star Coins & Elevated Train-Roof Coins)
         val coinList = engine.coins
         for (i in coinList.indices) {
             val coin = coinList[i]
             if (!coin.collected && coin.z in -0.15f..1.12f) {
                 val wx = (coin.laneIndex - 1f) * LANE_SPACING
                 val wz = (coin.z - CityRunEngine.PLAYER_Z) * Z_SCALE
-                pr.drawCoin(sh, stack, vpMatrix, wx, coin.heightOffset * 1.4f, wz, elapsedTime, coin.id)
+                pr.drawCoin(sh, stack, vpMatrix, wx, coin.heightOffset * 2.2f, wz, elapsedTime, coin.id, coin.isGolden)
             }
         }
 
-        // Draw Power-Up Orbs
+        // Draw Power-Up Orbs (Ground or Train-Roof!)
         val pupList = engine.powerUps
         for (i in pupList.indices) {
             val pup = pupList[i]
             if (!pup.collected && pup.z in -0.15f..1.12f) {
                 val wx = (pup.laneIndex - 1f) * LANE_SPACING
                 val wz = (pup.z - CityRunEngine.PLAYER_Z) * Z_SCALE
-                pr.drawPowerUpOrb(sh, stack, vpMatrix, pup.type, wx, wz, elapsedTime)
+                pr.drawPowerUpOrb(sh, stack, vpMatrix, pup.type, wx, wz, elapsedTime, worldY = pup.heightOffset * 2.2f)
             }
         }
 
@@ -336,6 +350,17 @@ private class CityRunRenderer(
                 scale = 1.0f,
                 animTime = elapsedTime
             )
+        }
+
+        // Draw Translucent Protective Shield Bubble around player when Shield or Landing Shield active
+        if (engine.activeBonusPowerUp == PowerUpType.SHIELD || engine.landingProtectionActive) {
+            val pulse = 1.0f + 0.06f * kotlin.math.sin(elapsedTime * 8f)
+            sh.setMaterial(0.0f, 0.85f, 1.0f, a = 0.24f, roughness = 0.08f, emissiveG = 0.72f, emissiveB = 0.95f)
+            stack.push()
+            stack.translate(playerWorldX, playerWorldY + rideHeightOffset + 0.95f, 0f)
+            stack.scale(1.15f * pulse, 1.45f * pulse, 1.15f * pulse)
+            sphere?.draw(sh, stack, vpMatrix)
+            stack.pop()
         }
 
         // Draw AVI Dog Chase Sequence
@@ -492,6 +517,10 @@ private class CityRunRenderer(
             drawBox(sh, -ROAD_WIDTH * 0.5f - 0.55f, 0.08f, segZ, 1.1f, 0.22f, 12f)
             drawBox(sh, ROAD_WIDTH * 0.5f + 0.55f, 0.08f, segZ, 1.1f, 0.22f, 12f)
 
+            if (engine.railwaySectionActive || engine.trains.isNotEmpty()) {
+                pr.drawRailwayTracks(sh, stack, vpMatrix, segZ, LANE_SPACING)
+            }
+
             if (engine.bridgeSectionActive) {
                 // Steel bridge side railings & truss uprights
                 sh.setMaterial(0.42f, 0.50f, 0.58f, roughness = 0.35f, metallic = 0.78f)
@@ -551,7 +580,7 @@ private class CityRunRenderer(
                 PowerUpType.MOTORBIKE -> CharacterAnimState.MOTORCYCLE_RIDING
                 PowerUpType.BICYCLE -> CharacterAnimState.BICYCLE_RIDING
                 PowerUpType.JETPACK -> CharacterAnimState.FLYING
-                null -> when {
+                else -> when {
                     engine.runnerState == RunnerState.JUMPING || engine.playerY > 0.03f -> CharacterAnimState.JUMPING
                     engine.runnerState == RunnerState.DUCKING -> CharacterAnimState.SLIDING
                     landingTimer > 0f -> CharacterAnimState.LANDING

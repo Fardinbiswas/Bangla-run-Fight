@@ -489,6 +489,13 @@ class LevelRepository(context: Context) {
 
         // Keep early chapters welcoming and late chapters fair & tactical
         val finalAi = (tier.aiDifficulty + aiBoost).coerceIn(0.20f, 0.99f)
+        val (enemyWeaponId, enemyWeaponLevel) = EnemyCombatProfile.resolveWeaponForLevel(
+            level = level,
+            chapter = chapter,
+            species = template.species,
+            isBoss = isBoss || template.isBoss,
+            isChapterBoss = isChapterBoss
+        )
 
         return template.copy(
             name = if (isBoss) template.name else "${template.name} (Lv.$level)",
@@ -499,7 +506,9 @@ class LevelRepository(context: Context) {
             aiDifficulty = finalAi,
             isBoss = isBoss || template.isBoss,
             scaleFactor = if (isChapterBoss) (template.scaleFactor * 1.08f).coerceAtMost(3.45f) else template.scaleFactor,
-            x = 640f
+            x = 640f,
+            equippedWeaponId = enemyWeaponId,
+            equippedWeaponLevel = enemyWeaponLevel
         )
     }
 

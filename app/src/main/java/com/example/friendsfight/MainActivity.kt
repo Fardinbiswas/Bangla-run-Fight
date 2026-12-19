@@ -15,6 +15,7 @@ import com.example.friendsfight.game.Fighter
 import com.example.friendsfight.game.LevelConfig
 import com.example.friendsfight.game.LevelRepository
 import com.example.friendsfight.game.PlayerStatsRepository
+import com.example.friendsfight.game.SpecialChallengeType
 import com.example.friendsfight.multiplayer.LanMultiplayerManager
 import com.example.friendsfight.multiplayer.MultiplayerMode
 import com.example.friendsfight.multiplayer.RoomSnapshot
@@ -27,8 +28,8 @@ sealed class AppScreen {
     object CampaignMap : AppScreen()
     object CharacterSelect : AppScreen()
     object CitySelect : AppScreen()
-    data class CityRunCharacterSelect(val city: CityType) : AppScreen()
-    data class CityRun(val city: CityType, val character: Fighter) : AppScreen()
+    data class CityRunCharacterSelect(val city: CityType, val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE) : AppScreen()
+    data class CityRun(val city: CityType, val character: Fighter, val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE) : AppScreen()
     data class Shop(val initialTab: Int = 0) : AppScreen()
     object Settings : AppScreen()
     object FriendsPlay : AppScreen()
@@ -129,8 +130,8 @@ class MainActivity : ComponentActivity() {
                     }
                     is AppScreen.CitySelect -> {
                         CitySelectScreen(
-                            onSelectCity = { city ->
-                                currentScreen = AppScreen.CityRunCharacterSelect(city)
+                            onSelectCity = { city, challenge ->
+                                currentScreen = AppScreen.CityRunCharacterSelect(city, challenge)
                             },
                             onBack = { currentScreen = AppScreen.MainMenu }
                         )
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
                         CityRunCharacterSelectScreen(
                             city = screen.city,
                             onSelectCharacter = { character ->
-                                currentScreen = AppScreen.CityRun(screen.city, character)
+                                currentScreen = AppScreen.CityRun(screen.city, character, screen.specialChallenge)
                             },
                             onBack = { currentScreen = AppScreen.CitySelect }
                         )
@@ -148,6 +149,7 @@ class MainActivity : ComponentActivity() {
                         CityRunScreen(
                             city = screen.city,
                             character = screen.character,
+                            specialChallenge = screen.specialChallenge,
                             onBackToMenu = { currentScreen = AppScreen.MainMenu },
                             onChangeCity = { currentScreen = AppScreen.CitySelect }
                         )

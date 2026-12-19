@@ -289,4 +289,65 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertTrue(AudioManager.AudioMode.entries.contains(AudioManager.AudioMode.FIGHTING))
         assertTrue(AudioManager.AudioMode.entries.contains(AudioManager.AudioMode.CITY_RUN))
     }
+
+    @Test
+    fun testTrainRoofSupportAndSideWallBlocking() {
+        val rampCar = TrainCarriage(
+            id = 1L, trainGroupId = 10L, laneIndex = 1,
+            kind = TrainKind.EXPRESS, movement = TrainMovement.STATIONARY,
+            zFront = 0.90f, zBack = 0.65f, hasRamp = true
+        )
+        // Mid-ramp climbs linearly between 0 and TRAIN_ROOF_Y
+        val midRampZ = rampCar.zFront - CityRunEngine.TRAIN_RAMP_LENGTH * 0.5f
+        val (midY, midCar) = CityRunEngine.computeTrainSupport(listOf(rampCar), 1, midRampZ)
+        assertNotNull(midCar)
+        assertEquals(CityRunEngine.TRAIN_ROOF_Y * 0.5f, midY, 0.02f)
+
+        // Flat roof past ramp supports full TRAIN_ROOF_Y
+        val (roofY, roofCar) = CityRunEngine.computeTrainSupport(listOf(rampCar), 1, 0.72f)
+        assertEquals(rampCar.id, roofCar?.id)
+        assertEquals(CityRunEngine.TRAIN_ROOF_Y, roofY, 0.001f)
+
+        // Side-wall collision blocks switching into train flank at ground level, allows above roof!
+        assertTrue(CityRunEngine.isBlockedByTrainSideWall(listOf(rampCar), 1, 0.72f, 0.0f))
+        assertFalse(CityRunEngine.isBlockedByTrainSideWall(listOf(rampCar), 1, 0.72f, CityRunEngine.TRAIN_ROOF_Y))
+        // Empty gap returns 0f support
+        val (gapY, gapCar) = CityRunEngine.computeTrainSupport(listOf(rampCar), 1, 0.60f)
+        assertNull(gapCar)
+        assertEquals(0f, gapY, 0.001f)
+    }
+
+    @Test
+    fun testRunMissionLogicDailySelectionAndSpecialChallenges() {
+        val d1 = RunMissionLogic.selectDailyKindsForDate("2026-12-19")
+        val d2 = RunMissionLogic.selectDailyKindsForDate("2026-12-20")
+        assertEquals(3, d1.size)
+        assertEquals(3, d1.toSet().size)
+        assertEquals(3, d2.size)
+        val railMissions = RunMissionLogic.buildActiveMissionsForRun(42, SpecialChallengeType.ROOF_RUNNER)
+        assertEquals(3, railMissions.size)
+        assertTrue(railMissions.any { it.type == RunMissionType.ROOF_RUN_METERS })
+        assertTrue(RunMissionLogic.rankForXp(600) >= 3)
+    }
+
+    @Test
+    fun testEnemyWeaponsAcrossSixWorldsAndJumpOverProb() {
+        // Early World 1 onboarding unarmed
+        assertNull(EnemyCombatProfile.resolveWeaponForLevel(2, ChapterInfo.CHAPTER_1, EnemySpecies.HUMAN, false, false).first)
+        // World 1 mid/boss armed
+        assertNotNull(EnemyCombatProfile.resolveWeaponForLevel(12, ChapterInfo.CHAPTER_1, EnemySpecies.HUMAN, false, false).first)
+        assertEquals("tactical_baton", EnemyCombatProfile.resolveWeaponForLevel(50, ChapterInfo.CHAPTER_1, EnemySpecies.HUMAN, true, true).first)
+        // World 2 sword/baton
+        assertEquals("padma_steel_blade", EnemyCombatProfile.resolveWeaponForLevel(100, ChapterInfo.CHAPTER_2, EnemySpecies.HUMAN, true, true).first)
+        // World 3 alien plasma weapon
+        assertEquals("plasma_saber", EnemyCombatProfile.resolveWeaponForLevel(150, ChapterInfo.CHAPTER_3, EnemySpecies.ALIEN, true, true).first)
+        // World 4 creatures stay natural claws
+        assertNull(EnemyCombatProfile.resolveWeaponForLevel(175, ChapterInfo.CHAPTER_4, EnemySpecies.CREATURE, false, false).first)
+        // World 6 bosses get legendary halberd
+        assertEquals("royal_bengal_halberd", EnemyCombatProfile.resolveWeaponForLevel(260, ChapterInfo.CHAPTER_6, EnemySpecies.HUMAN, true, false).first)
+
+        val lowProb = EnemyCombatProfile.jumpOverProbability(5, EnemyCombatStyle.AGGRESSIVE, false)
+        val highProb = EnemyCombatProfile.jumpOverProbability(250, EnemyCombatStyle.TACTICAL, true)
+        assertTrue("Jump-over prob should scale progressively ($lowProb vs $highProb)", highProb > lowProb)
+    }
 }

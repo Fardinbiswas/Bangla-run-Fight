@@ -160,7 +160,7 @@ class GameCombatTest {
         assertEquals(2, CityRunEngine.LANE_RIGHT)
         assertEquals(4, CityType.entries.size)
         assertEquals(25.0f, CityRunEngine.MAX_POWERUP_DURATION, 0.001f)
-        assertEquals(3, PowerUpType.entries.size)
+        assertEquals(9, PowerUpType.entries.size)
 
         assertTrue(ObstacleType.BARRIER.requiresJump)
         assertTrue(ObstacleType.BARRIER.jumpClearance < 0.5f)

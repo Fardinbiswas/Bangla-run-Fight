@@ -69,7 +69,11 @@ class AudioManager(val context: Context) {
             "দারুণ আঘাত!" to "bn_fight_great",
             "সুপার পাঞ্চ!" to "bn_super_punch",
             "শত্রুকে শেষ করে দাও!" to "bn_fight_finish",
-            "জিতে গেছিস!" to "bn_fight_win"
+            "জিতে গেছিস!" to "bn_fight_win",
+            "সামনে ট্রেন! সাবধান!" to "bn_train_warn",
+            "চমৎকার! ট্রেনের ছাদে উঠে গেছ!" to "bn_train_roof",
+            "দারুণ! মিশন সম্পন্ন!" to "bn_mission_done",
+            "আরও কয়েন সংগ্রহ করো!" to "bn_more_coins"
         )
 
         private val BENGALI_PHONETIC_FALLBACK = mapOf(
@@ -119,7 +123,11 @@ class AudioManager(val context: Context) {
             "সুপারনোভা!" to "Supernova!",
             "এলিয়েন লেজার!" to "Alien laser!",
             "দানব গর্জন!" to "Danob gorjon!",
-            "গ্রামে দৌড়া!" to "Grame dowra!"
+            "গ্রামে দৌড়া!" to "Grame dowra!",
+            "সামনে ট্রেন! সাবধান!" to "Shamne train! Shabdhan!",
+            "চমৎকার! ট্রেনের ছাদে উঠে গেছ!" to "Chomotkar! Trainer chhade uthe gecho!",
+            "দারুণ! মিশন সম্পন্ন!" to "Darun! Mission shomponno!",
+            "আরও কয়েন সংগ্রহ করো!" to "Aaro coin shongroho koro!"
         )
 
         /**
@@ -743,6 +751,11 @@ class AudioManager(val context: Context) {
             "heavy_weapon_swing" -> 210
             "heavy_weapon_impact" -> 230
             "shield_absorb" -> 220
+            "train_horn" -> 620
+            "train_passing" -> 420
+            "crossing_bell" -> 360
+            "mission_complete" -> 480
+            "gap_bonus" -> 210
             else -> 90
         }
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -1002,6 +1015,62 @@ class AudioManager(val context: Context) {
                     val freq = 320.0 + sin(t * 24.0) * 120.0
                     val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
                     buffer[i] = (sin(2.0 * PI * freq * t) * 20000 * env).toInt().toShort()
+                }
+            }
+            "train_horn" -> {
+                // Classic deep Bangladeshi twin-tone diesel locomotive horn
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = when {
+                        t < 0.06 -> t / 0.06
+                        t > 0.48 -> ((0.62 - t) / 0.14).coerceIn(0.0, 1.0)
+                        else -> 1.0
+                    }
+                    val tone = sin(2.0 * PI * 277.0 * t) * 0.46 +
+                        sin(2.0 * PI * 349.0 * t) * 0.40 +
+                        sin(2.0 * PI * 554.0 * t) * 0.14
+                    buffer[i] = (tone * 21000 * env).toInt().coerceIn(-32000, 32000).toShort()
+                }
+            }
+            "train_passing" -> {
+                // Rhythmic rail joint clack-clack + rushing air whoosh
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val clack = if (t in 0.04..0.09 || t in 0.22..0.27) {
+                        sin(2.0 * PI * 140.0 * t) * 0.65 + (Random.nextDouble() - 0.5) * 0.5
+                    } else 0.0
+                    val rush = (Random.nextDouble() * 2.0 - 1.0) * 0.30 * sin((t / 0.42) * PI)
+                    buffer[i] = ((clack + rush).coerceIn(-1.0, 1.0) * 19500).toInt().toShort()
+                }
+            }
+            "crossing_bell" -> {
+                // High metallic railway level-crossing warning ding-ding
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val strikeT = t % 0.18
+                    val bell = sin(2.0 * PI * 1560.0 * strikeT) * 0.6 + sin(2.0 * PI * 2480.0 * strikeT) * 0.35
+                    val env = exp(-strikeT * 18.0)
+                    buffer[i] = (bell * 18500 * env).toInt().coerceIn(-32000, 32000).toShort()
+                }
+            }
+            "mission_complete" -> {
+                // Bright celebratory ascending triad chime (C5 - E5 - G5 - C6)
+                val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50)
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val noteIdx = (t / 0.11).toInt().coerceIn(0, notes.lastIndex)
+                    val nt = t - noteIdx * 0.11
+                    val env = exp(-nt * 8.5)
+                    val sig = sin(2.0 * PI * notes[noteIdx] * t) + 0.3 * sin(2.0 * PI * notes[noteIdx] * 2.0 * t)
+                    buffer[i] = (sig * 16500 * env).toInt().coerceIn(-32000, 32000).toShort()
+                }
+            }
+            "gap_bonus" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = if (t < 0.09) 784.0 else 1174.66
+                    val env = exp(-(t % 0.09) * 14.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 19000 * env).toInt().toShort()
                 }
             }
             else -> {

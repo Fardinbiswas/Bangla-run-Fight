@@ -44,11 +44,12 @@ import com.example.friendsfight.game.*
 fun CityRunScreen(
     city: CityType,
     character: Fighter,
+    specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE,
     onBackToMenu: () -> Unit,
     onChangeCity: () -> Unit
 ) {
     val context = LocalContext.current
-    val engine = remember(city, character) { CityRunEngine(city, character, context) }
+    val engine = remember(city, character, specialChallenge) { CityRunEngine(city, character, context, specialChallenge) }
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { 26.dp.toPx() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -248,77 +249,124 @@ fun CityRunScreen(
                 }
             }
 
-            // Persistent Power-Up / Flight Descent / Landing Shield Countdown Timer
+            // Persistent Power-Up / Flight Descent / Landing Shield / Bonus Power-Up Timers
             val showPowerUpTimer = engine.runnerState != RunnerState.GAME_OVER &&
-                (engine.activePowerUp != null || engine.isLandingFromFlight || engine.landingProtectionActive)
+                (engine.activePowerUp != null || engine.isLandingFromFlight || engine.landingProtectionActive || engine.activeBonusPowerUp != null)
             if (showPowerUpTimer) {
-                val isShieldMode = engine.activePowerUp == null
-                val pType = engine.activePowerUp
-                val pTime = if (!isShieldMode) {
-                    engine.powerUpTimeRemaining.coerceIn(0f, CityRunEngine.MAX_POWERUP_DURATION)
-                } else {
-                    engine.landingProtectionTimer.coerceIn(0f, CityRunEngine.LANDING_PROTECTION_DURATION)
-                }
-                val maxT = if (!isShieldMode) CityRunEngine.MAX_POWERUP_DURATION else CityRunEngine.LANDING_PROTECTION_DURATION
-                val progress = (pTime / maxT).coerceIn(0f, 1f)
-                val barColor = if (isShieldMode) Color(0xFF00E5FF) else Color(0xFFFFD700)
-                val labelText = when {
-                    pType != null -> pType.displayName
-                    engine.isLandingFromFlight -> "LANDING • SHIELD ON"
-                    else -> "LANDING SHIELD (1 HIT)"
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Black.copy(alpha = 0.80f),
-                    border = BorderStroke(1.5.dp, barColor)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                isShieldMode -> Icons.Rounded.Shield
-                                pType == PowerUpType.MOTORBIKE -> Icons.Rounded.TwoWheeler
-                                pType == PowerUpType.BICYCLE -> Icons.AutoMirrored.Rounded.DirectionsBike
-                                else -> Icons.Rounded.Flight
-                            },
-                            contentDescription = null,
-                            tint = barColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(horizontalAlignment = Alignment.Start) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = labelText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = String.format("%.1fs", pTime),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = barColor,
-                                    fontWeight = FontWeight.ExtraBold
+                    if (engine.activePowerUp != null || engine.isLandingFromFlight || engine.landingProtectionActive) {
+                        val isShieldMode = engine.activePowerUp == null
+                        val pType = engine.activePowerUp
+                        val pTime = if (!isShieldMode) {
+                            engine.powerUpTimeRemaining.coerceIn(0f, pType?.maxDuration ?: CityRunEngine.MAX_POWERUP_DURATION)
+                        } else {
+                            engine.landingProtectionTimer.coerceIn(0f, CityRunEngine.LANDING_PROTECTION_DURATION)
+                        }
+                        val maxT = if (!isShieldMode) (pType?.maxDuration ?: CityRunEngine.MAX_POWERUP_DURATION) else CityRunEngine.LANDING_PROTECTION_DURATION
+                        val progress = (pTime / maxT).coerceIn(0f, 1f)
+                        val barColor = if (isShieldMode) Color(0xFF00E5FF) else Color(0xFFFFD700)
+                        val labelText = when {
+                            pType != null -> pType.displayName
+                            engine.isLandingFromFlight -> "LANDING • SHIELD"
+                            else -> "LANDING SHIELD"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.78f),
+                            border = BorderStroke(1.2.dp, barColor)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = when {
+                                            isShieldMode -> Icons.Rounded.Shield
+                                            pType == PowerUpType.MOTORBIKE -> Icons.Rounded.TwoWheeler
+                                            pType == PowerUpType.BICYCLE -> Icons.AutoMirrored.Rounded.DirectionsBike
+                                            else -> Icons.Rounded.Flight
+                                        },
+                                        contentDescription = null, tint = barColor, modifier = Modifier.size(14.dp)
+                                    )
+                                    Text("$labelText ${String.format("%.1fs", pTime)}", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.width(108.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = barColor, trackColor = Color.DarkGray
                                 )
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
-                                    .width(136.dp)
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
-                                color = barColor,
-                                trackColor = Color.DarkGray
-                            )
                         }
                     }
+
+                    engine.activeBonusPowerUp?.let { bp ->
+                        val bpTime = engine.bonusPowerUpTimeRemaining.coerceIn(0f, bp.maxDuration)
+                        val bpCol = Color(0xFF69F0AE)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.78f),
+                            border = BorderStroke(1.2.dp, bpCol)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                Text("${bp.displayName} ${String.format("%.1fs", bpTime)}", style = MaterialTheme.typography.labelSmall, color = bpCol, fontWeight = FontWeight.ExtraBold)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                LinearProgressIndicator(
+                                    progress = { (bpTime / bp.maxDuration).coerceIn(0f, 1f) },
+                                    modifier = Modifier.width(100.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = bpCol, trackColor = Color.DarkGray
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Incoming Train Warning Alert Strip (clear fair reaction cue!)
+            AnimatedVisibility(
+                visible = engine.incomingTrainWarningLane >= 0 && engine.runnerState != RunnerState.GAME_OVER,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val laneLabel = when (engine.incomingTrainWarningLane) {
+                    0 -> "LEFT TRACK"
+                    1 -> "CENTER TRACK"
+                    else -> "RIGHT TRACK"
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xDDD50000),
+                    border = BorderStroke(1.5.dp, Color(0xFFFFD700))
+                ) {
+                    Text(
+                        text = "⚠ TRAIN INCOMING: $laneLabel!",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+
+            // Compact Mission Complete / Gap Bonus Popup Banner
+            AnimatedVisibility(
+                visible = engine.eventBannerText.isNotEmpty() && engine.runnerState != RunnerState.GAME_OVER,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xDD1B5E20),
+                    border = BorderStroke(1.2.dp, Color(0xFFFFD700))
+                ) {
+                    Text(
+                        text = engine.eventBannerText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFEB3B),
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }
@@ -505,13 +553,30 @@ fun CityRunScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Coins Collected: +${engine.coinsCollected}",
+                                    text = "Coins: +${engine.coinsCollected}  •  Roof: ${engine.roofRunMeters.toInt()}m  •  Gaps: ${engine.carriageGapsJumped}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF69F0AE),
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Best Score: ${engine.bestScore}",
+                                    text = "Trains Avoided: ${engine.trainsAvoided}  •  Missions Done: ${engine.missionsCompletedThisRun}  •  +${engine.xpEarnedThisRun} XP",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF80D8FF),
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (engine.newAchievements.isNotEmpty()) {
+                                    Text(
+                                        text = "Unlocked: ${engine.newAchievements.joinToString { it.title }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFFD700),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                Text(
+                                    text = "Best Score: ${engine.bestScore}  •  Rank ${engine.missionRepo.getRank()}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.LightGray
                                 )
@@ -652,14 +717,16 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
             ) {
                 val biomeText = buildString {
                     append(engine.city.cityName)
-                    if (engine.datePalmRoadActive) append(" • Date Palms")
+                    if (engine.onTrainRoof) append(" • TRAIN ROOF")
+                    else if (engine.railwaySectionActive) append(" • RAILWAY")
+                    else if (engine.datePalmRoadActive) append(" • Date Palms")
                     else if (engine.paddyFieldSectionActive) append(" • Paddy Fields")
                     else if (engine.bridgeSectionActive) append(" • Bridge")
                 }
                 Text(
                     text = biomeText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = if (engine.onTrainRoof) Color(0xFFFFD700) else Color.White.copy(alpha = 0.92f),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -673,7 +740,7 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                     )
                     LinearProgressIndicator(
                         progress = { engine.missionProgress },
-                        modifier = Modifier.width(48.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
                         color = Color(0xFF69F0AE),
                         trackColor = Color.White.copy(alpha = 0.25f)
                     )
@@ -683,6 +750,48 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                         color = Color(0xFFFFE082),
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        }
+
+        // Ultra-compact Active Run Missions Strip (3 objectives, top-edge safe area, never covers character!)
+        if (engine.activeMissions.isNotEmpty() && engine.runnerState != RunnerState.GAME_OVER) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                engine.activeMissions.take(3).forEach { m ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (m.completed) Color(0xCC1B5E20) else Color.Black.copy(alpha = 0.46f),
+                        border = BorderStroke(0.8.dp, if (m.completed) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                            Text(
+                                text = m.type.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (m.completed) Color(0xFF69F0AE) else Color(0xFFFFE082),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.78f
+                            )
+                            Text(
+                                text = if (m.completed) "DONE!" else m.displayProgress,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.76f
+                            )
+                            LinearProgressIndicator(
+                                progress = { m.ratio },
+                                modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)),
+                                color = if (m.completed) Color(0xFF69F0AE) else Color(0xFFFFD700),
+                                trackColor = Color.White.copy(alpha = 0.18f)
+                            )
+                        }
+                    }
                 }
             }
         }
