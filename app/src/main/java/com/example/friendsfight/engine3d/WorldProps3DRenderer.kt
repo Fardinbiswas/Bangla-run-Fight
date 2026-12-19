@@ -54,6 +54,9 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             ObstacleType.TRUCK -> draw3DTruck(shader, stack, vpMatrix)
             ObstacleType.CNG -> draw3DCng(shader, stack, vpMatrix)
             ObstacleType.RICKSHAW -> draw3DRickshaw(shader, stack, vpMatrix)
+            ObstacleType.BICYCLE -> draw3DBicycleObstacle(shader, stack, vpMatrix)
+            ObstacleType.MOTORCYCLE -> draw3DMotorcycleObstacle(shader, stack, vpMatrix)
+            ObstacleType.TRACTOR -> draw3DTractorObstacle(shader, stack, vpMatrix)
             ObstacleType.BARRIER -> draw3DBarrier(shader, stack, vpMatrix)
             ObstacleType.OVERHEAD_SIGN -> draw3DOverheadSign(shader, stack, vpMatrix)
         }
@@ -604,8 +607,297 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     stack.pop()
                 }
             }
+            CityType.BANGLADESHI_VILLAGE -> {
+                drawVillageRoadsideProp(shader, stack, vpMatrix, worldX, index, animTime, datePalmOnly = false, paddyMode = false)
+            }
         }
         stack.pop()
+    }
+
+    fun drawVillageRoadsideProp(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldX: Float,
+        index: Int,
+        animTime: Float,
+        datePalmOnly: Boolean,
+        paddyMode: Boolean
+    ) {
+        val isLeft = worldX < 0f
+        val sideSign = if (isLeft) -1f else 1f
+        val sway = sin(animTime * 1.8f + index * 0.7f) * 3.5f
+
+        stack.push()
+        stack.translate(worldX, 0f, 0f)
+
+        if (datePalmOnly) {
+            // Iconic Bangladeshi Date Palm Road: graceful ringed date palms lining BOTH sides
+            drawDatePalmTree(shader, stack, vpMatrix, sideSign * 0.25f, 0f, sideSign, sway)
+            if (index % 2 == 0) {
+                drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 1.6f, 1.2f)
+                drawBananaTree(shader, stack, vpMatrix, sideSign * 2.8f, -1.6f, sway)
+            }
+            stack.pop()
+            return
+        }
+
+        if (paddyMode) {
+            // Open green paddy fields, narrow irrigation canals & scattered distant rural huts/palms
+            val waterTex = textures.getWaterTexture()
+            shader.setMaterial(0.65f, 0.86f, 0.92f, roughness = 0.14f, metallic = 0.3f, textureId = waterTex)
+            drawBoxPart(shader, stack, vpMatrix, sideSign * 0.55f, 0.02f, 0f, 1.1f, 0.04f, 11.8f) // irrigation canal
+            if (index % 3 == 0) {
+                drawTallPalmTree(shader, stack, vpMatrix, sideSign * 5.2f, 0f, sway)
+            } else if (index % 3 == 1) {
+                drawMudHouse(shader, stack, vpMatrix, sideSign * 7.8f, 0f, isLeft)
+            } else {
+                drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 1.4f, 0f)
+            }
+            stack.pop()
+            return
+        }
+
+        // Classic Bangladeshi Village mix: coconut trees, banana trees, bamboo groves, mud houses, tin-roof houses, tea shop & pond
+        when (index % 8) {
+            0 -> drawCoconutTree(shader, stack, vpMatrix, sideSign * 0.6f, 0f, sideSign, sway)
+            1 -> drawMudHouse(shader, stack, vpMatrix, sideSign * 2.6f, 0f, isLeft)
+            2 -> drawBambooGrove(shader, stack, vpMatrix, sideSign * 1.2f, 0f, sway)
+            3 -> drawTinRoofHouse(shader, stack, vpMatrix, sideSign * 2.8f, 0f, isLeft)
+            4 -> drawDatePalmTree(shader, stack, vpMatrix, sideSign * 0.45f, 0f, sideSign, sway)
+            5 -> drawBananaTree(shader, stack, vpMatrix, sideSign * 0.9f, 0f, sway)
+            6 -> drawVillageTeaShop(shader, stack, vpMatrix, sideSign * 2.2f, 0f, isLeft)
+            else -> drawVillagePond(shader, stack, vpMatrix, sideSign * 3.8f, 0f)
+        }
+        drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * -0.1f, 2.2f)
+        stack.pop()
+    }
+
+    private fun drawDatePalmTree(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, sideSign: Float, sway: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        // Curved notched date-palm trunk (5 stacked segments)
+        var cx = 0f
+        var cy = 0f
+        for (s in 0..4) {
+            val tilt = -sideSign * (s * 0.08f)
+            shader.setMaterial(if (s % 2 == 0) 0.36f else 0.28f, if (s % 2 == 0) 0.24f else 0.18f, 0.14f, roughness = 0.92f)
+            stack.push()
+            stack.translate(cx, cy + 0.48f, 0f)
+            stack.rotate(-sideSign * (6f + s * 3f), 0f, 0f, 1f)
+            stack.scale(0.32f - s * 0.025f, 1.02f, 0.32f - s * 0.025f)
+            cylinder.draw(shader, stack, vpMatrix)
+            stack.pop()
+            cx += tilt * 1.4f
+            cy += 0.92f
+        }
+        // Arched crown of 8 feather fronds
+        stack.push()
+        stack.translate(cx, cy + 0.1f, 0f)
+        stack.rotate(sway, 0f, 0f, 1f)
+        for (f in 0..7) {
+            val yaw = f * 45f
+            shader.setMaterial(0.16f + (f % 2) * 0.05f, 0.50f + (f % 2) * 0.08f, 0.16f, roughness = 0.78f)
+            stack.push()
+            stack.rotate(yaw, 0f, 1f, 0f)
+            stack.rotate(36f, 1f, 0f, 0f)
+            stack.translate(0f, 0.05f, 1.05f)
+            stack.scale(0.34f, 0.08f, 2.2f)
+            sphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+        // Hanging amber dates cluster under crown
+        shader.setMaterial(0.76f, 0.38f, 0.10f, roughness = 0.6f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, -0.22f, 0.2f, 0.26f, 0.32f, 0.26f)
+        stack.pop()
+        stack.pop()
+    }
+
+    private fun drawCoconutTree(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, sideSign: Float, sway: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.42f, 0.30f, 0.20f, roughness = 0.9f)
+        stack.push()
+        stack.translate(-sideSign * 0.4f, 2.6f, 0f)
+        stack.rotate(sideSign * 10f, 0f, 0f, 1f)
+        stack.scale(0.26f, 5.4f, 0.26f)
+        cylinder.draw(shader, stack, vpMatrix)
+        stack.pop()
+        stack.push()
+        stack.translate(-sideSign * 0.85f, 5.1f, 0f)
+        stack.rotate(sway * 1.1f, 0f, 0f, 1f)
+        for (f in 0..6) {
+            shader.setMaterial(0.14f, 0.56f, 0.18f, roughness = 0.78f)
+            stack.push()
+            stack.rotate(f * 51.4f, 0f, 1f, 0f)
+            stack.rotate(28f, 1f, 0f, 0f)
+            stack.translate(0f, 0f, 1.25f)
+            stack.scale(0.36f, 0.08f, 2.5f)
+            sphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+        // Green coconuts
+        shader.setMaterial(0.28f, 0.54f, 0.14f, roughness = 0.55f)
+        for (cx in floatArrayOf(-0.18f, 0.18f, 0f)) {
+            stack.push(); stack.translate(cx, -0.22f, 0.16f); stack.scale(0.18f, 0.20f, 0.18f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        }
+        stack.pop()
+        stack.pop()
+    }
+
+    private fun drawTallPalmTree(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, sway: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.30f, 0.22f, 0.16f, roughness = 0.92f)
+        stack.push(); stack.translate(0f, 3.0f, 0f); stack.scale(0.30f, 6.0f, 0.30f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        shader.setMaterial(0.12f, 0.44f, 0.16f, roughness = 0.8f)
+        stack.push(); stack.translate(0f, 6.0f, 0f); stack.rotate(sway, 0f, 0f, 1f); stack.scale(2.1f, 1.25f, 2.1f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawBananaTree(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, sway: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.38f, 0.58f, 0.22f, roughness = 0.72f)
+        stack.push(); stack.translate(0f, 1.05f, 0f); stack.scale(0.20f, 2.1f, 0.20f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, 2.0f, 0f); stack.rotate(sway * 0.7f, 0f, 0f, 1f)
+        for (i in 0..4) {
+            shader.setMaterial(0.22f, 0.68f, 0.20f, roughness = 0.68f)
+            stack.push()
+            stack.rotate(i * 72f, 0f, 1f, 0f)
+            stack.rotate(24f, 1f, 0f, 0f)
+            stack.translate(0f, 0.1f, 0.85f)
+            stack.scale(0.46f, 0.05f, 1.65f)
+            sphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+        stack.pop()
+        stack.pop()
+    }
+
+    private fun drawBambooGrove(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, sway: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        for (b in 0..4) {
+            val ox = (b - 2) * 0.32f
+            val oz = ((b % 2) - 0.5f) * 0.45f
+            shader.setMaterial(0.34f, 0.56f, 0.18f, roughness = 0.6f)
+            stack.push(); stack.translate(ox, 2.2f, oz); stack.rotate(sway * 0.5f + (b - 2) * 2.5f, 0f, 0f, 1f); stack.scale(0.11f, 4.4f, 0.11f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        }
+        shader.setMaterial(0.18f, 0.52f, 0.16f, roughness = 0.82f)
+        stack.push(); stack.translate(0f, 4.0f, 0f); stack.scale(1.8f, 1.15f, 1.6f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawMudHouse(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, isLeft: Boolean) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        // Earthy mud walls
+        shader.setMaterial(0.68f, 0.50f, 0.34f, roughness = 0.94f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.95f, 0f, 2.8f, 1.9f, 3.2f)
+        // Bamboo-framed doorway facing road
+        shader.setMaterial(0.24f, 0.14f, 0.08f, roughness = 0.85f)
+        drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.41f else -1.41f, 0.65f, 0f, 0.06f, 1.25f, 0.72f)
+        // Thatched golden straw roof
+        shader.setMaterial(0.76f, 0.60f, 0.28f, roughness = 0.92f)
+        stack.push(); stack.translate(0f, 2.4f, 0f); stack.scale(3.4f, 1.15f, 3.7f); cone.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawTinRoofHouse(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, isLeft: Boolean) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        // Painted plaster walls (soft pastel rural Bangladesh home)
+        shader.setMaterial(0.86f, 0.84f, 0.76f, roughness = 0.82f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.05f, 0f, 3.0f, 2.1f, 3.4f)
+        // Blue/teal wooden shutters
+        shader.setMaterial(0.14f, 0.44f, 0.58f, roughness = 0.7f)
+        drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.52f else -1.52f, 1.1f, -0.7f, 0.06f, 0.62f, 0.58f)
+        drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.52f else -1.52f, 1.1f, 0.7f, 0.06f, 0.62f, 0.58f)
+        // Corrugated steel tin roof (shiny metallic sheen!)
+        shader.setMaterial(0.68f, 0.72f, 0.78f, roughness = 0.34f, metallic = 0.78f)
+        stack.push(); stack.translate(0f, 2.55f, 0f); stack.scale(3.5f, 0.95f, 3.9f); cone.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawVillageTeaShop(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, isLeft: Boolean) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.46f, 0.30f, 0.18f, roughness = 0.86f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.9f, 0f, 2.2f, 1.8f, 2.6f)
+        // Bright blue/green tarp awning
+        shader.setMaterial(0.08f, 0.52f, 0.68f, roughness = 0.65f)
+        drawBoxPart(shader, stack, vpMatrix, if (isLeft) 0.9f else -0.9f, 1.65f, 0f, 1.4f, 0.12f, 2.9f)
+        // Warm glowing evening bulb inside stall
+        shader.setMaterial(1.0f, 0.88f, 0.42f, roughness = 0.1f, emissiveR = 0.95f, emissiveG = 0.78f, emissiveB = 0.25f)
+        stack.push(); stack.translate(if (isLeft) 1.05f else -1.05f, 1.38f, 0f); stack.scale(0.16f, 0.16f, 0.16f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawVillagePond(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
+        val waterTex = textures.getWaterTexture()
+        shader.setMaterial(0.60f, 0.86f, 0.90f, roughness = 0.12f, metallic = 0.35f, textureId = waterTex)
+        stack.push(); stack.translate(x, 0.02f, z); stack.scale(4.6f, 0.05f, 5.8f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        // Green lily pads
+        shader.setMaterial(0.18f, 0.58f, 0.22f, roughness = 0.75f)
+        for (ox in floatArrayOf(-0.8f, 0.6f, -0.2f)) {
+            stack.push(); stack.translate(x + ox, 0.06f, z + ox * 1.1f); stack.scale(0.45f, 0.03f, 0.45f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        }
+    }
+
+    private fun drawVillageGrassTuft(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
+        shader.setMaterial(0.20f, 0.58f, 0.18f, roughness = 0.88f)
+        stack.push(); stack.translate(x, 0.18f, z); stack.scale(0.75f, 0.38f, 0.85f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+    }
+
+    private fun draw3DBicycleObstacle(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        drawWheelWithRim(shader, stack, vpMatrix, 0f, 0.38f, -0.68f, 0.72f)
+        drawWheelWithRim(shader, stack, vpMatrix, 0f, 0.38f, 0.68f, 0.72f)
+        shader.setMaterial(0.12f, 0.48f, 0.86f, roughness = 0.30f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.72f, 0f, 0.08f, 0.09f, 1.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.86f, -0.52f, 0.08f, 0.72f, 0.08f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.05f, 0.52f, 0.68f, 0.07f, 0.07f) // handlebar
+        shader.setMaterial(0.10f, 0.10f, 0.12f, roughness = 0.8f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.96f, -0.22f, 0.24f, 0.10f, 0.30f) // seat
+        // Small bamboo basket on front
+        shader.setMaterial(0.72f, 0.54f, 0.26f, roughness = 0.88f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.92f, 0.78f, 0.36f, 0.24f, 0.28f)
+    }
+
+    private fun draw3DMotorcycleObstacle(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        drawWheelWithRim(shader, stack, vpMatrix, 0f, 0.38f, -0.78f, 0.76f)
+        drawWheelWithRim(shader, stack, vpMatrix, 0f, 0.38f, 0.78f, 0.76f)
+        shader.setMaterial(0.84f, 0.16f, 0.18f, roughness = 0.28f, metallic = 0.55f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.78f, 0f, 0.38f, 0.44f, 1.48f)
+        shader.setMaterial(0.14f, 0.14f, 0.16f, roughness = 0.6f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.96f, -0.35f, 0.34f, 0.16f, 0.68f) // seat
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.12f, 0.62f, 0.82f, 0.08f, 0.08f) // handlebar
+        shader.setMaterial(1.0f, 0.95f, 0.72f, roughness = 0.1f, emissiveR = 0.95f, emissiveG = 0.88f, emissiveB = 0.5f)
+        stack.push(); stack.translate(0f, 0.94f, 0.86f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+    }
+
+    private fun draw3DTractorObstacle(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        // Agricultural tractor: huge rear tires + smaller front tires + emerald hood + canopy
+        for (wx in floatArrayOf(-0.88f, 0.88f)) {
+            drawWheelWithRim(shader, stack, vpMatrix, wx, 0.58f, -0.82f, 1.16f)
+            drawWheelWithRim(shader, stack, vpMatrix, wx * 0.88f, 0.34f, 1.05f, 0.68f)
+        }
+        shader.setMaterial(0.14f, 0.56f, 0.22f, roughness = 0.42f, metallic = 0.32f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.05f, 0.45f, 1.08f, 0.78f, 1.95f) // engine hood
+        shader.setMaterial(0.16f, 0.16f, 0.18f, roughness = 0.65f, metallic = 0.5f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.15f, -0.78f, 1.38f, 0.96f, 0.92f) // driver seat deck
+        // Sun roof canopy & supports
+        drawBoxPart(shader, stack, vpMatrix, -0.62f, 1.85f, -0.78f, 0.08f, 1.2f, 0.08f)
+        drawBoxPart(shader, stack, vpMatrix, 0.62f, 1.85f, -0.78f, 0.08f, 1.2f, 0.08f)
+        shader.setMaterial(0.92f, 0.76f, 0.12f, roughness = 0.45f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 2.48f, -0.78f, 1.52f, 0.10f, 1.35f)
+        // Exhaust stack
+        shader.setMaterial(0.28f, 0.28f, 0.30f, roughness = 0.3f, metallic = 0.8f)
+        drawBoxPart(shader, stack, vpMatrix, 0.42f, 1.72f, 0.95f, 0.10f, 0.85f, 0.10f)
+        // Headlights
+        shader.setMaterial(1.0f, 0.96f, 0.68f, roughness = 0.1f, emissiveR = 0.9f, emissiveG = 0.85f, emissiveB = 0.4f)
+        drawBoxPart(shader, stack, vpMatrix, -0.34f, 1.05f, 1.44f, 0.18f, 0.16f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.34f, 1.05f, 1.44f, 0.18f, 0.16f, 0.06f)
     }
 
     fun drawRiverBoat(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, worldX: Float, worldZ: Float, animTime: Float) {

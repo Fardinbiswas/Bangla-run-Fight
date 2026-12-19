@@ -17,13 +17,24 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 
+data class RemoteRunnerAvatar(
+    val id: String,
+    val character: Fighter,
+    val lanePos: Float,
+    val distanceDeltaMeters: Float, // positive = ahead of local player
+    val playerY: Float = 0f,
+    val isEliminated: Boolean = false
+)
+
 @Composable
 fun CityRunGLView(
     engine: CityRunEngine,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    remoteRunners: List<RemoteRunnerAvatar> = emptyList()
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember(engine) { CityRunRenderer(engine) }
+    renderer.remoteRunners = remoteRunners
     var glViewRef: GLSurfaceView? = null
 
     DisposableEffect(lifecycleOwner, engine) {
@@ -63,6 +74,7 @@ fun CityRunGLView(
 private class CityRunRenderer(
     private val engine: CityRunEngine
 ) : GLSurfaceView.Renderer {
+    @Volatile var remoteRunners: List<RemoteRunnerAvatar> = emptyList()
     companion object {
         const val LANE_SPACING = 2.4f
         const val ROAD_WIDTH = 7.4f
@@ -138,6 +150,7 @@ private class CityRunRenderer(
             CityType.DHAKA -> Triple(0.28f, 0.24f, 0.48f)
             CityType.RAJBARI -> Triple(0.26f, 0.68f, 0.96f)
             CityType.GAZIPUR -> Triple(0.52f, 0.50f, 0.56f)
+            CityType.BANGLADESHI_VILLAGE -> Triple(0.32f, 0.72f, 0.94f)
         }
         GLES30.glClearColor(skyR, skyG, skyB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
@@ -198,6 +211,15 @@ private class CityRunRenderer(
                 1.0f, 0.78f, 0.42f,
                 smoothCamX, smoothCamY, camZ,
                 0.56f, 0.52f, 0.50f, 0.0060f
+            )
+            CityType.BANGLADESHI_VILLAGE -> sh.setLighting(
+                2.8f, 6.2f, 3.0f,
+                1.30f, 1.24f, 0.98f,
+                0.52f, 0.82f, 0.96f,
+                0.24f, 0.44f, 0.16f,
+                1.0f, 0.92f, 0.62f,
+                smoothCamX, smoothCamY, camZ,
+                0.56f, 0.82f, 0.92f, 0.0046f
             )
         }
 
@@ -326,6 +348,29 @@ private class CityRunRenderer(
             )
         }
 
+        // Draw Friends Play Remote Rival Runners on the exact same road
+        val rivals = remoteRunners
+        for (i in rivals.indices) {
+            val rv = rivals[i]
+            val dzWorld = -rv.distanceDeltaMeters * 0.82f
+            if (dzWorld in -48f..8f) {
+                val rwx = (rv.lanePos - 1f) * LANE_SPACING
+                val rwy = rv.playerY * 2.2f
+                val rPose = runnerAnimator.updateAndEvaluate(
+                    state = if (rv.isEliminated) CharacterAnimState.FALLING else CharacterAnimState.RUNNING,
+                    dt = 0f,
+                    animTime = elapsedTime + i * 0.6f,
+                    isCombatStance = false,
+                    isFardin = rv.character.id == "fardin"
+                )
+                when (rv.character.species) {
+                    EnemySpecies.ALIEN -> alienRenderer?.drawAlien(sh, stack, vpMatrix, rv.character, rPose, rwx, rwy, dzWorld, 180f, 0.96f, animTime = elapsedTime)
+                    EnemySpecies.CREATURE -> creatureRenderer?.drawCreature(sh, stack, vpMatrix, rv.character, rPose, rwx, rwy, dzWorld, 180f, 0.96f, animTime = elapsedTime)
+                    EnemySpecies.HUMAN -> hr.drawCharacter(sh, stack, vpMatrix, rv.character, rPose, rwx, rwy, dzWorld, 180f, 0.96f, animTime = elapsedTime)
+                }
+            }
+        }
+
         // Draw Dust / Coin Sparkle 3D Particles
         val parts = engine.particles
         for (i in parts.indices) {
@@ -358,8 +403,9 @@ private class CityRunRenderer(
             CityType.DHAKA -> Triple(1.0f, 0.72f, 0.32f)
             CityType.RAJBARI -> Triple(1.0f, 0.96f, 0.76f)
             CityType.GAZIPUR -> Triple(1.0f, 0.80f, 0.45f)
+            CityType.BANGLADESHI_VILLAGE -> Triple(1.0f, 0.92f, 0.58f)
         }
-        val sunY = if (city == CityType.RAJBARI) 24f else 13f
+        val sunY = if (city == CityType.RAJBARI || city == CityType.BANGLADESHI_VILLAGE) 22f else 13f
         sh.setMaterial(sunR, sunG, sunB, roughness = 0.1f, emissiveR = sunR, emissiveG = sunG, emissiveB = sunB)
         stack.push()
         stack.translate(if (city == CityType.RAJBARI) 12f else 0f, sunY, -82f)
@@ -367,7 +413,7 @@ private class CityRunRenderer(
         sphere?.draw(sh, stack, vpMatrix)
         stack.pop()
 
-        if (city == CityType.RAJBARI || city == CityType.GAZIPUR) {
+        if (city == CityType.RAJBARI || city == CityType.GAZIPUR || city == CityType.BANGLADESHI_VILLAGE) {
             sh.setMaterial(0.98f, 0.98f, 1.0f, a = 0.88f, roughness = 0.9f, emissiveR = 0.35f, emissiveG = 0.35f, emissiveB = 0.38f)
             val drift = (elapsedTime * 0.6f) % 40f
             for (cx in floatArrayOf(-28f + drift, 8f + drift * 0.5f)) {
@@ -381,7 +427,12 @@ private class CityRunRenderer(
     }
 
     private fun drawEnvironmentAndRoad(sh: LitShaderProgram, pr: WorldProps3DRenderer, city: CityType) {
-        val roadTex = textures?.getRoadTexture() ?: 0
+        val roadTex = if (city == CityType.BANGLADESHI_VILLAGE) {
+            textures?.getVillageDirtRoadTexture() ?: 0
+        } else {
+            textures?.getRoadTexture() ?: 0
+        }
+        val paddyTex = textures?.getPaddyFieldTexture() ?: 0
         val waterTex = textures?.getWaterTexture() ?: 0
         val scrollOffset = (engine.distanceMeters * 0.85f) % 12f
 
@@ -396,11 +447,19 @@ private class CityRunRenderer(
             val boatSlide = ((elapsedTime * 1.4f) % 24f) - 12f
             pr.drawRiverBoat(sh, stack, vpMatrix, -8.5f + boatSlide * 0.4f, -24f, elapsedTime)
             pr.drawRiverBoat(sh, stack, vpMatrix, 9.0f - boatSlide * 0.35f, -34f, elapsedTime + 1.5f)
+        } else if (city == CityType.BANGLADESHI_VILLAGE) {
+            // Wide lush Bangladeshi green paddy fields & open agricultural horizon
+            sh.setMaterial(0.95f, 1.0f, 0.92f, roughness = 0.90f, textureId = paddyTex)
+            stack.push()
+            stack.translate(0f, -0.06f, -35f + scrollOffset)
+            groundMesh?.draw(sh, stack, vpMatrix)
+            stack.pop()
         } else {
             val (gr, gg, gb) = when (city) {
                 CityType.DHAKA -> Triple(0.18f, 0.19f, 0.23f)
                 CityType.RAJBARI -> Triple(0.18f, 0.46f, 0.18f)
                 CityType.GAZIPUR -> Triple(0.32f, 0.26f, 0.20f)
+                CityType.BANGLADESHI_VILLAGE -> Triple(0.24f, 0.56f, 0.18f)
             }
             sh.setMaterial(gr, gg, gb, roughness = 0.92f)
             stack.push()
@@ -423,6 +482,7 @@ private class CityRunRenderer(
                 CityType.DHAKA -> Triple(0.56f, 0.56f, 0.60f)
                 CityType.RAJBARI -> Triple(0.52f, 0.44f, 0.36f)
                 CityType.GAZIPUR -> Triple(0.45f, 0.48f, 0.52f)
+                CityType.BANGLADESHI_VILLAGE -> Triple(0.28f, 0.56f, 0.20f) // grassy dirt road edge
             }
             sh.setMaterial(cr, cg, cb, roughness = 0.85f)
             drawBox(sh, -ROAD_WIDTH * 0.5f - 0.55f, 0.08f, segZ, 1.1f, 0.22f, 12f)
@@ -440,16 +500,24 @@ private class CityRunRenderer(
             }
         }
 
-        // Scrolling 3D roadside props (buildings, shops, trees, factories)
+        // Scrolling 3D roadside props (buildings, shops, trees, factories, village scenery)
         if (!engine.bridgeSectionActive) {
-            val propSpacing = 12f
+            val propSpacing = if (city == CityType.BANGLADESHI_VILLAGE && engine.datePalmRoadActive) 8.5f else 12f
             val baseIndex = (engine.distanceMeters * 0.85f / propSpacing).toInt()
             val propOffset = (engine.distanceMeters * 0.85f) % propSpacing
-            for (i in 0..5) {
+            val count = if (city == CityType.BANGLADESHI_VILLAGE && engine.datePalmRoadActive) 7 else 5
+            for (i in 0..count) {
                 val pz = -54f + i * propSpacing + propOffset
                 val idx = abs(baseIndex - i + 100)
-                pr.drawRoadsideProp(sh, stack, vpMatrix, city, -5.2f, pz, idx, elapsedTime)
-                pr.drawRoadsideProp(sh, stack, vpMatrix, city, 5.2f, pz, idx + 1, elapsedTime)
+                if (city == CityType.BANGLADESHI_VILLAGE) {
+                    stack.push(); stack.translate(0f, 0f, pz)
+                    pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.9f, idx, elapsedTime, engine.datePalmRoadActive, engine.paddyFieldSectionActive)
+                    pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.9f, idx + 1, elapsedTime, engine.datePalmRoadActive, engine.paddyFieldSectionActive)
+                    stack.pop()
+                } else {
+                    pr.drawRoadsideProp(sh, stack, vpMatrix, city, -5.2f, pz, idx, elapsedTime)
+                    pr.drawRoadsideProp(sh, stack, vpMatrix, city, 5.2f, pz, idx + 1, elapsedTime)
+                }
             }
         }
 
@@ -493,6 +561,8 @@ private class CityRunRenderer(
     fun release() {
         shader?.release()
         humanRenderer?.release()
+        alienRenderer?.release()
+        creatureRenderer?.release()
         propsRenderer?.release()
         roadSegmentMesh?.release()
         groundMesh?.release()

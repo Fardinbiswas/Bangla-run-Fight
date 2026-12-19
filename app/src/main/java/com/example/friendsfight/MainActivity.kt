@@ -12,6 +12,9 @@ import com.example.friendsfight.game.Fighter
 import com.example.friendsfight.game.LevelConfig
 import com.example.friendsfight.game.LevelRepository
 import com.example.friendsfight.game.PlayerStatsRepository
+import com.example.friendsfight.multiplayer.LanMultiplayerManager
+import com.example.friendsfight.multiplayer.MultiplayerMode
+import com.example.friendsfight.multiplayer.RoomSnapshot
 import com.example.friendsfight.ui.*
 import com.example.friendsfight.ui.theme.FriendsFightTheme
 
@@ -23,8 +26,11 @@ sealed class AppScreen {
     object CitySelect : AppScreen()
     data class CityRunCharacterSelect(val city: CityType) : AppScreen()
     data class CityRun(val city: CityType, val character: Fighter) : AppScreen()
-    object Shop : AppScreen()
+    data class Shop(val initialTab: Int = 0) : AppScreen()
     object Settings : AppScreen()
+    object FriendsPlay : AppScreen()
+    data class MultiplayerRunRace(val snapshot: RoomSnapshot) : AppScreen()
+    data class MultiplayerCombat(val snapshot: RoomSnapshot) : AppScreen()
     data class Combat(val villain: Fighter, val levelConfig: LevelConfig?) : AppScreen()
     data class Win(val levelNumber: Int, val stars: Int, val coinsEarned: Int, val villain: Fighter, val levelConfig: LevelConfig?) : AppScreen()
     data class Loss(val villain: Fighter, val levelConfig: LevelConfig?) : AppScreen()
@@ -37,6 +43,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             FriendsFightTheme {
                 val repository = remember { PlayerStatsRepository(this@MainActivity) }
+                val mpManager = remember { LanMultiplayerManager() }
+                DisposableEffect(Unit) {
+                    onDispose { mpManager.release() }
+                }
                 val initialScreen = remember {
                     if (repository.getPlayerName().isNullOrBlank()) AppScreen.NameSetup else AppScreen.MainMenu
                 }
@@ -50,10 +60,13 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.NameSetup,
                         is AppScreen.MainMenu,
                         is AppScreen.Shop,
-                        is AppScreen.Settings -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        is AppScreen.Settings,
+                        is AppScreen.FriendsPlay,
+                        is AppScreen.MultiplayerRunRace -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         is AppScreen.CampaignMap,
                         is AppScreen.CharacterSelect,
                         is AppScreen.Combat,
+                        is AppScreen.MultiplayerCombat,
                         is AppScreen.Win,
                         is AppScreen.Loss -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                     }
@@ -73,6 +86,9 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.CityRun -> AppScreen.MainMenu
                         is AppScreen.Shop -> AppScreen.MainMenu
                         is AppScreen.Settings -> AppScreen.MainMenu
+                        is AppScreen.FriendsPlay -> { mpManager.stopAll(); AppScreen.MainMenu }
+                        is AppScreen.MultiplayerRunRace -> { mpManager.leaveRoom(); AppScreen.MainMenu }
+                        is AppScreen.MultiplayerCombat -> { mpManager.leaveRoom(); AppScreen.MainMenu }
                         is AppScreen.Combat -> if (screen.levelConfig != null) AppScreen.CampaignMap else AppScreen.CharacterSelect
                         is AppScreen.Win -> AppScreen.CampaignMap
                         is AppScreen.Loss -> AppScreen.CampaignMap
@@ -91,8 +107,9 @@ class MainActivity : ComponentActivity() {
                             onPlayCampaign = { currentScreen = AppScreen.CampaignMap },
                             onQuickFight = { currentScreen = AppScreen.CharacterSelect },
                             onOpenCharacterSelect = { currentScreen = AppScreen.CharacterSelect },
-                            onOpenShop = { currentScreen = AppScreen.Shop },
-                            onOpenSettings = { currentScreen = AppScreen.Settings }
+                            onOpenShop = { currentScreen = AppScreen.Shop(0) },
+                            onOpenSettings = { currentScreen = AppScreen.Settings },
+                            onOpenFriendsPlay = { currentScreen = AppScreen.FriendsPlay }
                         )
                     }
                     is AppScreen.CitySelect -> {
@@ -131,6 +148,9 @@ class MainActivity : ComponentActivity() {
                             onFreeBattleClick = {
                                 currentScreen = AppScreen.CharacterSelect
                             },
+                            onOpenWeaponShop = {
+                                currentScreen = AppScreen.Shop(1)
+                            },
                             onBack = {
                                 currentScreen = AppScreen.MainMenu
                             }
@@ -151,7 +171,35 @@ class MainActivity : ComponentActivity() {
                     }
                     is AppScreen.Shop -> {
                         ShopScreen(
+                            initialTab = screen.initialTab,
                             onBack = { currentScreen = AppScreen.MainMenu }
+                        )
+                    }
+                    is AppScreen.FriendsPlay -> {
+                        FriendsPlayLobbyScreen(
+                            mpManager = mpManager,
+                            onMatchStart = { snap ->
+                                currentScreen = if (snap.mode == MultiplayerMode.RUN_RACE) {
+                                    AppScreen.MultiplayerRunRace(snap)
+                                } else {
+                                    AppScreen.MultiplayerCombat(snap)
+                                }
+                            },
+                            onBack = { currentScreen = AppScreen.MainMenu }
+                        )
+                    }
+                    is AppScreen.MultiplayerRunRace -> {
+                        FriendsRunRaceScreen(
+                            mpManager = mpManager,
+                            initialSnapshot = screen.snapshot,
+                            onExitToMenu = { currentScreen = AppScreen.MainMenu }
+                        )
+                    }
+                    is AppScreen.MultiplayerCombat -> {
+                        FriendsMultiCombatScreen(
+                            mpManager = mpManager,
+                            initialSnapshot = screen.snapshot,
+                            onExitToMenu = { currentScreen = AppScreen.MainMenu }
                         )
                     }
                     is AppScreen.Settings -> {
@@ -226,7 +274,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             onOpenShop = {
-                                currentScreen = AppScreen.Shop
+                                currentScreen = AppScreen.Shop(1)
                             },
                             onReturnToMap = {
                                 currentScreen = AppScreen.CampaignMap

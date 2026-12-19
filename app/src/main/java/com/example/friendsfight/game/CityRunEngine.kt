@@ -18,7 +18,12 @@ import kotlin.random.Random
 enum class CityType(val cityName: String, val description: String, val primaryColor: Color) {
     DHAKA("DHAKA", "Urban roads, busy traffic (buses, cars, rickshaws, CNGs), flyovers & city towers", Color(0xFFE94560)),
     RAJBARI("RAJBARI", "Open countryside roads, lush greenery, village cottages, rivers & bridges", Color(0xFF2E7D32)),
-    GAZIPUR("GAZIPUR", "Green industrial outskirts, wide highways, trucks, factories & brick kilns", Color(0xFFFF9800))
+    GAZIPUR("GAZIPUR", "Green industrial outskirts, wide highways, trucks, factories & brick kilns", Color(0xFFFF9800)),
+    BANGLADESHI_VILLAGE(
+        "BANGLADESHI VILLAGE",
+        "Dirt roads, green paddy fields, Date Palm Road, mud & tin houses, ponds & rural traffic",
+        Color(0xFF43A047)
+    )
 }
 
 enum class RunnerState {
@@ -42,6 +47,9 @@ enum class ObstacleType(
     TRUCK(requiresJump = false, requiresDuck = false, jumpClearance = 99f, halfDepthZ = 0.036f),
     CNG(requiresJump = true, requiresDuck = false, jumpClearance = 0.24f, halfDepthZ = 0.026f),
     RICKSHAW(requiresJump = true, requiresDuck = false, jumpClearance = 0.22f, halfDepthZ = 0.025f),
+    BICYCLE(requiresJump = true, requiresDuck = false, jumpClearance = 0.19f, halfDepthZ = 0.022f),
+    MOTORCYCLE(requiresJump = true, requiresDuck = false, jumpClearance = 0.21f, halfDepthZ = 0.024f),
+    TRACTOR(requiresJump = false, requiresDuck = false, jumpClearance = 99f, halfDepthZ = 0.034f),
     BARRIER(requiresJump = true, requiresDuck = false, jumpClearance = 0.18f, halfDepthZ = 0.020f),
     OVERHEAD_SIGN(requiresJump = false, requiresDuck = true, jumpClearance = 99f, halfDepthZ = 0.022f)
 }
@@ -91,6 +99,18 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         const val COIN_HALF_DEPTH = 0.044f
         const val POWERUP_HALF_DEPTH = 0.048f
         const val MAX_POWERUP_DURATION = 25.0f
+        const val LANDING_PROTECTION_DURATION = 5.0f
+
+        /**
+         * Smooth, fair speed curve so 500m..10,000m runs remain playable with generous reaction time:
+         * 0m: 0.38, 500m: ~0.44, 1000m: ~0.48, 2000m: ~0.54, 3000m: ~0.59, 5000m: ~0.64, 10000m: ~0.70
+         */
+        fun computeSpeedForDistance(distanceMeters: Float): Float {
+            val d = distanceMeters.coerceAtLeast(0f)
+            val curve = d / (d + 2600f)
+            val mildTail = (d / 18000f).coerceAtMost(0.06f)
+            return (0.38f + 0.31f * curve + mildTail).coerceIn(0.38f, 0.74f)
+        }
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
@@ -108,21 +128,29 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     var duckTimer by mutableFloatStateOf(0f)
     var invulnerableTimer by mutableFloatStateOf(0f)
 
-    // Vehicle & Flying Power-Up State (25s duration)
+    // Vehicle & Flying Power-Up State (25s duration + smooth landing + first-hit landing protection)
     var activePowerUp by mutableStateOf<PowerUpType?>(null)
     var powerUpTimeRemaining by mutableFloatStateOf(0f)
+    var isLandingFromFlight by mutableStateOf(false)
+    var landingProtectionActive by mutableStateOf(false)
+    var landingProtectionTimer by mutableFloatStateOf(0f)
+    var protectedHitConsumed by mutableStateOf(false)
+    var landingHitFlashTimer by mutableFloatStateOf(0f)
+    var lastPowerUpHudLabel by mutableStateOf("")
     var hornCooldownTimer by mutableFloatStateOf(0f)
 
-    // River Bridge Procedural Environment State
+    // River Bridge & Village Biome Procedural Environment State
     var bridgeSectionActive by mutableStateOf(false)
     var bridgeProgress by mutableFloatStateOf(0f)
+    var datePalmRoadActive by mutableStateOf(false)
+    var paddyFieldSectionActive by mutableStateOf(false)
 
     var distanceMeters by mutableFloatStateOf(0f)
     var score by mutableIntStateOf(0)
     var coinsCollected by mutableIntStateOf(0)
     var bestScore by mutableIntStateOf(prefs.getInt("city_run_best_score", 0))
 
-    var runSpeedZ by mutableFloatStateOf(0.42f)
+    var runSpeedZ by mutableFloatStateOf(0.38f)
     var obstacles by mutableStateOf(listOf<RunObstacle>())
     var coins by mutableStateOf(listOf<RunCoin>())
     var powerUps by mutableStateOf(listOf<RunPowerUp>())
@@ -184,15 +212,23 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
 
         activePowerUp = null
         powerUpTimeRemaining = 0f
+        isLandingFromFlight = false
+        landingProtectionActive = false
+        landingProtectionTimer = 0f
+        protectedHitConsumed = false
+        landingHitFlashTimer = 0f
+        lastPowerUpHudLabel = ""
         hornCooldownTimer = 0f
 
         bridgeSectionActive = false
         bridgeProgress = 0f
+        datePalmRoadActive = false
+        paddyFieldSectionActive = false
 
         distanceMeters = 0f
         score = 0
         coinsCollected = 0
-        runSpeedZ = 0.42f
+        runSpeedZ = computeSpeedForDistance(0f)
 
         obstacles = emptyList()
         coins = emptyList()
@@ -218,6 +254,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         frameTick++
 
         audioManager.startBackgroundMusic(AudioManager.AudioMode.CITY_RUN)
+        audioManager.startAmbientSound(city.name)
         audioManager.playSoundEffect("dog_bark")
     }
 
@@ -238,6 +275,13 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         if (dangerSpeechCooldown > 0f) dangerSpeechCooldown = (dangerSpeechCooldown - dt).coerceAtLeast(0f)
         if (invulnerableTimer > 0f) invulnerableTimer = (invulnerableTimer - dt).coerceAtLeast(0f)
         if (hornCooldownTimer > 0f) hornCooldownTimer = (hornCooldownTimer - dt).coerceAtLeast(0f)
+        if (landingHitFlashTimer > 0f) landingHitFlashTimer = (landingHitFlashTimer - dt).coerceAtLeast(0f)
+        if (landingProtectionActive && !isLandingFromFlight) {
+            landingProtectionTimer = (landingProtectionTimer - dt).coerceAtLeast(0f)
+            if (landingProtectionTimer <= 0f) {
+                landingProtectionActive = false
+            }
+        }
 
         updateParticles(dt)
 
@@ -254,14 +298,32 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             }
         }
 
-        // Procedural River & Bridge Transition Loop
-        val cycleDist = distanceMeters % 180f
-        if (cycleDist in 60f..110f) {
-            bridgeSectionActive = true
-            bridgeProgress = (cycleDist - 60f) / 50f
+        // Procedural River Bridge & Bangladeshi Village Biomes (Date Palm Road + Paddy Fields + Rural Bridge)
+        if (city == CityType.BANGLADESHI_VILLAGE) {
+            val vCycle = distanceMeters % 260f
+            datePalmRoadActive = vCycle in 60f..125f
+            paddyFieldSectionActive = vCycle in 125f..195f
+            if (vCycle in 195f..245f) {
+                bridgeSectionActive = true
+                bridgeProgress = (vCycle - 195f) / 50f
+            } else {
+                bridgeSectionActive = false
+                bridgeProgress = 0f
+            }
+            if (Random.nextFloat() < 0.22f && runnerState == RunnerState.RUNNING && playerY <= 0.02f) {
+                spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFC4A070), 1)
+            }
         } else {
-            bridgeSectionActive = false
-            bridgeProgress = 0f
+            datePalmRoadActive = false
+            paddyFieldSectionActive = false
+            val cycleDist = distanceMeters % 180f
+            if (cycleDist in 60f..110f) {
+                bridgeSectionActive = true
+                bridgeProgress = (cycleDist - 60f) / 50f
+            } else {
+                bridgeSectionActive = false
+                bridgeProgress = 0f
+            }
         }
 
         // 10-Second Interval Announcement: "আরও জোরে!"
@@ -320,16 +382,25 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
         laneTilt = (laneDelta * 1.4f).coerceIn(-1f, 1f)
 
-        // 4. Smooth Jump & Slide Physics (when not flying)
+        // 4. Smooth Jump, Flight Descent & Slide Physics
         if (activePowerUp != PowerUpType.JETPACK) {
             if (playerY > 0f || playerVelocityY > 0f) {
-                playerVelocityY -= 8.2f * dt
+                val gravity = if (isLandingFromFlight) 2.2f else 8.2f
+                playerVelocityY -= gravity * dt
                 playerY += playerVelocityY * dt
                 if (playerY <= 0f) {
                     playerY = 0f
                     playerVelocityY = 0f
                     audioManager.playSoundEffect("land")
                     spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFBDBDBD), 5)
+                    if (isLandingFromFlight) {
+                        isLandingFromFlight = false
+                        // Landing Protection stays visible and active for 5s (first valid hit absorbed)
+                        landingProtectionActive = true
+                        landingProtectionTimer = LANDING_PROTECTION_DURATION
+                        protectedHitConsumed = false
+                        lastPowerUpHudLabel = "LANDING SHIELD"
+                    }
                     if (runnerState == RunnerState.JUMPING) {
                         runnerState = if (duckTimer > 0f) RunnerState.DUCKING else RunnerState.RUNNING
                     }
@@ -347,21 +418,21 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             }
         }
 
-        // 5. Distance & Speed Progression
+        // 5. Smooth Distance & Speed Progression (fair across 500m..10,000m)
         val speedBoost = when (activePowerUp) {
-            PowerUpType.MOTORBIKE -> 0.14f
-            PowerUpType.JETPACK -> 0.18f
-            PowerUpType.BICYCLE -> 0.06f
+            PowerUpType.MOTORBIKE -> 0.10f
+            PowerUpType.JETPACK -> 0.14f
+            PowerUpType.BICYCLE -> 0.05f
             null -> 0f
         }
-        val metersPerSecond = 12f + (runSpeedZ - 0.42f + speedBoost) * 28f
+        val metersPerSecond = 11.5f + (runSpeedZ - 0.38f + speedBoost) * 24f
         distanceMeters += metersPerSecond * dt
-        runSpeedZ = (0.42f + (distanceMeters / 1000f)).coerceAtMost(0.82f)
+        runSpeedZ = computeSpeedForDistance(distanceMeters)
         score = (distanceMeters * 2f).toInt() + (coinsCollected * 10)
 
-        // 6. Fair Spawning based on Z-travel distance
+        // 6. Fair Spawning based on Z-travel distance (generous reaction gaps at high distance)
         spawnDistanceAccum += (runSpeedZ + speedBoost) * dt
-        val minSpawnGapZ = (0.48f - (runSpeedZ - 0.42f) * 0.16f).coerceIn(0.35f, 0.48f)
+        val minSpawnGapZ = (0.54f - (runSpeedZ - 0.38f) * 0.30f).coerceIn(0.41f, 0.54f)
         if (spawnDistanceAccum >= minSpawnGapZ) {
             spawnDistanceAccum = 0f
             spawnFairPattern()
@@ -397,8 +468,8 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
                         obs.type == ObstacleType.OVERHEAD_SIGN && playerY < 0.58f
                     } else {
                         when (obs.type) {
-                            ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK -> true
-                            ObstacleType.CNG, ObstacleType.RICKSHAW, ObstacleType.BARRIER -> {
+                            ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK, ObstacleType.TRACTOR -> true
+                            ObstacleType.CNG, ObstacleType.RICKSHAW, ObstacleType.BICYCLE, ObstacleType.MOTORCYCLE, ObstacleType.BARRIER -> {
                                 playerY < obs.type.jumpClearance
                             }
                             ObstacleType.OVERHEAD_SIGN -> {
@@ -474,6 +545,11 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     fun activatePowerUp(type: PowerUpType) {
         activePowerUp = type
         powerUpTimeRemaining = MAX_POWERUP_DURATION
+        isLandingFromFlight = false
+        landingProtectionActive = false
+        landingProtectionTimer = 0f
+        protectedHitConsumed = false
+        lastPowerUpHudLabel = type.displayName
         audioManager.playSoundEffect("powerup_pickup")
         spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 12)
 
@@ -493,15 +569,31 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
     }
 
-    fun deactivatePowerUp() {
-        if (activePowerUp != null) {
-            activePowerUp = null
-            powerUpTimeRemaining = 0f
+    fun deactivatePowerUp(instantDrop: Boolean = false) {
+        val expiredType = activePowerUp ?: return
+        activePowerUp = null
+        powerUpTimeRemaining = 0f
+        if (expiredType == PowerUpType.JETPACK && !instantDrop && playerY > 0.05f) {
+            // Smooth visible descent + active landing protection while descending and after landing
+            isLandingFromFlight = true
+            landingProtectionActive = true
+            landingProtectionTimer = LANDING_PROTECTION_DURATION
+            protectedHitConsumed = false
+            playerVelocityY = -1.2f
+            lastPowerUpHudLabel = "LANDING SHIELD"
+        } else {
+            isLandingFromFlight = false
+            if (expiredType == PowerUpType.JETPACK) {
+                landingProtectionActive = true
+                landingProtectionTimer = LANDING_PROTECTION_DURATION
+                protectedHitConsumed = false
+                lastPowerUpHudLabel = "LANDING SHIELD"
+            }
             playerY = 0f
             playerVelocityY = 0f
-            audioManager.playSoundEffect("powerup_expire")
-            spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 8)
         }
+        audioManager.playSoundEffect("powerup_expire")
+        spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 8)
     }
 
     fun triggerHorn() {
@@ -519,18 +611,40 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
     }
 
-    private fun onPlayerHitObstacle() {
-        // Part 8: Valid collision ends active vehicle/flying power-up and returns player safely to normal running!
+    fun onPlayerHitObstacle() {
+        // 1. Valid collision ends active vehicle/flying power-up and returns player safely to running
         if (activePowerUp != null) {
-            deactivatePowerUp()
-            invulnerableTimer = 1.6f
+            val wasJetpack = activePowerUp == PowerUpType.JETPACK
+            deactivatePowerUp(instantDrop = !wasJetpack)
+            if (!wasJetpack) {
+                invulnerableTimer = 1.6f
+            } else {
+                // First hit while flying already dropped shield to landing; debounce this frame
+                invulnerableTimer = 1.2f
+            }
             runnerState = RunnerState.RUNNING
             duckTimer = 0f
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 12)
-            audioManager.playSoundEffect("hit")
+            audioManager.playSoundEffect("shield_absorb")
             return
         }
 
+        // 2. First-hit landing protection after flying finishes (absorbs first valid collision safely)
+        if (landingProtectionActive && !protectedHitConsumed) {
+            protectedHitConsumed = true
+            landingProtectionActive = false
+            landingProtectionTimer = 0f
+            landingHitFlashTimer = 1.0f
+            invulnerableTimer = 1.4f
+            runnerState = RunnerState.RUNNING
+            duckTimer = 0f
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFAB00), 14)
+            audioManager.playSoundEffect("shield_absorb")
+            announceBangla("সাবধানে!", duration = 1.6f, force = true)
+            return
+        }
+
+        // 3. Subsequent valid collision causes normal defeat
         runnerState = RunnerState.TRIPPED
         duckTimer = 0f
         if (!dogChasingAtStart && dogZ > 1.18f) {
@@ -547,7 +661,13 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         lastSafeLane = safeLane
 
         val otherLanes = (0..2).filter { it != safeLane }
-        val blockCount = if (Random.nextFloat() < 0.52f) 1 else 2
+        val twoLaneChance = when {
+            distanceMeters < 500f -> 0.28f
+            distanceMeters < 1500f -> 0.40f
+            distanceMeters < 3500f -> 0.49f
+            else -> 0.56f
+        }
+        val blockCount = if (Random.nextFloat() < twoLaneChance) 2 else 1
         val blockedLanes = otherLanes.shuffled().take(blockCount)
 
         val newObstacles = ArrayList<RunObstacle>(3)
@@ -645,6 +765,14 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
                 r < 0.90f -> ObstacleType.BARRIER
                 else -> ObstacleType.OVERHEAD_SIGN
             }
+            CityType.BANGLADESHI_VILLAGE -> when {
+                r < 0.22f -> ObstacleType.BICYCLE
+                r < 0.40f -> ObstacleType.MOTORCYCLE
+                r < 0.58f -> ObstacleType.RICKSHAW
+                r < 0.72f -> ObstacleType.CNG
+                r < 0.84f -> ObstacleType.TRACTOR
+                else -> ObstacleType.BARRIER
+            }
         }
     }
 
@@ -729,6 +857,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     }
 
     fun stopRun() {
+        audioManager.stopAmbientSound()
         audioManager.stopBackgroundMusic()
     }
 }

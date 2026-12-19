@@ -156,7 +156,7 @@ class GameCombatTest {
         assertEquals(0, CityRunEngine.LANE_LEFT)
         assertEquals(1, CityRunEngine.LANE_CENTER)
         assertEquals(2, CityRunEngine.LANE_RIGHT)
-        assertEquals(3, CityType.entries.size)
+        assertEquals(4, CityType.entries.size)
         assertEquals(25.0f, CityRunEngine.MAX_POWERUP_DURATION, 0.001f)
         assertEquals(3, PowerUpType.entries.size)
 
@@ -208,7 +208,7 @@ class GameCombatTest {
         assertEquals(EnemySpecies.CREATURE, finalBoss.species)
         assertEquals(EnemyArchetype.CREATURE_FINAL_BOSS, finalBoss.archetype)
         assertTrue(finalBoss.maxHealth >= 2000f)
-        assertEquals(12, ArenaTheme.entries.size)
+        assertEquals(13, ArenaTheme.entries.size)
     }
 
     @Test

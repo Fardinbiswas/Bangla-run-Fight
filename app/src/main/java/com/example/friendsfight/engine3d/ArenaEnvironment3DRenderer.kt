@@ -27,6 +27,7 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
         ArenaTheme.ALIEN_PLANET -> floatArrayOf(0.12f, 0.04f, 0.22f)
         ArenaTheme.DARK_FOREST -> floatArrayOf(0.03f, 0.08f, 0.06f)
         ArenaTheme.ANCIENT_TEMPLE -> floatArrayOf(0.10f, 0.08f, 0.06f)
+        ArenaTheme.DARK_MONSTER_ARENA -> floatArrayOf(0.06f, 0.02f, 0.09f)
         ArenaTheme.LAVA_BATTLEFIELD -> floatArrayOf(0.14f, 0.03f, 0.02f)
         ArenaTheme.FROZEN_BATTLEFIELD -> floatArrayOf(0.38f, 0.62f, 0.84f)
         ArenaTheme.FINAL_BOSS_ARENA -> floatArrayOf(0.08f, 0.01f, 0.12f)
@@ -38,6 +39,7 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
             ArenaTheme.ALIEN_SPACESHIP -> sh.setLighting(0f, 5.5f, 3.5f, 0.92f, 1.12f, 1.32f, 0.22f, 0.42f, 0.72f, 0.08f, 0.16f, 0.28f, 0.0f, 0.90f, 1.0f, camX, camY, camZ, 0.02f, 0.08f, 0.18f, 0.026f)
             ArenaTheme.ALIEN_PLANET -> sh.setLighting(-2.0f, 5.8f, 3.2f, 1.15f, 0.86f, 1.30f, 0.38f, 0.18f, 0.58f, 0.16f, 0.08f, 0.26f, 0.90f, 0.32f, 1.0f, camX, camY, camZ, 0.14f, 0.05f, 0.24f, 0.024f)
             ArenaTheme.DARK_FOREST -> sh.setLighting(-1.5f, 5.2f, 3.8f, 0.86f, 1.08f, 0.92f, 0.16f, 0.32f, 0.22f, 0.08f, 0.14f, 0.09f, 0.45f, 1.0f, 0.42f, camX, camY, camZ, 0.03f, 0.09f, 0.06f, 0.034f)
+            ArenaTheme.DARK_MONSTER_ARENA -> sh.setLighting(0.5f, 4.8f, 3.2f, 1.05f, 0.72f, 1.18f, 0.24f, 0.10f, 0.36f, 0.12f, 0.04f, 0.16f, 0.75f, 0.22f, 1.0f, camX, camY, camZ, 0.07f, 0.02f, 0.10f, 0.032f)
             ArenaTheme.LAVA_BATTLEFIELD -> sh.setLighting(1.5f, 4.2f, 3.0f, 1.32f, 0.82f, 0.56f, 0.38f, 0.14f, 0.08f, 0.48f, 0.14f, 0.04f, 1.0f, 0.42f, 0.12f, camX, camY, camZ, 0.16f, 0.04f, 0.02f, 0.026f)
             ArenaTheme.FROZEN_BATTLEFIELD -> sh.setLighting(2.5f, 6.2f, 3.2f, 1.18f, 1.24f, 1.32f, 0.52f, 0.72f, 0.94f, 0.28f, 0.46f, 0.66f, 0.72f, 0.94f, 1.0f, camX, camY, camZ, 0.42f, 0.66f, 0.88f, 0.018f)
             ArenaTheme.FINAL_BOSS_ARENA -> sh.setLighting(0f, 6.0f, 3.0f, 1.28f, 0.96f, 1.15f, 0.36f, 0.12f, 0.48f, 0.22f, 0.06f, 0.18f, 1.0f, 0.78f, 0.18f, camX, camY, camZ, 0.09f, 0.02f, 0.14f, 0.024f)
@@ -96,6 +98,7 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
             ArenaTheme.ALIEN_PLANET -> drawAlienPlanetProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.DARK_FOREST -> drawDarkForestProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.ANCIENT_TEMPLE -> drawTempleProps(sh, stack, vpMatrix, elapsedTime)
+            ArenaTheme.DARK_MONSTER_ARENA -> drawDarkMonsterProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.LAVA_BATTLEFIELD -> drawLavaProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.FROZEN_BATTLEFIELD -> drawFrozenProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.FINAL_BOSS_ARENA -> drawFinalBossProps(sh, stack, vpMatrix, elapsedTime)
@@ -293,6 +296,23 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
         // Central Omega Ring behind boss
         sh.setMaterial(1.0f, 0.18f, 0.36f, roughness = 0.1f, emissiveR = 1.0f * pulse, emissiveB = 0.32f * pulse)
         drawSphere(sh, stack, vpMatrix, 0f, 3.4f, -9.5f, 2.2f, 2.2f, 0.4f)
+    }
+
+    private fun drawDarkMonsterProps(sh: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, t: Float) {
+        // Obsidian monster pit monoliths, jagged bone spikes & pulsing toxic crystals
+        for (px in floatArrayOf(-5.6f, -3.2f, 3.2f, 5.6f)) {
+            sh.setMaterial(0.14f, 0.08f, 0.18f, roughness = 0.72f)
+            drawBox(sh, stack, vpMatrix, px, 1.8f, -4.6f, 0.85f, 4.4f, 0.85f)
+            sh.setMaterial(0.84f, 0.78f, 0.66f, roughness = 0.65f)
+            stack.push(); stack.translate(px * 0.92f, 0.95f, -3.9f); stack.rotate(if (px < 0) -24f else 24f, 0f, 0f, 1f); stack.scale(0.26f, 1.9f, 0.26f); cone.draw(sh, stack, vpMatrix); stack.pop()
+        }
+        val pulse = 0.7f + 0.3f * sin(t * 3.8f)
+        for (cx in floatArrayOf(-4.5f, 0f, 4.5f)) {
+            sh.setMaterial(0.75f, 0.12f, 1.0f, roughness = 0.15f, emissiveR = 0.65f * pulse, emissiveG = 0.1f, emissiveB = 0.95f * pulse)
+            drawCone(sh, stack, vpMatrix, cx, 0.9f, -5.8f, 0.55f, 1.9f, 0.55f)
+        }
+        sh.setMaterial(0.20f, 0.04f, 0.24f, a = 0.38f, roughness = 0.9f, emissiveR = 0.15f, emissiveB = 0.28f)
+        drawSphere(sh, stack, vpMatrix, sin(t * 0.8f) * 2.5f, 0.3f, -4.2f, 4.2f, 0.6f, 2.2f)
     }
 
     private fun drawSkyline(sh: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, r: Float, g: Float, b: Float) {

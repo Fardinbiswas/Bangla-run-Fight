@@ -35,6 +35,7 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
     private val watchMesh = MeshPrimitives.createWatch()
     private val unitCube = MeshPrimitives.createUnitCube()
     private val unitSphere = MeshPrimitives.createUnitSphere(10, 14)
+    private val weaponRenderer = Weapon3DRenderer()
 
     private val hairCache = HashMap<String, Mesh3D>()
 
@@ -238,7 +239,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             rx = pose.lShoulderRx, ry = pose.lShoulderRy, rz = pose.lShoulderRz,
             elbowRx = pose.lElbowRx,
             topColor = top, skinColor = skin, accentColor = accent,
-            isFardin = isFardin, isRiya = isRiya
+            isFardin = isFardin, isRiya = isRiya,
+            weaponId = null, weaponLevel = 0, animTime = animTime, isSwinging = false
         )
         drawArm(
             shader, stack, vpMatrix,
@@ -246,7 +248,15 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             rx = pose.rShoulderRx, ry = pose.rShoulderRy, rz = pose.rShoulderRz,
             elbowRx = pose.rElbowRx,
             topColor = top, skinColor = skin, accentColor = accent,
-            isFardin = isFardin, isRiya = isRiya
+            isFardin = isFardin, isRiya = isRiya,
+            weaponId = fighter.equippedWeaponId,
+            weaponLevel = fighter.equippedWeaponLevel,
+            animTime = animTime,
+            isSwinging = fighter.state != com.example.friendsfight.game.FighterState.IDLE &&
+                fighter.state != com.example.friendsfight.game.FighterState.WALKING &&
+                fighter.state != com.example.friendsfight.game.FighterState.BLOCKING &&
+                fighter.state != com.example.friendsfight.game.FighterState.KO &&
+                fighter.state != com.example.friendsfight.game.FighterState.VICTORY
         )
 
         stack.pop() // end spine
@@ -357,7 +367,11 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         thighMesh: Mesh3D, shinMesh: Mesh3D, footMesh: Mesh3D,
         pantsColor: Color,
         isFardin: Boolean,
-        isRiya: Boolean
+        isRiya: Boolean,
+        weaponId: String? = null,
+        weaponLevel: Int = 0,
+        animTime: Float = 0f,
+        isSwinging: Boolean = false
     ) {
         val hipX = if (isLeft) 0.095f else -0.095f
         val sideSign = if (isLeft) 1f else -1f
@@ -444,7 +458,11 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         skinColor: Color,
         accentColor: Color,
         isFardin: Boolean,
-        isRiya: Boolean
+        isRiya: Boolean,
+        weaponId: String? = null,
+        weaponLevel: Int = 0,
+        animTime: Float = 0f,
+        isSwinging: Boolean = false
     ) {
         val sideSign = if (isLeft) 1f else -1f
         val isShortSleeve = isRiya || !isFardin // Riya wears short-sleeve jersey; Fardin wears long track jacket
@@ -526,6 +544,11 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(skinColor.red, skinColor.green, skinColor.blue, roughness = 0.56f)
         handMesh.draw(shader, stack, vpMatrix)
 
+        // Genuine 3D Equipped Weapon attached to right hand joint
+        if (!isLeft && !weaponId.isNullOrBlank()) {
+            weaponRenderer.drawEquippedWeapon(shader, stack, vpMatrix, weaponId, weaponLevel, animTime, isSwinging)
+        }
+
         stack.pop()
     }
 
@@ -568,6 +591,7 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         watchMesh.release()
         unitCube.release()
         unitSphere.release()
+        weaponRenderer.release()
         hairCache.values.forEach { it.release() }
         hairCache.clear()
     }

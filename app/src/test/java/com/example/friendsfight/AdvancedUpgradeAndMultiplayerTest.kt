@@ -1,0 +1,186 @@
+package com.example.friendsfight
+
+import com.example.friendsfight.game.*
+import com.example.friendsfight.multiplayer.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class AdvancedUpgradeAndMultiplayerTest {
+
+    @Test
+    fun testUniqueCharacterSkillsAndNonHumanAbilities() {
+        val fardin = CharacterSkillRegistry.forFighter(createFardin(0f))
+        val riya = CharacterSkillRegistry.forFighter(createRiya(0f))
+        val joy = CharacterSkillRegistry.forFighter(defaultVillains.first { it.id == "joy" })
+        val nakib = CharacterSkillRegistry.forFighter(createNakib(0f))
+        val afifa = CharacterSkillRegistry.forFighter(createAfifa(0f))
+        val apurba = CharacterSkillRegistry.forFighter(createApurba(0f))
+
+        // Distinct special attacks and styles
+        val specialIds = setOf(
+            fardin.specialSkill.id, riya.specialSkill.id, joy.specialSkill.id,
+            nakib.specialSkill.id, afifa.specialSkill.id, apurba.specialSkill.id
+        )
+        assertEquals(6, specialIds.size)
+        assertNotEquals(fardin.ultimateSkill.id, riya.ultimateSkill.id)
+        assertEquals(DefenseStyle.IRON_WALL, nakib.defenseStyle)
+        assertEquals(DefenseStyle.AGILE_DODGE, riya.defenseStyle)
+        assertEquals(MovementStyle.AERIAL_LEAP, joy.movementStyle)
+
+        // Alien and Creature enemies have species-specific skills
+        val alienSkills = CharacterSkillRegistry.forFighter(EnemyRoster300.alienEnemies.first())
+        val creatureSkills = CharacterSkillRegistry.forFighter(EnemyRoster300.creatureEnemies.first())
+        assertEquals(DefenseStyle.PHASE_SHIELD, alienSkills.defenseStyle)
+        assertEquals(MovementStyle.ALIEN_BLINK, alienSkills.movementStyle)
+        assertEquals(DefenseStyle.HIDE_ARMOR, creatureSkills.defenseStyle)
+        assertEquals(MovementStyle.BEAST_POUNCE, creatureSkills.movementStyle)
+    }
+
+    @Test
+    fun testWeaponCatalogAndFiveLevelProgression() {
+        assertTrue(WeaponCatalog.allWeapons.size >= 9)
+        assertNotNull(WeaponCatalog.findById("wooden_stick"))
+        assertNotNull(WeaponCatalog.findById("metal_stick"))
+        assertNotNull(WeaponCatalog.findById("training_sword"))
+        assertNotNull(WeaponCatalog.findById("combat_knife"))
+        assertNotNull(WeaponCatalog.findById("tactical_baton"))
+        assertNotNull(WeaponCatalog.findById("plasma_saber"))
+
+        for (w in WeaponCatalog.allWeapons) {
+            val l1 = w.getStatsForLevel(1)
+            val l2 = w.getStatsForLevel(2)
+            val l3 = w.getStatsForLevel(3)
+            val l4 = w.getStatsForLevel(4)
+            val l5 = w.getStatsForLevel(5)
+            assertTrue("Lv2 dmg > Lv1 dmg for ${w.id}", l2.damageBonus > l1.damageBonus)
+            assertTrue("Lv3 dmg > Lv2 dmg for ${w.id}", l3.damageBonus > l2.damageBonus)
+            assertTrue("Lv4 spd > Lv1 spd for ${w.id}", l4.attackSpeedMult > l1.attackSpeedMult)
+            assertTrue("Lv5 dmg > Lv4 dmg for ${w.id}", l5.damageBonus > l4.damageBonus)
+            assertTrue("Upgrade cost positive for ${w.id}", w.getUpgradeCost(1) > 0)
+            assertEquals("No upgrade cost at max for ${w.id}", 0, w.getUpgradeCost(5))
+        }
+    }
+
+    @Test
+    fun testBangladeshiVillageAndObstacles() {
+        assertTrue(CityType.entries.contains(CityType.BANGLADESHI_VILLAGE))
+        assertEquals(4, CityType.entries.size)
+        assertTrue(ObstacleType.BICYCLE.requiresJump)
+        assertTrue(ObstacleType.MOTORCYCLE.requiresJump)
+        assertFalse(ObstacleType.TRACTOR.requiresJump)
+    }
+
+    @Test
+    fun testSmoothLongDistanceSpeedCurve500To10000m() {
+        val s0 = CityRunEngine.computeSpeedForDistance(0f)
+        val s500 = CityRunEngine.computeSpeedForDistance(500f)
+        val s1000 = CityRunEngine.computeSpeedForDistance(1000f)
+        val s2000 = CityRunEngine.computeSpeedForDistance(2000f)
+        val s3000 = CityRunEngine.computeSpeedForDistance(3000f)
+        val s5000 = CityRunEngine.computeSpeedForDistance(5000f)
+        val s10000 = CityRunEngine.computeSpeedForDistance(10000f)
+
+        assertTrue(s0 < s500 && s500 < s1000 && s1000 < s2000 && s2000 < s3000 && s3000 < s5000 && s5000 < s10000)
+        // Verify smooth fair difficulty at 2000m & 3000m (previously hit hard max 0.82 at just 400m!)
+        assertTrue("2000m speed should be gentle ($s2000)", s2000 < 0.60f)
+        assertTrue("3000m speed should remain fair ($s3000)", s3000 < 0.65f)
+        assertTrue("10000m speed capped ($s10000)", s10000 <= 0.74f)
+    }
+
+    @Test
+    fun testWireCodecRoundTripAndRoomCodes() {
+        val code = MultiplayerConstants.makeRoomCode("192.168.43.1")
+        assertEquals("BR-2B01", code)
+        assertEquals("192.168.43.1", MultiplayerConstants.resolveHostAddress(code, "192.168.43.9"))
+        assertEquals("10.0.0.5", MultiplayerConstants.resolveHostAddress("10.0.0.5", "192.168.1.2"))
+
+        val snap = RoomSnapshot(
+            sessionId = "sess1",
+            roomCode = code,
+            hostName = "Fardin|Pro",
+            mode = MultiplayerMode.COOP_BATTLE,
+            city = CityType.BANGLADESHI_VILLAGE,
+            arena = ArenaTheme.DARK_MONSTER_ARENA,
+            matchStarted = true,
+            players = listOf(LobbyPlayer("p1", "Fardin,1", "fardin", "plasma_saber", 5, isHost = true, isReady = true)),
+            raceStates = listOf(RacePlayerNetState("p1", "Fardin,1", "fardin", 1.2f, 0.3f, 842.5f, 1900, 42)),
+            combatStates = listOf(CombatFighterNetState("p1", "Fardin,1", "fardin", "plasma_saber", 5, hp = 280f, maxHp = 320f))
+        )
+        val encoded = WireCodec.encodeSnapshot(snap)
+        val decoded = WireCodec.decodeSnapshot(encoded)
+        assertNotNull(decoded)
+        assertEquals(snap.sessionId, decoded!!.sessionId)
+        assertEquals("Fardin|Pro", decoded.hostName)
+        assertEquals("Fardin,1", decoded.players.first().name)
+        assertEquals(ArenaTheme.DARK_MONSTER_ARENA, decoded.arena)
+        assertEquals(CityType.BANGLADESHI_VILLAGE, decoded.city)
+        assertEquals("plasma_saber", decoded.combatStates.first().weaponId)
+        assertEquals(5, decoded.combatStates.first().weaponLevel)
+    }
+
+    @Test
+    fun testMultiplayerCombatEnginesPvpAndCoop() {
+        val p4 = listOf(
+            LobbyPlayer("p1", "Fardin", "fardin", "training_sword", 2, isHost = true, isReady = true),
+            LobbyPlayer("p2", "Riya", "riya", "combat_knife", 3, isReady = true),
+            LobbyPlayer("p3", "Joy", "joy", isReady = true),
+            LobbyPlayer("p4", "Nakib", "nakib", isReady = true)
+        )
+        val ffa = MultiplayerCombatEngine(MultiplayerMode.FRIENDS_FIGHT, ArenaTheme.CITY_ARENA, p4)
+        assertEquals(4, ffa.fighters.size)
+        ffa.applyInput("p1", "PUNCH", false, true, false)
+        repeat(15) { ffa.updatePhysics(1f / 60f) }
+        assertTrue(ffa.exportNetStates().size == 4)
+
+        val coop = MultiplayerCombatEngine(MultiplayerMode.COOP_BATTLE, ArenaTheme.DARK_MONSTER_ARENA, p4.take(3))
+        assertEquals(3, coop.fighters.count { it.isPlayer })
+        assertTrue(coop.fighters.count { !it.isPlayer } >= 2)
+        coop.applyInput("p1", "SPECIAL", false, true, false)
+        repeat(20) { coop.updatePhysics(1f / 60f) }
+        assertFalse(coop.matchOver)
+    }
+
+    @Test
+    fun testRealLoopbackLanHostAndClientHandshakeAndSync() {
+        val testTcpPort = 46556
+        val testUdpPort = 46555
+        val host = LanMultiplayerManager(tcpPort = testTcpPort, discoveryPort = testUdpPort)
+        val client = LanMultiplayerManager(tcpPort = testTcpPort, discoveryPort = testUdpPort)
+        try {
+            val hostP = LobbyPlayer("h1", "Fardin", "fardin", "wooden_stick", 1, isHost = true, isReady = true)
+            assertTrue(host.hostRoom(hostP, MultiplayerMode.RUN_RACE, CityType.BANGLADESHI_VILLAGE, ArenaTheme.ROOFTOP))
+
+            val clientP = LobbyPlayer("c1", "Riya", "riya", "combat_knife", 2)
+            client.connectToHost("127.0.0.1", clientP, portOverride = testTcpPort)
+
+            // Wait up to 4 seconds for real TCP loopback handshake & snapshot sync
+            var synced = false
+            repeat(40) {
+                if ((host.currentSnapshot?.players?.size ?: 0) == 2 &&
+                    (client.currentSnapshot?.players?.size ?: 0) == 2
+                ) {
+                    synced = true
+                    return@repeat
+                }
+                Thread.sleep(100)
+            }
+            assertTrue("Expected 2 players synced over loopback TCP", synced)
+
+            host.startHostMatch()
+            client.publishLocalRaceState(2.0f, 0f, 250.5f, 600, 12, false)
+            var raceSynced = false
+            repeat(30) {
+                val rDist = host.currentSnapshot?.raceStates?.firstOrNull { it.id == "c1" }?.distanceMeters ?: 0f
+                if (rDist > 200f) {
+                    raceSynced = true
+                    return@repeat
+                }
+                Thread.sleep(100)
+            }
+            assertTrue("Expected client race telemetry synced to host", raceSynced)
+        } finally {
+            client.release()
+            host.release()
+        }
+    }
+}

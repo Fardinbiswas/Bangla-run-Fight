@@ -300,24 +300,90 @@ class LevelRepository(context: Context) {
     }
 
     private fun resolveArenaForLevel(level: Int, chapter: ChapterInfo, isChapterBoss: Boolean): ArenaTheme {
+        if (isChapterBoss && level == 300) return ArenaTheme.FINAL_BOSS_ARENA
+        val band = ((level - chapter.startLevel) / 7)
         return when (chapter) {
-            ChapterInfo.CHAPTER_1 -> if ((level - 1) % 25 < 12) ArenaTheme.CITY_ARENA else ArenaTheme.ROOFTOP
-            ChapterInfo.CHAPTER_2 -> if ((level - 1) % 25 < 13) ArenaTheme.FACTORY else ArenaTheme.UNDERGROUND
-            ChapterInfo.CHAPTER_3 -> when {
-                isChapterBoss || level >= 135 -> ArenaTheme.ALIEN_PLANET
-                level >= 118 -> ArenaTheme.ALIEN_SPACESHIP
-                else -> ArenaTheme.DESERT
+            ChapterInfo.CHAPTER_1 -> {
+                val cycle = listOf(
+                    ArenaTheme.CITY_ARENA,
+                    ArenaTheme.ROOFTOP,
+                    ArenaTheme.UNDERGROUND,
+                    ArenaTheme.CITY_ARENA,
+                    ArenaTheme.DESERT,
+                    ArenaTheme.FACTORY,
+                    ArenaTheme.ROOFTOP,
+                    ArenaTheme.UNDERGROUND
+                )
+                cycle[band % cycle.size]
             }
-            ChapterInfo.CHAPTER_4 -> if ((level - 1) % 25 < 13) ArenaTheme.DARK_FOREST else ArenaTheme.ANCIENT_TEMPLE
-            ChapterInfo.CHAPTER_5 -> when {
-                level >= 234 -> ArenaTheme.FROZEN_BATTLEFIELD
-                level >= 217 -> ArenaTheme.LAVA_BATTLEFIELD
-                else -> ArenaTheme.ALIEN_PLANET
+            ChapterInfo.CHAPTER_2 -> {
+                val cycle = listOf(
+                    ArenaTheme.FACTORY,
+                    ArenaTheme.UNDERGROUND,
+                    ArenaTheme.DESERT,
+                    ArenaTheme.ANCIENT_TEMPLE,
+                    ArenaTheme.ROOFTOP,
+                    ArenaTheme.FACTORY,
+                    ArenaTheme.UNDERGROUND,
+                    ArenaTheme.DARK_FOREST
+                )
+                cycle[band % cycle.size]
             }
-            ChapterInfo.CHAPTER_6 -> when {
-                isChapterBoss || level >= 285 -> ArenaTheme.FINAL_BOSS_ARENA
-                level >= 268 -> ArenaTheme.LAVA_BATTLEFIELD
-                else -> ArenaTheme.FROZEN_BATTLEFIELD
+            ChapterInfo.CHAPTER_3 -> {
+                if (isChapterBoss) return ArenaTheme.ALIEN_SPACESHIP
+                val cycle = listOf(
+                    ArenaTheme.DESERT,
+                    ArenaTheme.ALIEN_SPACESHIP,
+                    ArenaTheme.ALIEN_PLANET,
+                    ArenaTheme.ALIEN_SPACESHIP,
+                    ArenaTheme.ALIEN_PLANET,
+                    ArenaTheme.FACTORY,
+                    ArenaTheme.ALIEN_SPACESHIP,
+                    ArenaTheme.ALIEN_PLANET
+                )
+                cycle[band % cycle.size]
+            }
+            ChapterInfo.CHAPTER_4 -> {
+                if (isChapterBoss) return ArenaTheme.DARK_MONSTER_ARENA
+                val cycle = listOf(
+                    ArenaTheme.DARK_FOREST,
+                    ArenaTheme.ANCIENT_TEMPLE,
+                    ArenaTheme.DARK_MONSTER_ARENA,
+                    ArenaTheme.DARK_FOREST,
+                    ArenaTheme.LAVA_BATTLEFIELD,
+                    ArenaTheme.ANCIENT_TEMPLE,
+                    ArenaTheme.DARK_MONSTER_ARENA,
+                    ArenaTheme.FROZEN_BATTLEFIELD
+                )
+                cycle[band % cycle.size]
+            }
+            ChapterInfo.CHAPTER_5 -> {
+                if (isChapterBoss) return ArenaTheme.FINAL_BOSS_ARENA
+                val cycle = listOf(
+                    ArenaTheme.ALIEN_PLANET,
+                    ArenaTheme.DARK_MONSTER_ARENA,
+                    ArenaTheme.LAVA_BATTLEFIELD,
+                    ArenaTheme.FROZEN_BATTLEFIELD,
+                    ArenaTheme.ALIEN_SPACESHIP,
+                    ArenaTheme.DARK_MONSTER_ARENA,
+                    ArenaTheme.LAVA_BATTLEFIELD,
+                    ArenaTheme.FROZEN_BATTLEFIELD
+                )
+                cycle[band % cycle.size]
+            }
+            ChapterInfo.CHAPTER_6 -> {
+                if (isChapterBoss || level >= 291) return ArenaTheme.FINAL_BOSS_ARENA
+                val cycle = listOf(
+                    ArenaTheme.FROZEN_BATTLEFIELD,
+                    ArenaTheme.LAVA_BATTLEFIELD,
+                    ArenaTheme.DARK_MONSTER_ARENA,
+                    ArenaTheme.ALIEN_PLANET,
+                    ArenaTheme.ANCIENT_TEMPLE,
+                    ArenaTheme.LAVA_BATTLEFIELD,
+                    ArenaTheme.FINAL_BOSS_ARENA,
+                    ArenaTheme.FINAL_BOSS_ARENA
+                )
+                cycle[band % cycle.size]
             }
         }
     }

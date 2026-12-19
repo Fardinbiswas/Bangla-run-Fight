@@ -35,7 +35,10 @@ class AudioManager(val context: Context) {
         private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private val bgmLock = Any()
         private var bgmTrack: AudioTrack? = null
+        private var ambientTrack: AudioTrack? = null
         @Volatile private var isBgmPlaying = false
+        @Volatile private var isAmbientPlaying = false
+        @Volatile private var currentAmbientKey: String = ""
         @Volatile private var currentBgmMode: AudioMode = AudioMode.FIGHTING
         @Volatile private var bgmDuckMultiplier = 1.0f
         @Volatile private var lastModeRef: AudioMode = AudioMode.FIGHTING
@@ -72,7 +75,24 @@ class AudioManager(val context: Context) {
             "জিতে গেছিস!" to "Jite gechis!",
             "সাবধান! বস চলে এসেছে!" to "Shabdhane! Boss chole esheche!",
             "এবার কঠিন লড়াই!" to "Ebar kothin lorai!",
-            "আরও জোরে আক্রমণ কর!" to "Aaro jore akromon kor!"
+            "আরও জোরে আক্রমণ কর!" to "Aaro jore akromon kor!",
+            "বজ্র আঘাত!" to "Bojro aghat!",
+            "রয়্যাল নোভা!" to "Royal Nova!",
+            "ঘূর্ণি কিক!" to "Ghurni kick!",
+            "অ্যামারেল্ড টেম্পেস্ট!" to "Emerald Tempest!",
+            "ফ্লাইং কিক!" to "Flying kick!",
+            "ব্লেজ অ্যাসল্ট!" to "Blaze assault!",
+            "টাইডাল হ্যামার!" to "Tidal hammer!",
+            "ফোর্ট্রেস ব্রেকার!" to "Fortress breaker!",
+            "স্টারলাইট রাশ!" to "Starlight rush!",
+            "ক্রিমসন এক্লিপ্স!" to "Crimson eclipse!",
+            "ভূমিকম্প আঘাত!" to "Bhumikompo aghat!",
+            "গার্ডিয়ান ক্র্যাশ!" to "Guardian crash!",
+            "প্লাজমা বিম!" to "Plasma beam!",
+            "সুপারনোভা!" to "Supernova!",
+            "এলিয়েন লেজার!" to "Alien laser!",
+            "দানব গর্জন!" to "Danob gorjon!",
+            "গ্রামে দৌড়া!" to "Grame dowra!"
         )
 
         fun initSharedTts(context: Context) {
@@ -368,6 +388,124 @@ class AudioManager(val context: Context) {
         }
     }
 
+    fun startAmbientSound(themeKey: String) {
+        if (isSoundMuted()) return
+        synchronized(bgmLock) {
+            if (isAmbientPlaying && currentAmbientKey == themeKey) return
+            if (isAmbientPlaying) {
+                isAmbientPlaying = false
+                try {
+                    ambientTrack?.pause()
+                    ambientTrack?.flush()
+                    ambientTrack?.stop()
+                } catch (_: Exception) {}
+            }
+            currentAmbientKey = themeKey
+            isAmbientPlaying = true
+        }
+        sharedScope.launch {
+            var localTrack: AudioTrack? = null
+            try {
+                val minBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                localTrack = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf.coerceAtLeast(SAMPLE_RATE / 2))
+                    .build()
+                synchronized(bgmLock) {
+                    if (!isAmbientPlaying || isSoundMuted()) {
+                        localTrack.release()
+                        return@launch
+                    }
+                    ambientTrack = localTrack
+                }
+                localTrack.play()
+                val chunk = ShortArray(SAMPLE_RATE / 5) // 200ms chunk
+                var phase = 0.0
+                var tick = 0
+                val isVillage = themeKey.contains("VILLAGE") || themeKey.contains("RAJBARI")
+                val isLava = themeKey.contains("LAVA")
+                val isSciFi = themeKey.contains("ALIEN") || themeKey.contains("SPACESHIP")
+                val isForest = themeKey.contains("FOREST") || themeKey.contains("MONSTER")
+
+                while (isAmbientPlaying && !isSoundMuted()) {
+                    val vol = getSfxVolume() * 0.28f
+                    tick++
+                    val chirpNow = isVillage && (tick % 11 == 0 || tick % 19 == 0)
+                    val chirpBase = 2100.0 + (tick % 4) * 260.0
+                    for (i in chunk.indices) {
+                        val t = i.toDouble() / SAMPLE_RATE
+                        phase += 1.0 / SAMPLE_RATE
+                        val noise = (Random.nextDouble() * 2.0 - 1.0)
+                        var sig = when {
+                            isVillage -> {
+                                // Gentle wind breeze + occasional bird chirps
+                                val wind = noise * (0.14 + 0.08 * sin(phase * 0.9))
+                                val bird = if (chirpNow && t < 0.14) {
+                                    val sweep = chirpBase + sin(t * 95.0) * 420.0
+                                    sin(2.0 * PI * sweep * t) * exp(-t * 16.0) * 0.48
+                                } else 0.0
+                                wind + bird
+                            }
+                            isLava -> {
+                                // Deep magma rumble
+                                val rumble = sin(2.0 * PI * 54.0 * phase) * 0.28 + noise * 0.22
+                                rumble
+                            }
+                            isSciFi -> {
+                                // Subtle starship harmonic hum
+                                sin(2.0 * PI * 82.0 * phase) * 0.18 + sin(2.0 * PI * 164.0 * phase) * 0.08
+                            }
+                            isForest -> {
+                                // Night wind + distant cricket pulse
+                                val cricket = if (tick % 5 == 0) sin(2.0 * PI * 3600.0 * t) * 0.09 * (0.5 + 0.5 * sin(t * 48.0)) else 0.0
+                                noise * 0.12 + cricket
+                            }
+                            else -> {
+                                // Soft urban / desert wind bed
+                                noise * (0.10 + 0.04 * sin(phase * 0.6))
+                            }
+                        }
+                        chunk[i] = (sig * 12000.0 * vol).toInt().coerceIn(-32000, 32000).toShort()
+                    }
+                    if (!isAmbientPlaying) break
+                    localTrack.write(chunk, 0, chunk.size)
+                }
+            } catch (_: Exception) {
+            } finally {
+                synchronized(bgmLock) {
+                    try { localTrack?.stop() } catch (_: Exception) {}
+                    try { localTrack?.release() } catch (_: Exception) {}
+                    if (ambientTrack === localTrack) ambientTrack = null
+                }
+            }
+        }
+    }
+
+    fun stopAmbientSound() {
+        synchronized(bgmLock) {
+            isAmbientPlaying = false
+            try {
+                ambientTrack?.pause()
+                ambientTrack?.flush()
+                ambientTrack?.stop()
+            } catch (_: Exception) {}
+        }
+    }
+
     fun playSoundEffect(effectName: String) {
         if (isSoundMuted()) return
         val sfxVol = getSfxVolume()
@@ -439,6 +577,9 @@ class AudioManager(val context: Context) {
             "boss_intro" -> 480
             "roar" -> 420
             "laser" -> 260
+            "weapon_swing" -> 125
+            "weapon_hit" -> 150
+            "shield_absorb" -> 220
             else -> 90
         }
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -615,6 +756,31 @@ class AudioManager(val context: Context) {
                 for (i in buffer.indices) {
                     val t = i.toDouble() / SAMPLE_RATE
                     val freq = (1400.0 - t * 3800.0).coerceAtLeast(220.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 20000 * env).toInt().toShort()
+                }
+            }
+            "weapon_swing" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val whoosh = (Random.nextDouble() * 2.0 - 1.0) * 0.50
+                    val ring = sin(2.0 * PI * (560.0 - t * 1800.0).coerceAtLeast(180.0) * t) * 0.50
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = ((whoosh + ring) * 16000 * env).toInt().toShort()
+                }
+            }
+            "weapon_hit" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val clang = sin(2.0 * PI * 980.0 * t) * 0.45 + sin(2.0 * PI * 1420.0 * t) * 0.35 + (Random.nextDouble() - 0.5) * 0.5
+                    val env = exp(-t * 24.0)
+                    buffer[i] = (clang.coerceIn(-1.0, 1.0) * 24000 * env).toInt().toShort()
+                }
+            }
+            "shield_absorb" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 320.0 + sin(t * 24.0) * 120.0
                     val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
                     buffer[i] = (sin(2.0 * PI * freq * t) * 20000 * env).toInt().toShort()
                 }

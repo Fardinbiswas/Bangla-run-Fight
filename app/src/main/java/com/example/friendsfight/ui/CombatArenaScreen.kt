@@ -49,7 +49,8 @@ fun CombatArenaScreen(
     onMatchOver: (isWinner: Boolean, stars: Int, coins: Int) -> Unit
 ) {
     val context = LocalContext.current
-    val engine = remember(selectedVillain) { GameEngine(selectedVillain, context) }
+    val arenaTheme = levelConfig?.arenaTheme ?: ArenaTheme.CITY_ARENA
+    val engine = remember(selectedVillain, arenaTheme) { GameEngine(selectedVillain, context, arenaTheme) }
     val levelRepository = remember { LevelRepository(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -125,7 +126,14 @@ fun CombatArenaScreen(
                 opponentIsBoss = engine.opponent.isBoss || engine.opponent.id == "fardin",
                 bossPhase = engine.bossPhase,
                 difficultyLabel = levelConfig?.let { "CH.${it.chapter.chapterNumber} • ${it.difficultyTier.label}" },
-                arenaLabel = levelConfig?.arenaTheme?.displayName,
+                arenaLabel = buildString {
+                    append(levelConfig?.arenaTheme?.displayName ?: "Modern City Arena")
+                    append(" • ")
+                    append(engine.playerSkillSet.fightingStyleName)
+                    engine.player.equippedWeaponId?.let { wId ->
+                        WeaponCatalog.findById(wId)?.let { append(" • ${it.name} Lv.${engine.player.equippedWeaponLevel}") }
+                    }
+                },
                 comboCount = engine.playerComboCount,
                 roundTimer = engine.roundTimer,
                 onRestart = { engine.startMatch() },
@@ -687,19 +695,24 @@ fun RightActionCluster(
     engine: GameEngine,
     modifier: Modifier = Modifier
 ) {
-    val canSpecial = engine.player.energy >= 50f
+    val sp = engine.playerSkillSet.specialSkill
+    val ult = engine.playerSkillSet.ultimateSkill
+    val canSpecial = engine.player.energy >= sp.energyCost && engine.playerSpecialCooldown <= 0f
+    val canUltimate = engine.player.energy >= ult.energyCost && engine.playerUltimateCooldown <= 0f
+    val spLabel = if (engine.playerSpecialCooldown > 0.1f) "${engine.playerSpecialCooldown.toInt() + 1}s" else "SPECIAL"
+    val ultLabel = if (engine.playerUltimateCooldown > 0.1f) "${engine.playerUltimateCooldown.toInt() + 1}s" else "ULT"
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PressHoldButton(
                 icon = Icons.Rounded.FlashOn,
                 label = "PUNCH",
                 color = Color(0xFFE94560),
-                size = 56.dp,
+                size = 54.dp,
                 onPressDown = { engine.playerPunch() },
                 onRelease = {}
             )
@@ -708,8 +721,19 @@ fun RightActionCluster(
                 icon = Icons.Rounded.FitnessCenter,
                 label = "H.PUNCH",
                 color = Color(0xFFD32F2F),
-                size = 56.dp,
+                size = 54.dp,
                 onPressDown = { engine.playerStrongPunch() },
+                onRelease = {}
+            )
+
+            PressHoldButton(
+                icon = Icons.Rounded.AutoAwesome,
+                label = ultLabel,
+                color = if (canUltimate) Color(0xFFFFAB00) else Color(0xFF2D2F45),
+                size = 54.dp,
+                enabled = true,
+                isGlowing = canUltimate,
+                onPressDown = { engine.playerUltimate() },
                 onRelease = {}
             )
         }
@@ -719,7 +743,7 @@ fun RightActionCluster(
                 icon = Icons.Rounded.SportsMartialArts,
                 label = "KICK",
                 color = Color(0xFFFF9800),
-                size = 56.dp,
+                size = 54.dp,
                 onPressDown = { engine.playerKick() },
                 onRelease = {}
             )
@@ -728,7 +752,7 @@ fun RightActionCluster(
                 icon = Icons.Rounded.Bolt,
                 label = "H.KICK",
                 color = Color(0xFFEF6C00),
-                size = 56.dp,
+                size = 54.dp,
                 onPressDown = { engine.playerHeavyKick() },
                 onRelease = {}
             )
@@ -739,7 +763,7 @@ fun RightActionCluster(
                 icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                 label = "DODGE",
                 color = Color(0xFF00897B),
-                size = 54.dp,
+                size = 52.dp,
                 onPressDown = { engine.playerDodge() },
                 onRelease = {}
             )
@@ -748,7 +772,7 @@ fun RightActionCluster(
                 icon = Icons.Rounded.Shield,
                 label = "BLOCK",
                 color = Color(0xFF2196F3),
-                size = 58.dp,
+                size = 56.dp,
                 onPressDown = { engine.isHoldingBlock = true },
                 onRelease = {
                     engine.isHoldingBlock = false
@@ -758,9 +782,9 @@ fun RightActionCluster(
 
             PressHoldButton(
                 icon = Icons.Rounded.LocalFireDepartment,
-                label = "SPECIAL",
+                label = spLabel,
                 color = if (canSpecial) Color(0xFF00E5FF) else Color(0xFF3E4259),
-                size = 62.dp,
+                size = 60.dp,
                 enabled = true,
                 isGlowing = canSpecial,
                 onPressDown = { engine.playerSpecial() },

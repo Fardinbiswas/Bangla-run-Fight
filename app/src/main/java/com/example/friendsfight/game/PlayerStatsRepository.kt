@@ -15,7 +15,7 @@ data class UpgradeAttribute(
     val statBonusText: String,
 )
 
-class PlayerStatsRepository(context: Context) {
+class PlayerStatsRepository(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
 
     companion object {
@@ -40,6 +40,39 @@ class PlayerStatsRepository(context: Context) {
     fun getSpecialLevel(): Int = prefs.getInt("upgrade_special", 0)
     fun setSpecialLevel(level: Int) {
         prefs.edit { putInt("upgrade_special", level.coerceIn(0, MAX_UPGRADE_LEVEL)) }
+    }
+
+    fun getEnergyCapacityLevel(): Int = prefs.getInt("upgrade_energy_cap", 0)
+    fun setEnergyCapacityLevel(level: Int) {
+        prefs.edit { putInt("upgrade_energy_cap", level.coerceIn(0, MAX_UPGRADE_LEVEL)) }
+    }
+
+    fun getEnergyRecoveryLevel(): Int = prefs.getInt("upgrade_energy_rec", 0)
+    fun setEnergyRecoveryLevel(level: Int) {
+        prefs.edit { putInt("upgrade_energy_rec", level.coerceIn(0, MAX_UPGRADE_LEVEL)) }
+    }
+
+    fun getHealthCapacityLevel(): Int = prefs.getInt("upgrade_health_cap", 0)
+    fun setHealthCapacityLevel(level: Int) {
+        prefs.edit { putInt("upgrade_health_cap", level.coerceIn(0, MAX_UPGRADE_LEVEL)) }
+    }
+
+    fun addCoins(amount: Int) {
+        if (amount <= 0) return
+        prefs.edit { putInt("total_coins", getTotalCoins() + amount) }
+    }
+
+    fun claimMultiplayerRewardOnce(sessionId: String, amount: Int): Boolean {
+        if (sessionId.isBlank() || amount <= 0) return false
+        val claimed = prefs.getStringSet("mp_claimed_sessions", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (sessionId in claimed) return false
+        claimed.add(sessionId)
+        val trimmed = if (claimed.size > 60) claimed.toList().takeLast(60).toSet() else claimed
+        prefs.edit {
+            putStringSet("mp_claimed_sessions", trimmed)
+            putInt("total_coins", getTotalCoins() + amount)
+        }
+        return true
     }
 
     fun getTotalCoins(): Int = prefs.getInt("total_coins", 100)
@@ -86,11 +119,16 @@ class PlayerStatsRepository(context: Context) {
 
         val attackLvl = getAttackLevel()
         val defenseLvl = getDefenseLevel()
+        val healthCapLvl = getHealthCapacityLevel()
+        val energyCapLvl = getEnergyCapacityLevel()
+        val weaponRepo = WeaponRepository(context)
+        val equippedWeaponId = weaponRepo.getEquippedWeaponId()
+        val equippedWeaponLevel = if (equippedWeaponId != null) weaponRepo.getWeaponLevel(equippedWeaponId) else 0
 
-        val attackPower = template.attackPower + (attackLvl * 0.8f)
-        val defense = template.defense + (defenseLvl * 0.6f)
-        val maxHealth = template.maxHealth + (defenseLvl * 20f)
-        val maxEnergy = template.maxEnergy
+        val attackPower = template.attackPower + (attackLvl * 0.7f)
+        val defense = template.defense + (defenseLvl * 0.55f)
+        val maxHealth = template.maxHealth + (defenseLvl * 12f) + (healthCapLvl * 20f)
+        val maxEnergy = template.maxEnergy + (energyCapLvl * 10f)
 
         return template.copy(
             name = if (displayName == "Player") template.name else displayName,
@@ -102,7 +140,9 @@ class PlayerStatsRepository(context: Context) {
             health = maxHealth,
             maxHealth = maxHealth,
             maxEnergy = maxEnergy,
-            state = FighterState.IDLE
+            state = FighterState.IDLE,
+            equippedWeaponId = equippedWeaponId,
+            equippedWeaponLevel = equippedWeaponLevel
         )
     }
 
@@ -115,43 +155,73 @@ class PlayerStatsRepository(context: Context) {
         val defLvl = getDefenseLevel()
         val spdLvl = getSpeedLevel()
         val specLvl = getSpecialLevel()
+        val enCapLvl = getEnergyCapacityLevel()
+        val enRecLvl = getEnergyRecoveryLevel()
+        val hpCapLvl = getHealthCapacityLevel()
 
         return listOf(
             UpgradeAttribute(
                 id = "attack",
                 name = "Attack Power",
-                description = "Increases punch, kick, and special attack damage.",
+                description = "Increases punch, kick, weapon, and combo strike damage.",
                 currentLevel = atkLvl,
                 maxLevel = MAX_UPGRADE_LEVEL,
                 cost = if (atkLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(atkLvl) else 0,
-                statBonusText = "+${atkLvl * 2f} Damage"
+                statBonusText = "+${(atkLvl * 0.7f)} ATK"
             ),
             UpgradeAttribute(
                 id = "defense",
-                name = "Max Defense",
-                description = "Increases damage mitigation and resistance.",
+                name = "Defence",
+                description = "Increases incoming damage mitigation and block resilience.",
                 currentLevel = defLvl,
                 maxLevel = MAX_UPGRADE_LEVEL,
                 cost = if (defLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(defLvl) else 0,
-                statBonusText = "+${defLvl * 1f} Defense"
+                statBonusText = "+${(defLvl * 0.55f)} DEF, +${defLvl * 12} HP"
             ),
             UpgradeAttribute(
                 id = "speed",
-                name = "Agility & Speed",
-                description = "Improves movement speed and jump height.",
+                name = "Movement Speed",
+                description = "Improves walk speed, dodge readiness, and jump agility.",
                 currentLevel = spdLvl,
                 maxLevel = MAX_UPGRADE_LEVEL,
                 cost = if (spdLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(spdLvl) else 0,
-                statBonusText = "Level $spdLvl Agility Boost"
+                statBonusText = "+${spdLvl * 4}% Speed"
             ),
             UpgradeAttribute(
                 id = "special",
-                name = "Special Energy",
-                description = "Expands special meter capacity and recharge efficiency.",
+                name = "Special Attack Damage",
+                description = "Boosts unique character special and ultimate attack potency.",
                 currentLevel = specLvl,
                 maxLevel = MAX_UPGRADE_LEVEL,
                 cost = if (specLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(specLvl) else 0,
-                statBonusText = "Level $specLvl Energy Meter Boost"
+                statBonusText = "+${specLvl * 5}% Skill Damage"
+            ),
+            UpgradeAttribute(
+                id = "energy_capacity",
+                name = "Energy Capacity",
+                description = "Expands maximum energy bar to chain specials and ultimates.",
+                currentLevel = enCapLvl,
+                maxLevel = MAX_UPGRADE_LEVEL,
+                cost = if (enCapLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(enCapLvl) else 0,
+                statBonusText = "+${enCapLvl * 10} Max Energy"
+            ),
+            UpgradeAttribute(
+                id = "energy_recovery",
+                name = "Energy Recovery",
+                description = "Speeds up passive energy regeneration during combat.",
+                currentLevel = enRecLvl,
+                maxLevel = MAX_UPGRADE_LEVEL,
+                cost = if (enRecLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(enRecLvl) else 0,
+                statBonusText = "+${enRecLvl * 0.6f}/s Recovery"
+            ),
+            UpgradeAttribute(
+                id = "health_capacity",
+                name = "Health Capacity",
+                description = "Increases maximum fighter HP for tough boss & PvP matches.",
+                currentLevel = hpCapLvl,
+                maxLevel = MAX_UPGRADE_LEVEL,
+                cost = if (hpCapLvl < MAX_UPGRADE_LEVEL) getUpgradeCost(hpCapLvl) else 0,
+                statBonusText = "+${hpCapLvl * 20} Max HP"
             )
         )
     }
@@ -162,6 +232,9 @@ class PlayerStatsRepository(context: Context) {
             "defense" -> if (getDefenseLevel() < MAX_UPGRADE_LEVEL) getUpgradeCost(getDefenseLevel()) else return false
             "speed" -> if (getSpeedLevel() < MAX_UPGRADE_LEVEL) getUpgradeCost(getSpeedLevel()) else return false
             "special" -> if (getSpecialLevel() < MAX_UPGRADE_LEVEL) getUpgradeCost(getSpecialLevel()) else return false
+            "energy_capacity" -> if (getEnergyCapacityLevel() < MAX_UPGRADE_LEVEL) getUpgradeCost(getEnergyCapacityLevel()) else return false
+            "energy_recovery" -> if (getEnergyRecoveryLevel() < MAX_UPGRADE_LEVEL) getUpgradeCost(getEnergyRecoveryLevel()) else return false
+            "health_capacity" -> if (getHealthCapacityLevel() < MAX_UPGRADE_LEVEL) getUpgradeCost(getHealthCapacityLevel()) else return false
             else -> return false
         }
 
@@ -171,6 +244,9 @@ class PlayerStatsRepository(context: Context) {
                 "defense" -> setDefenseLevel(getDefenseLevel() + 1)
                 "speed" -> setSpeedLevel(getSpeedLevel() + 1)
                 "special" -> setSpecialLevel(getSpecialLevel() + 1)
+                "energy_capacity" -> setEnergyCapacityLevel(getEnergyCapacityLevel() + 1)
+                "energy_recovery" -> setEnergyRecoveryLevel(getEnergyRecoveryLevel() + 1)
+                "health_capacity" -> setHealthCapacityLevel(getHealthCapacityLevel() + 1)
             }
             return true
         }

@@ -33,6 +33,7 @@ import com.example.friendsfight.game.*
 fun CampaignMapScreen(
     onSelectLevel: (LevelConfig) -> Unit,
     onFreeBattleClick: () -> Unit,
+    onOpenWeaponShop: () -> Unit = {},
     onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -127,6 +128,16 @@ fun CampaignMapScreen(
                             Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(18.dp))
                             Text(text = "$totalCoins", color = Color.White, fontWeight = FontWeight.Bold)
                         }
+                    }
+
+                    // Weapon Shop Button in Fighting Mode
+                    IconButton(
+                        onClick = onOpenWeaponShop,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(Color(0xFF2E7D32), CircleShape)
+                    ) {
+                        Icon(Icons.Rounded.Store, contentDescription = "Weapon Shop", tint = Color(0xFFFFD700))
                     }
 
                     // Free Battle button

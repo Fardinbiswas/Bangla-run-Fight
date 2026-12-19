@@ -31,6 +31,7 @@ fun MainMenuScreen(
     onOpenCharacterSelect: () -> Unit,
     onOpenShop: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFriendsPlay: () -> Unit = {},
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -241,7 +242,7 @@ fun MainMenuScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Dhaka • Rajbari • Gazipur 3D Runner",
+                                text = "Dhaka • Rajbari • Gazipur • Village 3D",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFFFD700)
                             )
@@ -277,10 +278,32 @@ fun MainMenuScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "100 Boss Levels Combat Mode",
+                                text = "300 Levels • 13 Arenas • Weapons & Bosses",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
+                        }
+                    }
+                }
+
+                // Row: Friends Play (Offline LAN Multiplayer)
+                Button(
+                    onClick = onOpenFriendsPlay,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00695C)),
+                    border = BorderStroke(2.dp, Color(0xFF00E5FF))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.WifiTethering, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(26.dp))
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text("FRIENDS PLAY", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                            Text("Offline Hotspot / Wi-Fi • 2–4P Race, Fight & Co-op", style = MaterialTheme.typography.labelSmall, color = Color(0xFF80D8FF))
                         }
                     }
                 }
@@ -315,8 +338,8 @@ fun MainMenuScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MenuRowButton(
-                        text = "UPGRADE SHOP",
-                        subtitle = "Stats & Powerups",
+                        text = "WEAPON & SHOP",
+                        subtitle = "Weapons & 7 Skills",
                         icon = Icons.Rounded.Store,
                         containerColor = Color(0xFF161B33),
                         modifier = Modifier.weight(1f),

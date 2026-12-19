@@ -22,6 +22,7 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
     private val cube = MeshPrimitives.createUnitCube()
     private val cone = MeshPrimitives.createConeMesh()
     private val cylinder = MeshPrimitives.createUnitCylinder(12)
+    private val weaponRenderer = Weapon3DRenderer()
 
     fun drawAlien(
         shader: LitShaderProgram,
@@ -231,7 +232,16 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
         // Alien Arms with Spiked Shoulder Pauldrons & Energy Blades
         val shoulderX = if (isBrute) 0.26f else 0.22f
         drawAlienArm(shader, stack, vpMatrix, true, shoulderX, 0.47f, pose.lShoulderRx, pose.lShoulderRy, pose.lShoulderRz, pose.lElbowRx, armor, darkArmor, skin, glow, isAssassin || isOverlord)
-        drawAlienArm(shader, stack, vpMatrix, false, -shoulderX, 0.47f, pose.rShoulderRx, pose.rShoulderRy, pose.rShoulderRz, pose.rElbowRx, armor, darkArmor, skin, glow, isAssassin || isOverlord)
+        drawAlienArm(
+            shader, stack, vpMatrix, false, -shoulderX, 0.47f, pose.rShoulderRx, pose.rShoulderRy, pose.rShoulderRz, pose.rElbowRx,
+            armor, darkArmor, skin, glow, isAssassin || isOverlord,
+            weaponId = fighter.equippedWeaponId, weaponLevel = fighter.equippedWeaponLevel, animTime = animTime,
+            isSwinging = fighter.state != com.example.friendsfight.game.FighterState.IDLE &&
+                fighter.state != com.example.friendsfight.game.FighterState.WALKING &&
+                fighter.state != com.example.friendsfight.game.FighterState.BLOCKING &&
+                fighter.state != com.example.friendsfight.game.FighterState.KO &&
+                fighter.state != com.example.friendsfight.game.FighterState.VICTORY
+        )
 
         stack.pop() // end spine
 
@@ -270,7 +280,11 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
         isLeft: Boolean, shoulderX: Float, shoulderY: Float,
         rx: Float, ry: Float, rz: Float, elbowRx: Float,
         armor: Color, darkArmor: Color, skin: Color, glow: Color,
-        hasEnergyBlade: Boolean
+        hasEnergyBlade: Boolean,
+        weaponId: String? = null,
+        weaponLevel: Int = 0,
+        animTime: Float = 0f,
+        isSwinging: Boolean = false
     ) {
         val sideSign = if (isLeft) 1f else -1f
         stack.push()
@@ -326,6 +340,9 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
             cone.draw(shader, stack, vpMatrix)
             stack.pop()
         }
+        if (!isLeft && !weaponId.isNullOrBlank()) {
+            weaponRenderer.drawEquippedWeapon(shader, stack, vpMatrix, weaponId, weaponLevel, animTime, isSwinging)
+        }
 
         stack.pop()
     }
@@ -380,5 +397,6 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
         cube.release()
         cone.release()
         cylinder.release()
+        weaponRenderer.release()
     }
 }

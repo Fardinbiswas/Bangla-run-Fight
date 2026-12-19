@@ -6,8 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Factory
 import androidx.compose.material.icons.rounded.Park
@@ -81,28 +84,36 @@ fun CitySelectScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                CityCard(
+                    city = CityType.BANGLADESHI_VILLAGE,
+                    icon = Icons.Rounded.Agriculture,
+                    accentColor = Color(0xFF66BB6A),
+                    modifier = Modifier.fillMaxWidth().height(152.dp),
+                ) { onSelectCity(CityType.BANGLADESHI_VILLAGE) }
+
                 CityCard(
                     city = CityType.DHAKA,
                     icon = Icons.Rounded.DirectionsBus,
                     accentColor = Color(0xFFE94560),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(152.dp),
                 ) { onSelectCity(CityType.DHAKA) }
 
                 CityCard(
                     city = CityType.RAJBARI,
                     icon = Icons.Rounded.Park,
                     accentColor = Color(0xFF4CAF50),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(152.dp),
                 ) { onSelectCity(CityType.RAJBARI) }
 
                 CityCard(
                     city = CityType.GAZIPUR,
                     icon = Icons.Rounded.Factory,
                     accentColor = Color(0xFFFF9800),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(152.dp),
                 ) { onSelectCity(CityType.GAZIPUR) }
             }
         }

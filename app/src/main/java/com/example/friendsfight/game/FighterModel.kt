@@ -77,6 +77,7 @@ enum class ArenaTheme(val displayName: String) {
     ALIEN_PLANET("Xenon Alien Planet"),
     DARK_FOREST("Dark Creature Forest"),
     ANCIENT_TEMPLE("Ancient Stone Temple"),
+    DARK_MONSTER_ARENA("Dark Monster Arena"),
     LAVA_BATTLEFIELD("Volcanic Lava Pit"),
     FROZEN_BATTLEFIELD("Frozen Glacier Arena"),
     FINAL_BOSS_ARENA("Omega Citadel Arena")
@@ -144,6 +145,8 @@ data class Fighter(
     val isBoss: Boolean = false,
     val specialTitle: String = "",
     val glowColor: Color = accentColor,
+    val equippedWeaponId: String? = null,
+    val equippedWeaponLevel: Int = 0,
 ) {
     val currentHealth: Float get() = health.coerceIn(0f, maxHealth)
 }

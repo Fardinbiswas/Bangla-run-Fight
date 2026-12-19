@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,70 +118,113 @@ fun CityRunScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Top HUD Bar (Distance, Score, Coins, Best, Exit)
+        // 1.5 Protected Landing Hit Damage Vignette Flash (when first collision after flying is absorbed)
+        if (engine.landingHitFlashTimer > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(8f)
+                    .background(Color(0xFFFF6D00).copy(alpha = (engine.landingHitFlashTimer * 0.36f).coerceIn(0f, 0.36f)))
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xEEE65100),
+                border = BorderStroke(2.dp, Color(0xFFFFD700)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .zIndex(12f)
+            ) {
+                Text(
+                    text = "SHIELD HIT! SAFE — NEXT HIT KO!",
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+        }
+
+        // 2. Dedicated Fixed Screen-Space HUD Layer (stays on top during flying, landing descent, and post-landing shield)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
+                .zIndex(20f)
                 .systemBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CityRunHud(engine = engine, onExit = onBackToMenu)
 
-            // Active Power-Up Banner & 25s Countdown Progress
-            if (engine.activePowerUp != null && engine.runnerState != RunnerState.GAME_OVER) {
-                val pType = engine.activePowerUp!!
-                val pTime = engine.powerUpTimeRemaining.coerceIn(0f, CityRunEngine.MAX_POWERUP_DURATION)
-                val progress = pTime / CityRunEngine.MAX_POWERUP_DURATION
+            // Persistent Power-Up / Flight Descent / Landing Shield Countdown Timer
+            val showPowerUpTimer = engine.runnerState != RunnerState.GAME_OVER &&
+                (engine.activePowerUp != null || engine.isLandingFromFlight || engine.landingProtectionActive)
+            if (showPowerUpTimer) {
+                val isShieldMode = engine.activePowerUp == null
+                val pType = engine.activePowerUp
+                val pTime = if (!isShieldMode) {
+                    engine.powerUpTimeRemaining.coerceIn(0f, CityRunEngine.MAX_POWERUP_DURATION)
+                } else {
+                    engine.landingProtectionTimer.coerceIn(0f, CityRunEngine.LANDING_PROTECTION_DURATION)
+                }
+                val maxT = if (!isShieldMode) CityRunEngine.MAX_POWERUP_DURATION else CityRunEngine.LANDING_PROTECTION_DURATION
+                val progress = (pTime / maxT).coerceIn(0f, 1f)
+                val barColor = if (isShieldMode) Color(0xFF00E5FF) else Color(0xFFFFD700)
+                val labelText = when {
+                    pType != null -> pType.displayName
+                    engine.isLandingFromFlight -> "LANDING... SHIELD ON"
+                    else -> "LANDING SHIELD (1 HIT SAFE)"
+                }
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color.Black.copy(alpha = 0.78f),
-                    border = BorderStroke(1.5.dp, Color(0xFFFFD700)),
+                    color = Color.Black.copy(alpha = 0.88f),
+                    border = BorderStroke(2.dp, barColor),
+                    shadowElevation = 10.dp,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = when (pType) {
-                                PowerUpType.MOTORBIKE -> Icons.Rounded.TwoWheeler
-                                PowerUpType.BICYCLE -> Icons.AutoMirrored.Rounded.DirectionsBike
-                                PowerUpType.JETPACK -> Icons.Rounded.Flight
+                            imageVector = when {
+                                isShieldMode -> Icons.Rounded.Shield
+                                pType == PowerUpType.MOTORBIKE -> Icons.Rounded.TwoWheeler
+                                pType == PowerUpType.BICYCLE -> Icons.AutoMirrored.Rounded.DirectionsBike
+                                else -> Icons.Rounded.Flight
                             },
                             contentDescription = null,
-                            tint = Color(0xFFFFD700),
-                            modifier = Modifier.size(20.dp)
+                            tint = barColor,
+                            modifier = Modifier.size(22.dp)
                         )
 
                         Column(horizontalAlignment = Alignment.Start) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = pType.displayName,
+                                    text = labelText,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = "${pTime.toInt()}s",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFD700),
-                                    fontWeight = FontWeight.Bold
+                                    text = String.format("%.1fs", pTime),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = barColor,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             LinearProgressIndicator(
                                 progress = { progress },
                                 modifier = Modifier
-                                    .width(120.dp)
-                                    .height(5.dp),
-                                color = Color(0xFFFFD700),
+                                    .width(148.dp)
+                                    .height(6.dp),
+                                color = barColor,
                                 trackColor = Color.DarkGray,
                             )
                         }
@@ -477,7 +521,13 @@ fun CityRunHud(engine: CityRunEngine, onExit: () -> Unit) {
                 color = Color.Black.copy(alpha = 0.50f)
             ) {
                 Text(
-                    text = "${engine.city.cityName} • ${engine.character.name}",
+                    text = buildString {
+                        append(engine.city.cityName)
+                        if (engine.datePalmRoadActive) append(" • Date Palm Road")
+                        else if (engine.paddyFieldSectionActive) append(" • Paddy Fields")
+                        else if (engine.bridgeSectionActive) append(" • Bridge")
+                        append(" • ${engine.character.name}")
+                    },
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.92f),

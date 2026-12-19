@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,6 +29,9 @@ fun FightingArenaGLView(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember(engine) { FightingArenaRenderer(engine, arenaTheme) }
+    LaunchedEffect(arenaTheme) {
+        renderer.targetTheme = arenaTheme
+    }
     var glViewRef: GLSurfaceView? = null
 
     DisposableEffect(lifecycleOwner, engine) {
@@ -66,8 +70,10 @@ fun FightingArenaGLView(
 
 private class FightingArenaRenderer(
     private val engine: GameEngine,
-    private val arenaTheme: ArenaTheme
+    @Volatile var targetTheme: ArenaTheme
 ) : GLSurfaceView.Renderer {
+    private var arenaTheme: ArenaTheme = targetTheme
+    private var arenaTransitionFade = 0f
     private lateinit var appContext: Context
     private var shader: LitShaderProgram? = null
     private var textures: TextureManager? = null
@@ -126,6 +132,13 @@ private class FightingArenaRenderer(
         elapsedTime += dt
 
         val ar = arenaRenderer ?: return
+        if (targetTheme != arenaTheme) {
+            arenaTheme = targetTheme
+            arenaTransitionFade = 1.0f
+        }
+        if (arenaTransitionFade > 0f) {
+            arenaTransitionFade = (arenaTransitionFade - dt * 1.8f).coerceAtLeast(0f)
+        }
         val clear = ar.getClearColor(arenaTheme)
         GLES30.glClearColor(clear[0], clear[1], clear[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)

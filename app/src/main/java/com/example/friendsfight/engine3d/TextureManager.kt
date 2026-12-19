@@ -91,6 +91,20 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         return tex
     }
 
+    fun getVillageDirtRoadTexture(): Int {
+        cache["village_dirt_hd"]?.let { return it }
+        val tex = createVillageDirtRoadTexture()
+        cache["village_dirt_hd"] = tex
+        return tex
+    }
+
+    fun getPaddyFieldTexture(): Int {
+        cache["paddy_field_hd"]?.let { return it }
+        val tex = createPaddyFieldTexture()
+        cache["paddy_field_hd"] = tex
+        return tex
+    }
+
     /**
      * Generates a 512x512 natural skin-tone texture with subsurface warmth, cheek contour,
      * eye-socket shading, and subtle facial hair where appropriate.
@@ -506,6 +520,7 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
             ArenaTheme.ALIEN_PLANET -> listOf(Color.rgb(32, 14, 58), Color.rgb(66, 26, 108), Color.rgb(224, 64, 251), 38)
             ArenaTheme.DARK_FOREST -> listOf(Color.rgb(14, 28, 18), Color.rgb(28, 52, 32), Color.rgb(118, 255, 3), 24)
             ArenaTheme.ANCIENT_TEMPLE -> listOf(Color.rgb(58, 52, 44), Color.rgb(92, 82, 68), Color.rgb(255, 193, 7), 44)
+            ArenaTheme.DARK_MONSTER_ARENA -> listOf(Color.rgb(24, 10, 34), Color.rgb(58, 16, 72), Color.rgb(213, 0, 249), 34)
             ArenaTheme.LAVA_BATTLEFIELD -> listOf(Color.rgb(24, 14, 14), Color.rgb(54, 22, 16), Color.rgb(255, 87, 34), 45)
             ArenaTheme.FROZEN_BATTLEFIELD -> listOf(Color.rgb(74, 134, 178), Color.rgb(156, 212, 244), Color.rgb(225, 245, 254), 35)
             ArenaTheme.FINAL_BOSS_ARENA -> listOf(Color.rgb(18, 6, 30), Color.rgb(56, 12, 64), Color.rgb(255, 215, 0), 50)
@@ -579,6 +594,88 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         paint.color = Color.rgb(218, 138, 0)
         c.drawRoundRect(RectF(114f, 80f, 142f, 176f), 8f, 8f, paint)
         return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createVillageDirtRoadTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        // Rich Bangladeshi soil base with warm ochre/brown gradient
+        c.drawColor(Color.rgb(142, 104, 68))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(42L)
+        // Grassy village shoulders
+        p.color = Color.rgb(66, 126, 44)
+        c.drawRect(0f, 0f, 52f, size.toFloat(), p)
+        c.drawRect(size - 52f, 0f, size.toFloat(), size.toFloat(), p)
+        // Layered dusty soil patches and soft tire tracks
+        for (i in 0..160) {
+            val rx = 44f + rng.nextFloat() * (size - 88f)
+            val ry = rng.nextFloat() * size
+            val rad = 10f + rng.nextFloat() * 34f
+            p.color = when {
+                i % 7 == 0 -> Color.argb(65, 92, 62, 36) // damp mud patch
+                i % 4 == 0 -> Color.argb(60, 178, 138, 96) // sun-baked sandy dust
+                else -> Color.argb(48, 122, 86, 52)
+            }
+            c.drawOval(RectF(rx - rad, ry - rad * 0.6f, rx + rad, ry + rad * 0.6f), p)
+        }
+        // Subtle cart/cycle ruts defining the 3 village lanes
+        p.color = Color.argb(44, 104, 72, 42)
+        for (lx in floatArrayOf(130f, 256f, 382f)) {
+            c.drawRect(lx - 26f, 0f, lx - 10f, size.toFloat(), p)
+            c.drawRect(lx + 10f, 0f, lx + 26f, size.toFloat(), p)
+        }
+        // Tiny grass tufts hugging road edges
+        p.color = Color.rgb(52, 148, 42)
+        for (i in 0..70) {
+            val gx = if (i % 2 == 0) 20f + rng.nextFloat() * 44f else size - 64f + rng.nextFloat() * 44f
+            val gy = rng.nextFloat() * size
+            c.drawOval(RectF(gx - 10f, gy - 6f, gx + 10f, gy + 6f), p)
+        }
+        // Small scattered pebbles
+        p.color = Color.rgb(168, 152, 130)
+        for (i in 0..80) {
+            c.drawCircle(54f + rng.nextFloat() * (size - 108f), rng.nextFloat() * size, 2f + rng.nextFloat() * 3f, p)
+        }
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createPaddyFieldTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(68, 146, 46))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(99L)
+        // Patchwork shades of lush green paddy plots (aals / bunds)
+        val shades = intArrayOf(
+            Color.rgb(74, 162, 46),
+            Color.rgb(98, 178, 52),
+            Color.rgb(58, 134, 38),
+            Color.rgb(122, 186, 56)
+        )
+        for (row in 0..3) {
+            for (col in 0..3) {
+                p.color = shades[(row * 3 + col) % shades.size]
+                c.drawRect(col * 128f + 4f, row * 128f + 4f, (col + 1) * 128f - 4f, (row + 1) * 128f - 4f, p)
+            }
+        }
+        // Narrow muddy irrigation bund ridges between plots
+        p.color = Color.rgb(112, 92, 54)
+        for (i in 0..4) {
+            c.drawRect(0f, i * 128f - 4f, size.toFloat(), i * 128f + 4f, p)
+            c.drawRect(i * 128f - 4f, 0f, i * 128f + 4f, size.toFloat(), p)
+        }
+        // Fine rice-blade texture lines
+        for (i in 0..220) {
+            val rx = rng.nextFloat() * size
+            val ry = rng.nextFloat() * size
+            p.color = if (i % 2 == 0) Color.argb(90, 144, 212, 68) else Color.argb(70, 42, 108, 28)
+            p.strokeWidth = 2f
+            c.drawLine(rx, ry, rx + (rng.nextFloat() - 0.5f) * 12f, ry - 10f - rng.nextFloat() * 14f, p)
+        }
+        return uploadBitmap(bmp, repeat = true)
     }
 
     private fun uploadBitmap(bmp: Bitmap, repeat: Boolean): Int {
