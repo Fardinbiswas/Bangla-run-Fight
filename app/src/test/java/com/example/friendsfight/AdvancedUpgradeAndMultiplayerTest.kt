@@ -350,4 +350,70 @@ class AdvancedUpgradeAndMultiplayerTest {
         val highProb = EnemyCombatProfile.jumpOverProbability(250, EnemyCombatStyle.TACTICAL, true)
         assertTrue("Jump-over prob should scale progressively ($lowProb vs $highProb)", highProb > lowProb)
     }
+
+    @Test
+    fun testJumpLandingStateMachineAnd150CycleRecovery() {
+        // Explicit state lifecycle constants & grounded recovery guard
+        assertTrue(CityRunEngine.isAirborneState(RunnerState.JUMPING))
+        assertTrue(CityRunEngine.isAirborneState(RunnerState.FALLING))
+        assertFalse(CityRunEngine.isAirborneState(RunnerState.RUNNING))
+        assertFalse(CityRunEngine.isAirborneState(RunnerState.LANDING))
+        assertFalse(CityRunEngine.isAirborneState(RunnerState.DUCKING))
+
+        // Dead-zone recovery: stuck JUMPING/FALLING on ground MUST recover immediately
+        assertEquals(RunnerState.RUNNING, CityRunEngine.resolveGroundedRecoveryState(RunnerState.JUMPING, 0f, 0f))
+        assertEquals(RunnerState.RUNNING, CityRunEngine.resolveGroundedRecoveryState(RunnerState.FALLING, 0f, 0f))
+        assertEquals(RunnerState.LANDING, CityRunEngine.resolveGroundedRecoveryState(RunnerState.FALLING, 0f, 0.12f))
+        assertEquals(RunnerState.DUCKING, CityRunEngine.resolveGroundedRecoveryState(RunnerState.FALLING, 0.45f, 0.12f))
+        assertEquals(RunnerState.TRIPPED, CityRunEngine.resolveGroundedRecoveryState(RunnerState.TRIPPED, 0f, 0f))
+
+        // Simulate 150 consecutive jump -> fall -> land -> run cycles on both road (y=0) and train roof (y=1.08)
+        val dt = 1f / 60f
+        val animator = com.example.friendsfight.engine3d.SkeletalAnimator3D()
+        for (cycle in 0 until 150) {
+            val supportY = if (cycle % 2 == 0) 0f else CityRunEngine.TRAIN_ROOF_Y
+            var y = supportY + 0.015f
+            var vy = 3.92f
+            var state = RunnerState.JUMPING
+            var sawFalling = false
+            var landed = false
+            var landTimer = 0f
+
+            for (frame in 0 until 120) {
+                if (y > supportY + CityRunEngine.GROUND_EPSILON || vy > 0f) {
+                    vy -= 8.2f * dt
+                    y += vy * dt
+                    if (y <= supportY + CityRunEngine.GROUND_EPSILON && vy <= 0f) {
+                        y = supportY
+                        vy = 0f
+                        landed = true
+                        landTimer = CityRunEngine.LANDING_DURATION
+                        state = RunnerState.LANDING
+                    } else {
+                        state = if (vy > 0f) RunnerState.JUMPING else RunnerState.FALLING
+                        if (state == RunnerState.FALLING) sawFalling = true
+                    }
+                } else {
+                    y = supportY; vy = 0f
+                    if (landTimer > 0f) {
+                        landTimer = (landTimer - dt).coerceAtLeast(0f)
+                        if (landTimer <= 0f) state = RunnerState.RUNNING
+                    }
+                }
+                val animState = when (state) {
+                    RunnerState.JUMPING, RunnerState.FALLING -> com.example.friendsfight.engine3d.CharacterAnimState.JUMPING
+                    RunnerState.LANDING -> com.example.friendsfight.engine3d.CharacterAnimState.LANDING
+                    else -> com.example.friendsfight.engine3d.CharacterAnimState.RUNNING
+                }
+                val pose = animator.updateAndEvaluate(animState, dt, cycle * 1.1f + frame * dt, isCombatStance = false, isFardin = true)
+                assertFalse("NaN lHipRx in cycle $cycle frame $frame", pose.lHipRx.isNaN())
+                assertFalse("NaN rHipRx in cycle $cycle frame $frame", pose.rHipRx.isNaN())
+            }
+            assertTrue("Cycle $cycle must pass through FALLING", sawFalling)
+            assertTrue("Cycle $cycle must detect landing", landed)
+            assertEquals("Cycle $cycle must end cleanly in RUNNING", RunnerState.RUNNING, state)
+            assertEquals("Cycle $cycle must rest on supportY", supportY, y, 0.001f)
+            assertEquals("Cycle $cycle must reset vy", 0f, vy, 0.001f)
+        }
+    }
 }

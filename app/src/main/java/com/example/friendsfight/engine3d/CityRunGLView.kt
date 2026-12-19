@@ -580,12 +580,11 @@ private class CityRunRenderer(
                 PowerUpType.MOTORBIKE -> CharacterAnimState.MOTORCYCLE_RIDING
                 PowerUpType.BICYCLE -> CharacterAnimState.BICYCLE_RIDING
                 PowerUpType.JETPACK -> CharacterAnimState.FLYING
-                else -> when {
-                    engine.runnerState == RunnerState.JUMPING || engine.playerY > 0.03f -> CharacterAnimState.JUMPING
-                    engine.runnerState == RunnerState.DUCKING -> CharacterAnimState.SLIDING
-                    landingTimer > 0f -> CharacterAnimState.LANDING
-                    engine.runSpeedZ > 0.58f -> CharacterAnimState.SPRINTING
-                    else -> CharacterAnimState.RUNNING
+                else -> when (engine.runnerState) {
+                    RunnerState.JUMPING, RunnerState.FALLING -> CharacterAnimState.JUMPING
+                    RunnerState.DUCKING -> CharacterAnimState.SLIDING
+                    RunnerState.LANDING -> CharacterAnimState.LANDING
+                    else -> if (engine.runSpeedZ > 0.58f) CharacterAnimState.SPRINTING else CharacterAnimState.RUNNING
                 }
             }
         }

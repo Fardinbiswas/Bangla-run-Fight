@@ -175,6 +175,9 @@ class SkeletalAnimator3D {
             CharacterAnimState.HURT,
             CharacterAnimState.STAGGERING -> 28f
             CharacterAnimState.JUMPING,
+            CharacterAnimState.LANDING,
+            CharacterAnimState.RUNNING,
+            CharacterAnimState.SPRINTING,
             CharacterAnimState.SLIDING,
             CharacterAnimState.DODGING,
             CharacterAnimState.RECOVERING,

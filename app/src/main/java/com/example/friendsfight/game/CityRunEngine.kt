@@ -27,7 +27,7 @@ enum class CityType(val cityName: String, val description: String, val primaryCo
 }
 
 enum class RunnerState {
-    RUNNING, JUMPING, DUCKING, TRIPPED, CAUGHT_BY_DOG, GAME_OVER
+    RUNNING, JUMPING, FALLING, LANDING, DUCKING, TRIPPED, CAUGHT_BY_DOG, GAME_OVER
 }
 
 enum class PowerUpType(
@@ -162,6 +162,34 @@ class CityRunEngine(
         const val TRAIN_RAMP_LENGTH = 0.095f
         const val ROOF_VENT_CLEARANCE = 0.17f
 
+        // Ground detection & jump/landing state-machine constants
+        const val GROUND_EPSILON = 0.008f
+        const val JUMP_GROUND_TOLERANCE = 0.06f
+        const val LANDING_DURATION = 0.16f
+
+        /**
+         * Returns true if the runner is in an airborne vertical movement state.
+         */
+        fun isAirborneState(state: RunnerState): Boolean =
+            state == RunnerState.JUMPING || state == RunnerState.FALLING
+
+        /**
+         * Pure JVM helper to keep runnerState synchronized with vertical physics invariants
+         * so a grounded character can NEVER remain stuck in JUMPING or FALLING.
+         */
+        fun resolveGroundedRecoveryState(
+            currentState: RunnerState,
+            duckTimer: Float,
+            landingStateTimer: Float
+        ): RunnerState = when {
+            currentState == RunnerState.TRIPPED ||
+                currentState == RunnerState.CAUGHT_BY_DOG ||
+                currentState == RunnerState.GAME_OVER -> currentState
+            duckTimer > 0f -> RunnerState.DUCKING
+            landingStateTimer > 0f -> RunnerState.LANDING
+            else -> RunnerState.RUNNING
+        }
+
         /**
          * Smooth, fair speed curve so 500m..10,000m runs remain playable with generous reaction time.
          */
@@ -232,10 +260,13 @@ class CityRunEngine(
     var laneTilt by mutableFloatStateOf(0f)
 
     // Jump, Slide & Roof Support physics
+    // Jump, Fall, Land & Slide physics
     var playerY by mutableFloatStateOf(0f)
     var playerVelocityY by mutableFloatStateOf(0f)
+    var currentSupportY by mutableFloatStateOf(0f)
     var runnerState by mutableStateOf(RunnerState.RUNNING)
     var duckTimer by mutableFloatStateOf(0f)
+    var landingStateTimer by mutableFloatStateOf(0f)
     var invulnerableTimer by mutableFloatStateOf(0f)
 
     // Train & Railway live state
@@ -372,8 +403,10 @@ class CityRunEngine(
         laneTilt = 0f
         playerY = 0f
         playerVelocityY = 0f
+        currentSupportY = 0f
         runnerState = RunnerState.RUNNING
         duckTimer = 0f
+        landingStateTimer = 0f
         invulnerableTimer = 0f
 
         trains = emptyList()
@@ -534,7 +567,10 @@ class CityRunEngine(
         updateBiomesAndRailwaySchedule()
 
         // Sparse interval reminder (never spam)
-        if (runnerState == RunnerState.RUNNING || runnerState == RunnerState.JUMPING || runnerState == RunnerState.DUCKING) {
+        if (runnerState == RunnerState.RUNNING || runnerState == RunnerState.JUMPING ||
+            runnerState == RunnerState.FALLING || runnerState == RunnerState.LANDING ||
+            runnerState == RunnerState.DUCKING
+        ) {
             if (animTime >= next10SecInterval) {
                 next10SecInterval += 16f
                 if (!railwaySectionActive && activeMissions.any { !it.completed && it.type == RunMissionType.COLLECT_COINS }) {
@@ -607,68 +643,65 @@ class CityRunEngine(
         val supportBefore = computeTrainSupport(trains, playerLane, PLAYER_Z)
         updateTrainsAndRoofPhysics(dt, dz, dMeters, prevPlayerY, supportBefore)
 
-        // 6. Vertical Jump / Slide / Landing Physics relative to active support surface (ground=0 or roof=TRAIN_ROOF_Y)
+        // 6. Vertical Jump -> Fall -> Land -> Run State Machine relative to active support surface
         val (supportY, activeCarriage) = computeTrainSupport(trains, playerLane, PLAYER_Z)
+        currentSupportY = supportY
         if (activePowerUp != PowerUpType.JETPACK) {
             val onRamp = activeCarriage != null && activeCarriage.hasRamp &&
                 PLAYER_Z > activeCarriage.zFront - activeCarriage.rampLength
             if (onRamp && playerVelocityY <= 0.1f) {
+                val wasAirborne = isAirborneState(runnerState) || (playerY - supportY) > 0.08f
                 playerY = supportY
                 playerVelocityY = 0f
-                if (runnerState == RunnerState.JUMPING) runnerState = RunnerState.RUNNING
-            } else if (playerY > supportY + 0.005f || playerVelocityY > 0f) {
+                if (wasAirborne) {
+                    handleTouchdown(prevPlayerY, supportY, activeCarriage, fireSound = (prevPlayerY - supportY) > 0.08f)
+                }
+            } else if (playerY > supportY + GROUND_EPSILON || playerVelocityY > 0f) {
                 val gravity = if (isLandingFromFlight) 2.2f else 8.2f
                 playerVelocityY -= gravity * dt
                 playerY += playerVelocityY * dt
-                if (playerY <= supportY) {
-                    val wasHighDrop = (prevPlayerY - supportY) > 0.08f
+                if (playerY <= supportY + GROUND_EPSILON && playerVelocityY <= 0f) {
                     playerY = supportY
                     playerVelocityY = 0f
-                    if (wasHighDrop) {
-                        audioManager.playSoundEffect("land")
-                        spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFBDBDBD), 5)
-                    }
-                    // Reward successful jump across carriage gap!
-                    if (wasAirborneOverGap && activeCarriage != null &&
-                        activeCarriage.trainGroupId == gapCandidateGroupId &&
-                        activeCarriage.id != gapCandidatePrevCarriageId
-                    ) {
-                        carriageGapsJumped++
-                        val gapPts = if (activeBonusPowerUp == PowerUpType.RAILWAY_BONUS) 150 else 50
-                        bonusScoreAccum += gapPts
-                        audioManager.playSoundEffect("gap_bonus")
-                        spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 10)
-                        showEventBanner("GAP JUMP +$gapPts!", 1.4f)
-                        wasAirborneOverGap = false
-                        gapCandidateGroupId = -1L
-                        gapCandidatePrevCarriageId = -1L
-                    }
-                    if (isLandingFromFlight) {
-                        isLandingFromFlight = false
-                        landingProtectionActive = true
-                        landingProtectionTimer = LANDING_PROTECTION_DURATION
-                        protectedHitConsumed = false
-                        lastPowerUpHudLabel = "LANDING SHIELD"
-                    }
-                    if (runnerState == RunnerState.JUMPING) {
-                        runnerState = if (duckTimer > 0f) RunnerState.DUCKING else RunnerState.RUNNING
-                    }
+                    handleTouchdown(prevPlayerY, supportY, activeCarriage, fireSound = (prevPlayerY - supportY) > 0.08f)
+                } else {
+                    // Authoritative airborne state split: ascending = JUMPING, descending = FALLING
+                    landingStateTimer = 0f
+                    runnerState = if (playerVelocityY > 0f) RunnerState.JUMPING else RunnerState.FALLING
                 }
-            } else if (playerY < supportY) {
-                // Step smoothly onto ramp/roof if within tolerance
-                if (supportY - playerY <= 0.30f) {
+            } else {
+                // Grounded (including dead-zone [supportY, supportY + GROUND_EPSILON] & gentle step-up onto roof)
+                if (playerY < supportY && (supportY - playerY) <= 0.30f) {
                     playerY = supportY
                     playerVelocityY = 0f
+                } else if (playerY >= supportY) {
+                    playerY = supportY
+                    playerVelocityY = 0f
+                }
+                // Safeguard: never stay trapped in JUMPING or FALLING while grounded!
+                if (isAirborneState(runnerState)) {
+                    runnerState = resolveGroundedRecoveryState(runnerState, duckTimer, landingStateTimer)
+                }
+            }
+
+            if (landingStateTimer > 0f) {
+                landingStateTimer = (landingStateTimer - dt).coerceAtLeast(0f)
+                if (landingStateTimer <= 0f && runnerState == RunnerState.LANDING) {
+                    runnerState = if (duckTimer > 0f) RunnerState.DUCKING else RunnerState.RUNNING
                 }
             }
 
             if (duckTimer > 0f) {
-                duckTimer -= dt
-                if (duckTimer <= 0f) {
-                    duckTimer = 0f
-                    if (runnerState == RunnerState.DUCKING) runnerState = RunnerState.RUNNING
+                duckTimer = (duckTimer - dt).coerceAtLeast(0f)
+                if (duckTimer <= 0f && runnerState == RunnerState.DUCKING) {
+                    runnerState = RunnerState.RUNNING
                 }
             }
+        } else {
+            // Jetpack flight clears stale jump/land timers cleanly
+            landingStateTimer = 0f
+            duckTimer = 0f
+            runnerState = RunnerState.RUNNING
         }
 
         // Update Score (with 2X Score Multiplier!)
@@ -946,7 +979,7 @@ class CityRunEngine(
         } else if (!currentlyOnRoof && onTrainRoof) {
             // Left carriage — check if airborne over a gap between carriages of same train!
             val prevCar = supportBefore.second
-            if (prevCar != null && (runnerState == RunnerState.JUMPING || playerVelocityY > 0.1f || playerY > 0.45f)) {
+            if (prevCar != null && (isAirborneState(runnerState) || playerVelocityY > 0.1f || playerY > 0.45f)) {
                 wasAirborneOverGap = true
                 gapCandidateGroupId = prevCar.trainGroupId
                 gapCandidatePrevCarriageId = prevCar.id
@@ -1211,8 +1244,11 @@ class CityRunEngine(
                 lastPowerUpHudLabel = "LANDING SHIELD"
             }
             val (supY, _) = computeTrainSupport(trains, playerLane, PLAYER_Z)
+            currentSupportY = supY
             playerY = supY
             playerVelocityY = 0f
+            landingStateTimer = 0f
+            duckTimer = 0f
         }
         audioManager.playSoundEffect("powerup_expire")
         spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 8)
@@ -1254,8 +1290,9 @@ class CityRunEngine(
             val wasJetpack = activePowerUp == PowerUpType.JETPACK
             deactivatePowerUp(instantDrop = !wasJetpack)
             invulnerableTimer = if (!wasJetpack) 1.6f else 1.2f
-            runnerState = RunnerState.RUNNING
+            runnerState = if (wasJetpack && isLandingFromFlight) RunnerState.FALLING else RunnerState.RUNNING
             duckTimer = 0f
+            landingStateTimer = 0f
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 12)
             audioManager.playSoundEffect("shield_absorb")
             return
@@ -1268,8 +1305,9 @@ class CityRunEngine(
             landingProtectionTimer = 0f
             landingHitFlashTimer = 1.0f
             invulnerableTimer = 1.4f
-            runnerState = RunnerState.RUNNING
+            runnerState = if (playerY > currentSupportY + GROUND_EPSILON) RunnerState.FALLING else RunnerState.RUNNING
             duckTimer = 0f
+            landingStateTimer = 0f
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFAB00), 14)
             audioManager.playSoundEffect("shield_absorb")
             announceBangla("সাবধানে!", duration = 1.6f, force = true)
@@ -1399,9 +1437,61 @@ class CityRunEngine(
         particles = (particles + added).takeLast(36)
     }
 
+    private fun handleTouchdown(
+        prevPlayerY: Float,
+        supportY: Float,
+        activeCarriage: TrainCarriage?,
+        fireSound: Boolean
+    ) {
+        if (fireSound) {
+            audioManager.playSoundEffect("land")
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFBDBDBD), 5)
+        }
+        // Reward successful jump across carriage gap!
+        if (wasAirborneOverGap && activeCarriage != null &&
+            activeCarriage.trainGroupId == gapCandidateGroupId &&
+            activeCarriage.id != gapCandidatePrevCarriageId
+        ) {
+            carriageGapsJumped++
+            val gapPts = if (activeBonusPowerUp == PowerUpType.RAILWAY_BONUS) 150 else 50
+            bonusScoreAccum += gapPts
+            audioManager.playSoundEffect("gap_bonus")
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 10)
+            showEventBanner("GAP JUMP +$gapPts!", 1.4f)
+            wasAirborneOverGap = false
+            gapCandidateGroupId = -1L
+            gapCandidatePrevCarriageId = -1L
+        }
+        if (isLandingFromFlight) {
+            isLandingFromFlight = false
+            landingProtectionActive = true
+            landingProtectionTimer = LANDING_PROTECTION_DURATION
+            protectedHitConsumed = false
+            lastPowerUpHudLabel = "LANDING SHIELD"
+        }
+        // Mutually exclusive touchdown transition: SLIDING (if fast-fall duck queued) else brief LANDING -> RUNNING
+        if (duckTimer > 0f) {
+            landingStateTimer = 0f
+            runnerState = RunnerState.DUCKING
+        } else if (fireSound || prevPlayerY > supportY + 0.04f) {
+            landingStateTimer = LANDING_DURATION
+            runnerState = RunnerState.LANDING
+        } else {
+            landingStateTimer = 0f
+            runnerState = RunnerState.RUNNING
+        }
+    }
+
+    private fun isMovementEligibleState(): Boolean =
+        runnerState == RunnerState.RUNNING ||
+            runnerState == RunnerState.JUMPING ||
+            runnerState == RunnerState.FALLING ||
+            runnerState == RunnerState.LANDING ||
+            runnerState == RunnerState.DUCKING
+
     // Strict Single-Lane Swipe Inputs (with train side-wall deflection protection)
     fun moveLeft() {
-        if (runnerState != RunnerState.RUNNING && runnerState != RunnerState.JUMPING && runnerState != RunnerState.DUCKING) return
+        if (!isMovementEligibleState()) return
         val target = (playerLane - 1).coerceIn(LANE_LEFT, LANE_RIGHT)
         if (target == playerLane) return
         if (isBlockedByTrainSideWall(trains, target, PLAYER_Z, playerY)) {
@@ -1414,7 +1504,7 @@ class CityRunEngine(
     }
 
     fun moveRight() {
-        if (runnerState != RunnerState.RUNNING && runnerState != RunnerState.JUMPING && runnerState != RunnerState.DUCKING) return
+        if (!isMovementEligibleState()) return
         val target = (playerLane + 1).coerceIn(LANE_LEFT, LANE_RIGHT)
         if (target == playerLane) return
         if (isBlockedByTrainSideWall(trains, target, PLAYER_Z, playerY)) {
@@ -1428,12 +1518,20 @@ class CityRunEngine(
 
     fun jump() {
         if (activePowerUp == PowerUpType.JETPACK) return
+        if (runnerState == RunnerState.TRIPPED || runnerState == RunnerState.CAUGHT_BY_DOG || runnerState == RunnerState.GAME_OVER) return
         val (supY, _) = computeTrainSupport(trains, playerLane, PLAYER_Z)
-        if ((runnerState == RunnerState.RUNNING || runnerState == RunnerState.DUCKING) && playerY <= supY + 0.04f) {
+        currentSupportY = supY
+        val grounded = playerY <= supY + JUMP_GROUND_TOLERANCE && playerVelocityY <= 0.1f
+        val eligibleState = runnerState == RunnerState.RUNNING ||
+            runnerState == RunnerState.LANDING ||
+            runnerState == RunnerState.DUCKING ||
+            (runnerState == RunnerState.FALLING && grounded)
+        if (eligibleState && grounded) {
             runnerState = RunnerState.JUMPING
             duckTimer = 0f
+            landingStateTimer = 0f
             playerVelocityY = if (activeBonusPowerUp == PowerUpType.SUPER_JUMP) 5.15f else 3.92f
-            playerY = supY + 0.01f
+            playerY = supY + 0.015f
             audioManager.playSoundEffect("jump")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
         }
@@ -1441,11 +1539,20 @@ class CityRunEngine(
 
     fun duck() {
         if (activePowerUp == PowerUpType.JETPACK) return
+        if (runnerState == RunnerState.TRIPPED || runnerState == RunnerState.CAUGHT_BY_DOG || runnerState == RunnerState.GAME_OVER) return
         val (supY, _) = computeTrainSupport(trains, playerLane, PLAYER_Z)
-        if (runnerState == RunnerState.JUMPING && playerY > supY + 0.01f) {
+        currentSupportY = supY
+        if (playerY > supY + JUMP_GROUND_TOLERANCE) {
+            // Fast-fall downward from jump or falling arc; transitions cleanly to SLIDING on touchdown
             playerVelocityY = -6.0f
             duckTimer = 0.65f
-        } else if (runnerState == RunnerState.RUNNING && playerY <= supY + 0.04f) {
+            landingStateTimer = 0f
+            runnerState = RunnerState.FALLING
+        } else {
+            // Grounded (RUNNING, LANDING, DUCKING refresh, or touching ground on FALLING)
+            playerY = supY
+            playerVelocityY = 0f
+            landingStateTimer = 0f
             runnerState = RunnerState.DUCKING
             duckTimer = 0.65f
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFD7CCC8), 4)
