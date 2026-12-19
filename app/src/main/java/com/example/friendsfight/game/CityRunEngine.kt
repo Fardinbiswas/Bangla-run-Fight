@@ -149,6 +149,8 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
     var score by mutableIntStateOf(0)
     var coinsCollected by mutableIntStateOf(0)
     var bestScore by mutableIntStateOf(prefs.getInt("city_run_best_score", 0))
+    var missionTargetMeters by mutableIntStateOf(500)
+    val missionProgress: Float get() = (distanceMeters / missionTargetMeters.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     var runSpeedZ by mutableFloatStateOf(0.38f)
     var obstacles by mutableStateOf(listOf<RunObstacle>())
@@ -228,6 +230,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         distanceMeters = 0f
         score = 0
         coinsCollected = 0
+        missionTargetMeters = 500
         runSpeedZ = computeSpeedForDistance(0f)
 
         obstacles = emptyList()
@@ -247,7 +250,7 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         coinSpeechCooldown = 2.5f
         dangerSpeechCooldown = 3.0f
         next10SecInterval = 10f
-        announceBangla("দৌড়া পাগলা দৌড়া!", duration = 2.5f, force = true)
+        announceBangla("দৌড়া পাগলা, দৌড়া!", duration = 2.4f, force = true)
 
         spawnDistanceAccum = 0.36f
         lastSafeLane = LANE_CENTER
@@ -326,11 +329,11 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             }
         }
 
-        // 10-Second Interval Announcement: "আরও জোরে!"
+        // 10-Second Interval Announcement: "আরও জোরে দৌড়াও!"
         if (runnerState == RunnerState.RUNNING || runnerState == RunnerState.JUMPING || runnerState == RunnerState.DUCKING) {
             if (animTime >= next10SecInterval) {
-                next10SecInterval += 10f
-                announceBangla("আরও জোরে!", duration = 2.0f)
+                next10SecInterval += 12f
+                announceBangla("আরও জোরে দৌড়াও!", duration = 2.0f)
             }
         }
 
@@ -427,6 +430,9 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
         }
         val metersPerSecond = 11.5f + (runSpeedZ - 0.38f + speedBoost) * 24f
         distanceMeters += metersPerSecond * dt
+        while (distanceMeters >= missionTargetMeters) {
+            missionTargetMeters += 500
+        }
         runSpeedZ = computeSpeedForDistance(distanceMeters)
         score = (distanceMeters * 2f).toInt() + (coinsCollected * 10)
 
@@ -448,14 +454,10 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
             val nextZ = prevZ + dz
             var passed = obs.passed
 
-            // Approaching danger Bengali alert: "সামনে গাড়ি!" for vehicles or "সাবধানে!" for barriers/signs
+            // Approaching danger Bengali alert: "সামনে বাধা! সাবধান!"
             if (!passed && dangerSpeechCooldown <= 0f && obs.laneIndex == playerLane && nextZ in 0.46f..0.60f && invulnerableTimer <= 0f) {
-                dangerSpeechCooldown = 7.5f
-                val alertText = when (obs.type) {
-                    ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK, ObstacleType.CNG -> "সামনে গাড়ি!"
-                    else -> "সাবধানে!"
-                }
-                announceBangla(alertText, duration = 1.6f)
+                dangerSpeechCooldown = 8.5f
+                announceBangla("সামনে বাধা! সাবধান!", duration = 1.6f)
             }
 
             if (!collidedThisFrame && !passed) {
@@ -509,9 +511,9 @@ class CityRunEngine(val city: CityType, val character: Fighter, context: Context
                     coinsCollected++
                     audioManager.playSoundEffect("coin")
                     spawnDustParticles(coin.laneIndex.toFloat(), nextZ, Color(0xFFFFD700), 6)
-                    if (coinSpeechCooldown <= 0f && coinsCollected % 6 == 1) {
-                        coinSpeechCooldown = 9.0f
-                        announceBangla("কয়েন ধর!", duration = 1.5f)
+                    if (coinSpeechCooldown <= 0f && coinsCollected % 10 == 1) {
+                        coinSpeechCooldown = 11.0f
+                        announceBangla("কয়েনগুলো সংগ্রহ করো!", duration = 1.6f)
                     }
                 }
             }

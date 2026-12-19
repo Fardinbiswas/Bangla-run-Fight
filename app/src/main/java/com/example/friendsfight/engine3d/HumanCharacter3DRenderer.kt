@@ -158,12 +158,23 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         val torsoMesh = if (isFemale) torsoFemale else torsoMale
         torsoMesh.draw(shader, stack, vpMatrix)
 
-        // Fardin standing track jacket collar or Elite/Boss armored pauldrons
+        // Fardin dark brown folded polo collar (Image 1) or Elite/Boss armored pauldrons
         if (isFardin) {
             stack.push()
-            stack.translate(0f, 0.485f, 0f)
-            shader.setMaterial(0.08f, 0.08f, 0.10f, roughness = 0.62f)
+            stack.translate(0f, 0.482f, 0f)
+            // Rich dark brown knit polo collar (#5C3B2E)
+            shader.setMaterial(0.36f, 0.23f, 0.18f, roughness = 0.72f)
             collarMesh.draw(shader, stack, vpMatrix)
+            // Subtle folded left & right polo collar wing tips
+            for (side in floatArrayOf(-1f, 1f)) {
+                stack.push()
+                stack.translate(side * 0.056f, 0.018f, 0.072f)
+                stack.rotate(side * -22f, 0f, 0f, 1f)
+                stack.rotate(18f, 1f, 0f, 0f)
+                stack.scale(0.056f, 0.036f, 0.022f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
             stack.pop()
         } else if (fighter.archetype == EnemyArchetype.ELITE_GUARD ||
             fighter.archetype == EnemyArchetype.BOSS_FIGHTER ||
@@ -223,10 +234,18 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(hair.red, hair.green, hair.blue, roughness = 0.65f, metallic = 0.05f)
         getHairMesh(fighter.hairStyle).draw(shader, stack, vpMatrix)
 
-        // Fardin's 3D wayfarer sunglasses (glossy frame + metallic hinges + dark reflective lenses)
+        // Fardin's black rectangular sunglasses with subtle silver temple rivets (Image 1)
         if (isFardin) {
-            shader.setMaterial(0.05f, 0.06f, 0.08f, a = 0.90f, roughness = 0.12f, metallic = 0.45f)
+            shader.setMaterial(0.04f, 0.05f, 0.07f, a = 0.94f, roughness = 0.10f, metallic = 0.48f)
             sunglassesMesh.draw(shader, stack, vpMatrix)
+            shader.setMaterial(0.84f, 0.86f, 0.90f, roughness = 0.20f, metallic = 0.92f)
+            for (sx in floatArrayOf(-0.076f, 0.076f)) {
+                stack.push()
+                stack.translate(sx, 0.138f, 0.114f)
+                stack.scale(0.010f, 0.006f, 0.006f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
         }
         stack.pop() // end head
 
@@ -383,20 +402,18 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(pantsColor.red, pantsColor.green, pantsColor.blue, roughness = 0.72f)
         thighMesh.draw(shader, stack, vpMatrix)
 
-        // Fardin cargo pocket & white outer stripe on thigh
+        // Fardin white trousers subtle front seam crease & side pockets (Image 1)
         if (isFardin) {
-            shader.setMaterial(0.95f, 0.95f, 0.97f, roughness = 0.45f)
+            shader.setMaterial(0.82f, 0.82f, 0.79f, roughness = 0.78f)
             stack.push()
-            stack.translate(sideSign * 0.076f, -0.20f, 0f)
-            stack.scale(0.012f, 0.34f, 0.022f)
+            stack.translate(0f, -0.20f, 0.076f)
+            stack.scale(0.008f, 0.34f, 0.010f)
             unitCube.draw(shader, stack, vpMatrix)
             stack.pop()
-
-            // Cargo pocket flap
-            shader.setMaterial(0.13f, 0.13f, 0.15f, roughness = 0.75f)
+            // Subtle side seam line
             stack.push()
-            stack.translate(sideSign * 0.072f, -0.22f, 0.015f)
-            stack.scale(0.024f, 0.12f, 0.095f)
+            stack.translate(sideSign * 0.075f, -0.20f, 0.004f)
+            stack.scale(0.008f, 0.34f, 0.012f)
             unitCube.draw(shader, stack, vpMatrix)
             stack.pop()
         } else if (isRiya) {
@@ -416,10 +433,10 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         shinMesh.draw(shader, stack, vpMatrix)
 
         if (isFardin) {
-            shader.setMaterial(0.95f, 0.95f, 0.97f, roughness = 0.45f)
+            shader.setMaterial(0.84f, 0.84f, 0.81f, roughness = 0.78f)
             stack.push()
-            stack.translate(sideSign * 0.056f, -0.18f, 0f)
-            stack.scale(0.010f, 0.34f, 0.018f)
+            stack.translate(0f, -0.18f, 0.056f)
+            stack.scale(0.007f, 0.32f, 0.009f)
             unitCube.draw(shader, stack, vpMatrix)
             stack.pop()
         }
@@ -431,6 +448,16 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             // Riya's feet skin + white sandals
             shader.setMaterial(0.92f, 0.92f, 0.94f, roughness = 0.38f)
             footMesh.draw(shader, stack, vpMatrix)
+        } else if (isFardin) {
+            // Fardin crisp white sneakers (matching Image 2 action shots)
+            shader.setMaterial(0.95f, 0.95f, 0.94f, roughness = 0.42f)
+            footMesh.draw(shader, stack, vpMatrix)
+            shader.setMaterial(0.80f, 0.80f, 0.82f, roughness = 0.60f)
+            stack.push()
+            stack.translate(0f, -0.052f, 0.045f)
+            stack.scale(0.090f, 0.014f, 0.224f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
         } else {
             shader.setMaterial(0.10f, 0.10f, 0.12f, roughness = 0.45f)
             footMesh.draw(shader, stack, vpMatrix)
@@ -475,17 +502,12 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         upperArmMesh.draw(shader, stack, vpMatrix)
 
         if (isFardin) {
-            // Double white Adidas-style stripes down outer sleeve
-            shader.setMaterial(0.96f, 0.96f, 0.98f, roughness = 0.4f)
+            // Subtle ribbed cuff line on black pullover sleeve (no track stripes — Image 1)
+            shader.setMaterial(0.10f, 0.10f, 0.12f, roughness = 0.72f)
             stack.push()
-            stack.translate(sideSign * 0.050f, -0.13f, -0.014f)
-            stack.scale(0.009f, 0.25f, 0.012f)
-            unitCube.draw(shader, stack, vpMatrix)
-            stack.pop()
-            stack.push()
-            stack.translate(sideSign * 0.050f, -0.13f, 0.014f)
-            stack.scale(0.009f, 0.25f, 0.012f)
-            unitCube.draw(shader, stack, vpMatrix)
+            stack.translate(0f, -0.24f, 0f)
+            stack.scale(0.094f, 0.022f, 0.094f)
+            unitSphere.draw(shader, stack, vpMatrix)
             stack.pop()
         } else if (isRiya) {
             // Green Brazil sleeve cuff band
@@ -501,19 +523,21 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         stack.translate(0f, -0.26f, 0f)
         stack.rotateEulerZYX(elbowRx, 0f, 0f)
         if (isFardin) {
-            // Fardin track jacket sleeves pushed slightly past mid-forearm
-            shader.setMaterial(topColor.red, topColor.green, topColor.blue, roughness = 0.65f)
+            // Black ribbed knit pullover forearm with pushed-up knit cuff showing wrist & black watch (Image 1)
+            shader.setMaterial(topColor.red, topColor.green, topColor.blue, roughness = 0.74f)
             forearmMesh.draw(shader, stack, vpMatrix)
-            shader.setMaterial(0.96f, 0.96f, 0.98f, roughness = 0.4f)
+            shader.setMaterial(0.08f, 0.08f, 0.10f, roughness = 0.78f)
             stack.push()
-            stack.translate(sideSign * 0.036f, -0.10f, -0.010f)
-            stack.scale(0.008f, 0.19f, 0.010f)
-            unitCube.draw(shader, stack, vpMatrix)
+            stack.translate(0f, -0.19f, 0f)
+            stack.scale(0.068f, 0.028f, 0.068f)
+            unitSphere.draw(shader, stack, vpMatrix)
             stack.pop()
+            // Bare wrist skin right under the black wristwatch
+            shader.setMaterial(skinColor.red, skinColor.green, skinColor.blue, roughness = 0.54f)
             stack.push()
-            stack.translate(sideSign * 0.036f, -0.10f, 0.010f)
-            stack.scale(0.008f, 0.19f, 0.010f)
-            unitCube.draw(shader, stack, vpMatrix)
+            stack.translate(0f, -0.225f, 0f)
+            stack.scale(0.058f, 0.045f, 0.058f)
+            unitSphere.draw(shader, stack, vpMatrix)
             stack.pop()
         } else if (isShortSleeve) {
             shader.setMaterial(skinColor.red, skinColor.green, skinColor.blue, roughness = 0.56f)

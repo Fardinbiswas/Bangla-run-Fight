@@ -110,20 +110,21 @@ fun FriendsRunRaceScreen(
             .pointerInput(engine, swipePx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val start = down.position
-                    var moved = false
+                    var anchor = down.position
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (!ch.pressed) break
-                        if (!moved) {
-                            val dx = ch.position.x - start.x
-                            val dy = ch.position.y - start.y
-                            if (hypot(dx, dy) >= swipePx) {
-                                moved = true
-                                ch.consume()
-                                if (abs(dx) > abs(dy)) { if (dx < 0) engine.moveLeft() else engine.moveRight() }
-                                else { if (dy < 0) engine.jump() else engine.duck() }
+                        val dir = SwipeGestureClassifier.classify(ch.position.x - anchor.x, ch.position.y - anchor.y, swipePx)
+                        if (dir != SwipeDirection.NONE) {
+                            ch.consume()
+                            anchor = ch.position
+                            when (dir) {
+                                SwipeDirection.LEFT -> engine.moveLeft()
+                                SwipeDirection.RIGHT -> engine.moveRight()
+                                SwipeDirection.UP -> engine.jump()
+                                SwipeDirection.DOWN -> engine.duck()
+                                SwipeDirection.NONE -> {}
                             }
                         }
                     }

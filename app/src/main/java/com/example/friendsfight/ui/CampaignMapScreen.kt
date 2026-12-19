@@ -1,7 +1,9 @@
 package com.example.friendsfight.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -15,13 +17,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.friendsfight.game.*
 
+/**
+ * Modern compact landscape Campaign Map preserving all 300 levels, 6 chapters,
+ * stars, boss nodes, unlock rules, coins, and achievements.
+ * Styled after a sunlit Bangladeshi scenic route with glowing circular digital level nodes.
+ */
 @Composable
 fun CampaignMapScreen(
     onSelectLevel: (LevelConfig) -> Unit,
@@ -49,174 +63,273 @@ fun CampaignMapScreen(
         totalCoins = repository.getTotalCoins()
     }
 
-    // Load only the 50 levels of the active chapter (memory-optimized)
     val levels = remember(selectedChapter) { repository.getLevelsForChapter(selectedChapter) }
+    var focusedLevel by remember(selectedChapter) {
+        mutableStateOf(levels.firstOrNull { it.levelNumber == maxUnlocked } ?: levels.first())
+    }
+    val totalStars = remember(maxUnlocked, totalCoins) {
+        (1..LevelRepository.MAX_LEVEL).sumOf { repository.getStarsEarned(it) }
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0A0D1E),
-                        Color(0xFF1E2248),
-                        Color(0xFF14182C)
-                    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Lush scenic Bangladeshi countryside gradient + stylized river, hills & winding path backdrop (Image 2 bottom-left)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF1976D2), Color(0xFF4FC3F7), Color(0xFF2E7D32), Color(0xFF1B5E20)),
+                    startY = 0f, endY = h
                 )
             )
-    ) {
+            // Soft distant green hills
+            val hills = Path().apply {
+                moveTo(0f, h * 0.42f)
+                cubicTo(w * 0.25f, h * 0.22f, w * 0.55f, h * 0.44f, w * 0.80f, h * 0.24f)
+                cubicTo(w * 0.90f, h * 0.18f, w * 0.96f, h * 0.26f, w, h * 0.28f)
+                lineTo(w, h); lineTo(0f, h); close()
+            }
+            drawPath(hills, color = Color(0xFF2C6B2F).copy(alpha = 0.72f))
+            // Scenic river ribbon
+            val river = Path().apply {
+                moveTo(w * 0.62f, h * 0.34f)
+                cubicTo(w * 0.54f, h * 0.56f, w * 0.84f, h * 0.68f, w * 0.68f, h)
+                lineTo(w * 0.82f, h)
+                cubicTo(w * 0.96f, h * 0.66f, w * 0.64f, h * 0.54f, w * 0.70f, h * 0.34f)
+                close()
+            }
+            drawPath(river, color = Color(0xFF29B6F6).copy(alpha = 0.62f))
+            // Decorative golden winding campaign road
+            val road = Path().apply {
+                moveTo(w * 0.08f, h * 0.82f)
+                cubicTo(w * 0.30f, h * 0.45f, w * 0.60f, h * 0.90f, w * 0.92f, h * 0.46f)
+            }
+            drawPath(road, color = Color(0xFF546E7A).copy(alpha = 0.38f), style = Stroke(width = 36f))
+            drawPath(
+                road,
+                color = Color(0xFFFFD54F).copy(alpha = 0.45f),
+                style = Stroke(width = 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 16f)))
+            )
+            // Subtle stylized skyline / Shaheed Minar silhouette accent in distance
+            val mx = w * 0.72f
+            val my = h * 0.26f
+            drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(mx - 12f, my - 34f), size = androidx.compose.ui.geometry.Size(5f, 38f))
+            drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(mx - 2f, my - 46f), size = androidx.compose.ui.geometry.Size(6f, 50f))
+            drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(mx + 10f, my - 34f), size = androidx.compose.ui.geometry.Size(5f, 38f))
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top Header Bar
+            // Compact Top Bar (matching Image 2 bottom-left)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(
                         onClick = onBack,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(Color(0xFF1F4068), CircleShape)
+                        modifier = Modifier.size(34.dp).background(Color(0xBB0D1B2A), CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                    Column {
-                        Text(
-                            text = "300-LEVEL CAMPAIGN MAP",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color(0xFFFFD700),
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Unlocked: $maxUnlocked / ${LevelRepository.MAX_LEVEL} • ${selectedChapter.title} (${selectedChapter.subtitle})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.LightGray,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Achievements Button
-                    IconButton(
-                        onClick = { showAchievements = true },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(Color(0xFF283593), CircleShape)
-                    ) {
-                        Icon(Icons.Rounded.EmojiEvents, contentDescription = "Achievements", tint = Color(0xFFFFD700))
-                    }
-
-                    // Coins Badge
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1F4068),
-                        border = BorderStroke(1.dp, Color(0xFFFFD700))
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xBB0D1B2A),
+                        border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.7f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(18.dp))
-                            Text(text = "$totalCoins", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    // Weapon Shop Button in Fighting Mode
-                    IconButton(
-                        onClick = onOpenWeaponShop,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(Color(0xFF2E7D32), CircleShape)
-                    ) {
-                        Icon(Icons.Rounded.Store, contentDescription = "Weapon Shop", tint = Color(0xFFFFD700))
-                    }
-
-                    // Free Battle button
-                    IconButton(
-                        onClick = onFreeBattleClick,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(Color(0xFFE94560), CircleShape)
-                    ) {
-                        Icon(Icons.Rounded.SportsKabaddi, contentDescription = "Free Battle", tint = Color.White)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 6 Chapter Selector Tabs
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ChapterInfo.entries.forEach { chapter ->
-                    val isSelected = chapter == selectedChapter
-                    val chapterUnlocked = maxUnlocked >= chapter.startLevel
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) chapter.themeColor.copy(alpha = 0.28f) else Color(0xFF141A33),
-                        border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) chapter.themeColor else if (chapterUnlocked) Color.White.copy(alpha = 0.25f) else Color.DarkGray
-                        ),
-                        modifier = Modifier.clickable { selectedChapter = chapter }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                             Text(
-                                text = "CH ${chapter.chapterNumber}: ${chapter.startLevel}-${chapter.endLevel}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) Color(0xFFFFD700) else Color.White,
+                                text = "Campaign Mode",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFFFD700),
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = chapter.title.substringAfter(": "),
+                                text = "${selectedChapter.title} (${selectedChapter.startLevel}-${selectedChapter.endLevel})",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (chapterUnlocked) Color.LightGray else Color.Gray
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Stars Badge
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xBB0D1B2A),
+                        border = BorderStroke(1.dp, Color(0xFFFFD700))
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(15.dp))
+                            Text("$totalStars", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    // Coins Badge
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xBB0D1B2A),
+                        border = BorderStroke(1.dp, Color(0xFF69F0AE))
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(15.dp))
+                            Text("$totalCoins", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    IconButton(onClick = { showAchievements = true }, modifier = Modifier.size(32.dp).background(Color(0xCC283593), CircleShape)) {
+                        Icon(Icons.Rounded.EmojiEvents, contentDescription = "Achievements", tint = Color(0xFFFFD700), modifier = Modifier.size(17.dp))
+                    }
+                    IconButton(onClick = onOpenWeaponShop, modifier = Modifier.size(32.dp).background(Color(0xCC2E7D32), CircleShape)) {
+                        Icon(Icons.Rounded.Store, contentDescription = "Weapon Shop", tint = Color(0xFFFFD700), modifier = Modifier.size(17.dp))
+                    }
+                    IconButton(onClick = onFreeBattleClick, modifier = Modifier.size(32.dp).background(Color(0xCCE94560), CircleShape)) {
+                        Icon(Icons.Rounded.SportsKabaddi, contentDescription = "Quick Fight", tint = Color.White, modifier = Modifier.size(17.dp))
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 50 Levels per Chapter Grid (6 columns in landscape)
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(6),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            // Main Area: Compact Circular Digital Level Nodes Grid (10 columns in landscape!)
+            Surface(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0x450A1420),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
             ) {
-                items(levels, key = { it.levelNumber }) { levelConfig ->
-                    val isUnlocked = levelConfig.levelNumber <= maxUnlocked
-                    val stars = repository.getStarsEarned(levelConfig.levelNumber)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(10),
+                    contentPadding = PaddingValues(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(levels, key = { it.levelNumber }) { levelConfig ->
+                        val isUnlocked = levelConfig.levelNumber <= maxUnlocked
+                        val isCurrent = levelConfig.levelNumber == maxUnlocked
+                        val isSelected = levelConfig.levelNumber == focusedLevel.levelNumber
+                        val stars = repository.getStarsEarned(levelConfig.levelNumber)
 
-                    LevelCard(
-                        config = levelConfig,
-                        isUnlocked = isUnlocked,
-                        stars = stars,
-                        isBoss = levelConfig.isBossLevel,
-                        isChapterBoss = levelConfig.isChapterBoss,
-                        onClick = {
-                            if (isUnlocked) {
-                                onSelectLevel(levelConfig)
+                        CompactLevelNode(
+                            config = levelConfig,
+                            isUnlocked = isUnlocked,
+                            isCurrent = isCurrent,
+                            isSelected = isSelected,
+                            stars = stars,
+                            onClick = {
+                                focusedLevel = levelConfig
+                                if (isUnlocked) {
+                                    onSelectLevel(levelConfig)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Bottom Strip: Selected Level Preview + Chapter Pagination (< 1 2 3 4 5 6 >)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Selected level quick-info pill
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xCC0E182B),
+                    border = BorderStroke(1.dp, selectedChapter.themeColor.copy(alpha = 0.8f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isFocUnlocked = focusedLevel.levelNumber <= maxUnlocked
+                        Text(
+                            text = "Lv.${focusedLevel.levelNumber}: ${focusedLevel.villain.name}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${focusedLevel.arenaTheme.displayName} • +${focusedLevel.coinReward}c",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF80D8FF),
+                            maxLines = 1
+                        )
+                        if (isFocUnlocked) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFFB300),
+                                modifier = Modifier.clickable { onSelectLevel(focusedLevel) }
+                            ) {
+                                Text(
+                                    text = "PLAY ▶",
+                                    color = Color.Black,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
                             }
                         }
-                    )
+                    }
+                }
+
+                // Chapter pagination arrows & numbered pills (matching Image 2/3!)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    val chList = ChapterInfo.entries
+                    val curIdx = chList.indexOf(selectedChapter)
+                    IconButton(
+                        onClick = { if (curIdx > 0) selectedChapter = chList[curIdx - 1] },
+                        enabled = curIdx > 0,
+                        modifier = Modifier.size(28.dp).background(Color(0xBB0D1B2A), CircleShape)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Prev Chapter", tint = if (curIdx > 0) Color.White else Color.Gray, modifier = Modifier.size(14.dp))
+                    }
+                    chList.forEach { ch ->
+                        val active = ch == selectedChapter
+                        val unlocked = maxUnlocked >= ch.startLevel
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) Color(0xFFFFB300) else Color(0xBB0D1B2A),
+                            border = BorderStroke(
+                                width = if (active) 2.dp else 1.dp,
+                                color = if (active) Color.White else if (unlocked) ch.themeColor else Color.DarkGray
+                            ),
+                            modifier = Modifier.clickable { selectedChapter = ch }
+                        ) {
+                            Text(
+                                text = "${ch.chapterNumber}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) Color.Black else if (unlocked) Color.White else Color.Gray,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { if (curIdx < chList.lastIndex) selectedChapter = chList[curIdx + 1] },
+                        enabled = curIdx < chList.lastIndex,
+                        modifier = Modifier.size(28.dp).background(Color(0xBB0D1B2A), CircleShape)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Next Chapter", tint = if (curIdx < chList.lastIndex) Color.White else Color.Gray, modifier = Modifier.size(14.dp))
+                    }
                 }
             }
         }
@@ -231,102 +344,81 @@ fun CampaignMapScreen(
 }
 
 @Composable
-fun LevelCard(
+private fun CompactLevelNode(
     config: LevelConfig,
     isUnlocked: Boolean,
+    isCurrent: Boolean,
+    isSelected: Boolean,
     stars: Int,
-    isBoss: Boolean,
-    isChapterBoss: Boolean = false,
     onClick: () -> Unit
 ) {
-    val cardColor = when {
-        isChapterBoss -> Color(0xFFB71C1C).copy(alpha = 0.55f)
-        isBoss -> Color(0xFFD32F2F).copy(alpha = 0.38f)
-        isUnlocked -> config.villain.primaryColor.copy(alpha = 0.30f)
-        else -> Color.DarkGray.copy(alpha = 0.22f)
-    }
-
-    val borderColor = when {
-        isChapterBoss -> Color(0xFFFFD700)
+    val isBoss = config.isBossLevel || config.isChapterBoss
+    val ringColor = when {
+        isCurrent || isSelected -> Color(0xFFFFD700)
+        config.isChapterBoss -> Color(0xFFFF1744)
         isBoss -> Color(0xFFFF5252)
-        isUnlocked -> config.chapter.themeColor
-        else -> Color.Gray.copy(alpha = 0.4f)
+        stars > 0 -> Color(0xFF69F0AE)
+        isUnlocked -> Color(0xFF40C4FF)
+        else -> Color(0xFF455A64)
+    }
+    val fillBrush = when {
+        isBoss && isUnlocked -> Brush.radialGradient(listOf(Color(0xFFE53935), Color(0xFF6D0000)))
+        isCurrent -> Brush.radialGradient(listOf(Color(0xFFFFD54F), Color(0xFFF57C00)))
+        stars > 0 -> Brush.radialGradient(listOf(Color(0xFF2E7D32), Color(0xFF0E3311)))
+        isUnlocked -> Brush.radialGradient(listOf(Color(0xFF1F4068), Color(0xFF0D1B2A)))
+        else -> Brush.radialGradient(listOf(Color(0xFF263238), Color(0xFF12181C)))
     }
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(104.dp)
-            .clickable(enabled = isUnlocked, onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        border = BorderStroke(if (isBoss) 2.5.dp else 1.5.dp, borderColor)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick)
     ) {
-        Column(
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .size(if (isBoss) 42.dp else 36.dp)
+                .shadow(if (isCurrent || isBoss) 6.dp else 2.dp, CircleShape)
+                .clip(CircleShape)
+                .background(fillBrush)
+                .border(if (isCurrent || isBoss || isSelected) 2.5.dp else 1.5.dp, ringColor, CircleShape)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (!isUnlocked) {
+                Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = Color.LightGray.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+            } else if (isBoss) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${config.levelNumber}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "BOSS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFD700),
+                        fontWeight = FontWeight.Black,
+                        fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.62f
+                    )
+                }
+            } else {
                 Text(
                     text = "${config.levelNumber}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isUnlocked) Color.White else Color.Gray,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isCurrent) Color.Black else Color.White,
+                    fontWeight = FontWeight.ExtraBold
                 )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isBoss) Color(0xFFFF5252) else Color.Black.copy(alpha = 0.45f)
-                ) {
-                    Text(
-                        text = when {
-                            isChapterBoss -> "CH.BOSS"
-                            isBoss -> "BOSS"
-                            else -> config.villain.species.name.take(3)
-                        },
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isUnlocked) Color(0xFFFFD700) else Color.Gray,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (!isUnlocked) {
-                    Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = Color.Gray, modifier = Modifier.size(15.dp))
-                } else if (isBoss) {
-                    Icon(Icons.Rounded.Whatshot, contentDescription = "Boss", tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
-                }
             }
+        }
 
-            Text(
-                text = config.villain.name.substringBefore(" ("),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isUnlocked) Color.White else Color.DarkGray,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = config.arenaTheme.displayName.substringBefore(" "),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isUnlocked) Color(0xFF80D8FF) else Color.DarkGray,
-                maxLines = 1
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                repeat(3) { index ->
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = if (index < stars) Color(0xFFFFD700) else Color.DarkGray.copy(alpha = 0.5f),
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
+        // Compact 3-star progress row directly under each node
+        Row(horizontalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.padding(top = 1.dp)) {
+            repeat(3) { idx ->
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = if (idx < stars) Color(0xFFFFD700) else Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier.size(9.dp)
+                )
             }
         }
     }

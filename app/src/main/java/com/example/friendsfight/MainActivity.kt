@@ -7,6 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.example.friendsfight.game.CityType
 import com.example.friendsfight.game.Fighter
 import com.example.friendsfight.game.LevelConfig
@@ -73,6 +76,17 @@ class MainActivity : ComponentActivity() {
                     if (requestedOrientation != targetOrientation) {
                         requestedOrientation = targetOrientation
                     }
+                    val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                    insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    val isFullscreenGameplay = currentScreen is AppScreen.CityRun ||
+                        currentScreen is AppScreen.Combat ||
+                        currentScreen is AppScreen.MultiplayerRunRace ||
+                        currentScreen is AppScreen.MultiplayerCombat
+                    if (isFullscreenGameplay) {
+                        insetsController.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        insetsController.show(WindowInsetsCompat.Type.systemBars())
+                    }
                 }
 
                 BackHandler(enabled = currentScreen !is AppScreen.MainMenu && currentScreen !is AppScreen.NameSetup) {
@@ -108,6 +122,7 @@ class MainActivity : ComponentActivity() {
                             onQuickFight = { currentScreen = AppScreen.CharacterSelect },
                             onOpenCharacterSelect = { currentScreen = AppScreen.CharacterSelect },
                             onOpenShop = { currentScreen = AppScreen.Shop(0) },
+                            onOpenWeaponShop = { currentScreen = AppScreen.Shop(1) },
                             onOpenSettings = { currentScreen = AppScreen.Settings },
                             onOpenFriendsPlay = { currentScreen = AppScreen.FriendsPlay }
                         )

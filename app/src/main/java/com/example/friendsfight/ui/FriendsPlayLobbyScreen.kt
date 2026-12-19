@@ -75,15 +75,10 @@ fun FriendsPlayLobbyScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A0D1E), Color(0xFF17274D), Color(0xFF101528))
-                )
-            )
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Exact same rich scenic graphics as Main Menu (Image 3 style for Hotspot & Connect!)
+        BanglaRunScenicBackdrop()
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -196,8 +191,14 @@ fun FriendsPlayLobbyScreen(
                     }
                 }
 
-                // Primary Entry Buttons: HOST GAME & CONNECT TO GAME
-                Button(
+                // Primary Entry Buttons: HOST GAME & CONNECT TO GAME (Image 3 Glowing Card Graphics!)
+                GlowingModeCard(
+                    title = "Host Game",
+                    banglaSubtitle = "হটস্পট / ওয়াই-ফাই চালু করে ১–৩ জন বন্ধু ডাকো",
+                    icon = Icons.Rounded.WifiTethering,
+                    gradientColors = listOf(Color(0xFF0B4F3A), Color(0xFF2E7D32), Color(0xFF0D3347)),
+                    glowBorder = Color(0xFF69F0AE),
+                    buttonText = "Host ▶",
                     onClick = {
                         val lp = LobbyPlayer(
                             id = MultiplayerConstants.newId(),
@@ -211,37 +212,21 @@ fun FriendsPlayLobbyScreen(
                         if (mpManager.hostRoom(lp, MultiplayerMode.RUN_RACE, CityType.BANGLADESHI_VILLAGE, ArenaTheme.CITY_ARENA)) {
                             subView = "LOBBY"
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
-                    border = BorderStroke(2.dp, Color(0xFFFFD700)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(64.dp)
-                ) {
-                    Icon(Icons.Rounded.WifiTethering, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(28.dp))
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text("HOST GAME", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                        Text("Turn on Hotspot / Wi-Fi & invite 1–3 friends", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD700))
                     }
-                }
+                )
 
-                Button(
+                GlowingModeCard(
+                    title = "Connect to Game",
+                    banglaSubtitle = "লোকাল হোস্ট খোঁজো অথবা Room Code / IP দাও",
+                    icon = Icons.Rounded.Sensors,
+                    gradientColors = listOf(Color(0xFF102A5C), Color(0xFF0277BD), Color(0xFF1A1038)),
+                    glowBorder = Color(0xFF80D8FF),
+                    buttonText = "Join ▶",
                     onClick = {
                         subView = "JOIN"
                         mpManager.startDiscovery()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F3460)),
-                    border = BorderStroke(2.dp, Color(0xFF00E5FF)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(64.dp)
-                ) {
-                    Icon(Icons.Rounded.Sensors, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(28.dp))
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text("CONNECT TO GAME", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                        Text("Auto-discover local hosts or enter Room Code / IP", style = MaterialTheme.typography.labelSmall, color = Color(0xFF80D8FF))
                     }
-                }
+                )
             } else if (subView == "JOIN") {
                 Text("Available Local Rooms (UDP Auto-Discovery)", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold)
                 if (mpManager.discoveredRooms.isEmpty()) {

@@ -484,19 +484,22 @@ object MeshPrimitives {
         val b = MeshBuilder()
         when (style) {
             "curly_textured" -> {
-                // Fardin's voluminous wavy/curly black hair (Image 1)
-                b.addEllipsoid(0f, 0.155f, -0.015f, 0.108f, 0.095f, 0.118f, 10, 14)
-                // Textured curly crown tufts
+                // Fardin's thick naturally curly black hair (Image 1)
+                b.addEllipsoid(0f, 0.160f, -0.015f, 0.114f, 0.100f, 0.122f, 10, 14)
                 val tufts = arrayOf(
-                    floatArrayOf(0.0f, 0.235f, 0.045f, 0.055f, 0.042f, 0.055f),
-                    floatArrayOf(-0.055f, 0.220f, 0.025f, 0.048f, 0.040f, 0.048f),
-                    floatArrayOf(0.055f, 0.220f, 0.025f, 0.048f, 0.040f, 0.048f),
-                    floatArrayOf(0.025f, 0.242f, -0.010f, 0.052f, 0.042f, 0.052f),
-                    floatArrayOf(-0.045f, 0.205f, -0.055f, 0.055f, 0.045f, 0.055f),
-                    floatArrayOf(0.045f, 0.205f, -0.055f, 0.055f, 0.045f, 0.055f),
-                    floatArrayOf(0f, 0.140f, -0.098f, 0.095f, 0.082f, 0.045f), // back nape
-                    floatArrayOf(-0.096f, 0.145f, -0.02f, 0.022f, 0.060f, 0.055f), // left sideburn
-                    floatArrayOf(0.096f, 0.145f, -0.02f, 0.022f, 0.060f, 0.055f)  // right sideburn
+                    floatArrayOf(0.0f, 0.242f, 0.048f, 0.058f, 0.046f, 0.058f),
+                    floatArrayOf(-0.056f, 0.228f, 0.032f, 0.054f, 0.044f, 0.052f),
+                    floatArrayOf(0.056f, 0.228f, 0.032f, 0.054f, 0.044f, 0.052f),
+                    floatArrayOf(0.028f, 0.254f, -0.006f, 0.056f, 0.048f, 0.056f),
+                    floatArrayOf(-0.034f, 0.248f, -0.020f, 0.054f, 0.045f, 0.054f),
+                    floatArrayOf(-0.068f, 0.195f, 0.058f, 0.042f, 0.036f, 0.042f), // front forehead curls
+                    floatArrayOf(0.068f, 0.195f, 0.058f, 0.042f, 0.036f, 0.042f),
+                    floatArrayOf(0.012f, 0.205f, 0.078f, 0.044f, 0.034f, 0.038f),
+                    floatArrayOf(-0.050f, 0.212f, -0.058f, 0.058f, 0.048f, 0.058f),
+                    floatArrayOf(0.050f, 0.212f, -0.058f, 0.058f, 0.048f, 0.058f),
+                    floatArrayOf(0f, 0.145f, -0.104f, 0.100f, 0.088f, 0.052f), // full curly nape
+                    floatArrayOf(-0.100f, 0.155f, -0.022f, 0.030f, 0.068f, 0.060f),
+                    floatArrayOf(0.100f, 0.155f, -0.022f, 0.030f, 0.068f, 0.060f)
                 )
                 for (t in tufts) {
                     b.addEllipsoid(t[0], t[1], t[2], t[3], t[4], t[5], 7, 10)

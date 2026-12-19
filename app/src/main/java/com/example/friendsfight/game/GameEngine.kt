@@ -279,7 +279,7 @@ class GameEngine(
                 bossPhase = 2
                 opponent = opponent.copy(energy = (opponent.energy + 35f).coerceAtMost(opponent.maxEnergy))
                 audioManager.playSoundEffect(if (opponent.species == EnemySpecies.CREATURE) "roar" else "boss_intro")
-                announceBangla("এবার কঠিন লড়াই!", duration = 2.2f, cooldown = 3.0f, force = true)
+                announceBangla("সাবধান! শত্রু আক্রমণ করছে!", duration = 1.9f, cooldown = 3.5f, force = true)
             } else if (bossPhase == 2 && hpRatio <= 0.30f) {
                 bossPhase = 3
                 opponent = opponent.copy(energy = opponent.maxEnergy)
@@ -289,7 +289,7 @@ class GameEngine(
         }
         if (!announcedFinishHim && matchStatus == MatchStatus.FIGHTING && opponent.currentHealth > 0f && opponent.currentHealth <= opponent.maxHealth * 0.20f) {
             announcedFinishHim = true
-            announceBangla("এবার শেষ করে দে!", duration = 2.0f, cooldown = 3.0f, force = true)
+            announceBangla("শত্রুকে শেষ করে দাও!", duration = 2.0f, cooldown = 3.2f, force = true)
         }
 
         if (matchStatus != MatchStatus.FIGHTING && matchStatus != MatchStatus.READY) {
@@ -485,7 +485,7 @@ class GameEngine(
                     opponent.velocityX = 0f
                 }
                 if (player.state == FighterState.STRONG_PUNCH || player.state == FighterState.UPPERCUT || player.state == FighterState.SPECIAL) {
-                    announceBangla("ব্লক কর!", duration = 1.6f, cooldown = 4.5f)
+                    announceBangla("সাবধান! শত্রু আক্রমণ করছে!", duration = 1.6f, cooldown = 5.0f)
                 }
                 return
             }
@@ -891,10 +891,10 @@ class GameEngine(
                     announceBangla("মার! আরও জোরে মার!", duration = 2.0f, cooldown = 4.5f)
                     consecutivePunchHits = 0
                 } else if ((attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.UPPERCUT) && banglaSpeechCooldownTimer <= 0f) {
-                    announceBangla("দারুণ চাল!", duration = 1.8f, cooldown = 4.2f)
+                    announceBangla("দারুণ! দুর্দান্ত আঘাত!", duration = 1.8f, cooldown = 4.6f)
                 }
             } else if ((attacker.state == FighterState.KICKING || attacker.state == FighterState.ROUNDHOUSE_KICK) && banglaSpeechCooldownTimer <= 0f) {
-                announceBangla("দারুণ চাল!", duration = 1.8f, cooldown = 4.2f)
+                announceBangla("দারুণ! দুর্দান্ত আঘাত!", duration = 1.8f, cooldown = 4.6f)
                 consecutivePunchHits = 0
             } else {
                 consecutivePunchHits = 0
@@ -903,7 +903,7 @@ class GameEngine(
             consecutivePunchHits = 0
             playerComboCount = 0
             if (defender.currentHealth < defender.maxHealth * 0.45f && banglaSpeechCooldownTimer <= 0f) {
-                announceBangla("সাবধানে!", duration = 1.6f, cooldown = 4.8f)
+                announceBangla("সাবধান! শত্রু আক্রমণ করছে!", duration = 1.6f, cooldown = 5.2f)
             }
         }
 

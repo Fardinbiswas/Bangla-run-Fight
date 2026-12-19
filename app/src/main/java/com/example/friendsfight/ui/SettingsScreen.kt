@@ -34,6 +34,7 @@ fun SettingsScreen(
 
     var musicMuted by remember { mutableStateOf(audioManager.isMusicMuted()) }
     var soundMuted by remember { mutableStateOf(audioManager.isSoundMuted()) }
+    var voiceEnabled by remember { mutableStateOf(audioManager.isVoiceAnnouncementsEnabled()) }
     var musicVolume by remember { mutableFloatStateOf(audioManager.getMusicVolume()) }
     var sfxVolume by remember { mutableFloatStateOf(audioManager.getSfxVolume()) }
     var voiceVolume by remember { mutableFloatStateOf(audioManager.getVoiceVolume()) }
@@ -292,10 +293,33 @@ fun SettingsScreen(
                         }
                     )
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(imageVector = Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = Color(0xFFFFD700))
+                            Column {
+                                Text(text = "Bengali Voice Announcements", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(text = "Natural bn-BD voice + human clip support", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                            }
+                        }
+                        Switch(
+                            checked = voiceEnabled && !soundMuted,
+                            enabled = !soundMuted,
+                            onCheckedChange = { isChecked ->
+                                voiceEnabled = isChecked
+                                audioManager.setVoiceAnnouncementsEnabled(isChecked)
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFD700), checkedTrackColor = Color(0xFF2E7D32))
+                        )
+                    }
+
                     VolumeSliderRow(
                         label = "Bengali Voice Volume",
                         value = voiceVolume,
-                        enabled = !soundMuted,
+                        enabled = !soundMuted && voiceEnabled,
                         onValueChange = {
                             voiceVolume = it
                             audioManager.setVoiceVolume(it)
@@ -305,9 +329,9 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             audioManager.playSoundEffect("powerup_pickup")
-                            audioManager.speakBangla("দৌড়া পাগলা দৌড়া!")
+                            audioManager.speakBangla("দৌড়া পাগলা, দৌড়া!")
                         },
-                        enabled = !soundMuted,
+                        enabled = !soundMuted && voiceEnabled,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()

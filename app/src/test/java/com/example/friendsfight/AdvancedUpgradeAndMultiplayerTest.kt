@@ -183,4 +183,48 @@ class AdvancedUpgradeAndMultiplayerTest {
             host.release()
         }
     }
+
+    @Test
+    fun testFardinRedesignAttributesAndConsistency() {
+        val heroFardin = createFardin(0f)
+        val bossFardin = defaultVillains.first { it.id == "fardin" }
+        assertEquals("fardin_polo_pullover", heroFardin.clothingStyle)
+        assertEquals("fardin_polo_pullover", bossFardin.clothingStyle)
+        assertEquals("curly_textured", heroFardin.hairStyle)
+        assertEquals(heroFardin.shirtColor, bossFardin.shirtColor)
+        assertEquals(heroFardin.pantsColor, bossFardin.pantsColor)
+        assertEquals(heroFardin.accentColor, bossFardin.accentColor)
+        // White trousers check
+        assertTrue(heroFardin.pantsColor.red > 0.90f && heroFardin.pantsColor.green > 0.90f && heroFardin.pantsColor.blue > 0.88f)
+        // Dark brown polo collar accent check (R > G > B, non-white, non-black)
+        assertTrue(heroFardin.accentColor.red > heroFardin.accentColor.green && heroFardin.accentColor.green > heroFardin.accentColor.blue)
+    }
+
+    @Test
+    fun testSwipeGestureClassifierStrictAxisDominance() {
+        val t = 40f
+        assertEquals(SwipeDirection.LEFT, SwipeGestureClassifier.classify(-85f, 10f, t))
+        assertEquals(SwipeDirection.RIGHT, SwipeGestureClassifier.classify(85f, -12f, t))
+        assertEquals(SwipeDirection.UP, SwipeGestureClassifier.classify(8f, -90f, t))
+        assertEquals(SwipeDirection.DOWN, SwipeGestureClassifier.classify(-10f, 90f, t))
+        assertEquals(SwipeDirection.NONE, SwipeGestureClassifier.classify(20f, 15f, t))
+        // Ambiguous 45-degree diagonal rejected so vertical jump won't accidentally switch lanes
+        assertEquals(SwipeDirection.NONE, SwipeGestureClassifier.classify(70f, -70f, t))
+    }
+
+    @Test
+    fun testNewSpinningKickAndJumpAttackAnimations() {
+        val animator = com.example.friendsfight.engine3d.SkeletalAnimator3D()
+        for (state in listOf(
+            com.example.friendsfight.engine3d.CharacterAnimState.SPINNING_KICK,
+            com.example.friendsfight.engine3d.CharacterAnimState.JUMP_ATTACK
+        )) {
+            for (p in floatArrayOf(0.05f, 0.25f, 0.55f, 0.75f, 0.95f)) {
+                val pose = animator.updateAndEvaluate(state, 1f / 60f, 1.0f, p, isCombatStance = true, isFardin = true)
+                assertFalse("NaN pelvisY for $state@$p", pose.pelvisY.isNaN())
+                assertFalse("NaN rHipRx for $state@$p", pose.rHipRx.isNaN())
+                assertFalse("NaN pelvisRy for $state@$p", pose.pelvisRy.isNaN())
+            }
+        }
+    }
 }

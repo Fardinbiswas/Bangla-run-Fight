@@ -102,8 +102,10 @@ class GameCombatTest {
 
         val fardin = createFardin()
         assertEquals("curly_textured", fardin.hairStyle)
-        assertEquals("fardin_tracksuit", fardin.clothingStyle)
-        assertEquals(Color(0xFF151515), fardin.shirtColor)
+        assertEquals("fardin_polo_pullover", fardin.clothingStyle)
+        assertEquals(Color(0xFF17171A), fardin.shirtColor)
+        assertEquals(Color(0xFFF0EFEA), fardin.pantsColor)
+        assertEquals(Color(0xFF5C3B2E), fardin.accentColor)
     }
 
     @Test

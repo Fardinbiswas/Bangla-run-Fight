@@ -62,6 +62,20 @@ class PlayerStatsRepository(private val context: Context) {
         prefs.edit { putInt("total_coins", getTotalCoins() + amount) }
     }
 
+    fun canClaimDailyGift(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = prefs.getLong("last_daily_gift_ms", 0L)
+        return (nowMs - last) >= 24L * 60L * 60L * 1000L
+    }
+
+    fun claimDailyGift(amount: Int = 150, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!canClaimDailyGift(nowMs)) return false
+        prefs.edit {
+            putLong("last_daily_gift_ms", nowMs)
+            putInt("total_coins", getTotalCoins() + amount)
+        }
+        return true
+    }
+
     fun claimMultiplayerRewardOnce(sessionId: String, amount: Int): Boolean {
         if (sessionId.isBlank() || amount <= 0) return false
         val claimed = prefs.getStringSet("mp_claimed_sessions", emptySet())?.toMutableSet() ?: mutableSetOf()

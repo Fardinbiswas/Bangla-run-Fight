@@ -1,7 +1,10 @@
 package com.example.friendsfight.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -105,12 +109,15 @@ fun CombatArenaScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        Box(
+        // Compact translucent Bengali notification bar BELOW health bars (never covers fighters!)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .systemBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             CombatHud(
                 playerName = engine.player.name,
@@ -139,28 +146,37 @@ fun CombatArenaScreen(
                 onRestart = { engine.startMatch() },
                 onBack = onBackToMenu
             )
-        }
 
-        if (engine.banglaAnnouncementText.isNotEmpty() && engine.matchStatus == MatchStatus.FIGHTING) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 88.dp)
+            AnimatedVisibility(
+                visible = engine.banglaAnnouncementText.isNotEmpty() && engine.matchStatus == MatchStatus.FIGHTING,
+                enter = fadeIn(),
+                exit = fadeOut()
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xEE880E4F),
-                    border = BorderStroke(2.dp, Color(0xFFFFD700)),
-                    shadowElevation = 8.dp
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xBB101624),
+                    border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.72f))
                 ) {
-                    Text(
-                        text = engine.banglaAnnouncementText,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color(0xFFFFD700),
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = Color(0xFFFFD700),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = engine.banglaAnnouncementText,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -839,12 +855,12 @@ fun PressHoldButton(
                 }
             },
         shape = CircleShape,
-        color = if (isPressed) Color.White.copy(alpha = 0.30f).compositeOver(color) else color.copy(alpha = 0.92f),
+        color = if (isPressed) Color.White.copy(alpha = 0.36f).compositeOver(color) else color.copy(alpha = 0.62f),
         border = BorderStroke(
-            width = if (isGlowing || isPressed) 3.dp else 2.dp,
-            color = if (isGlowing) Color(0xFFFFD700) else Color.White.copy(alpha = if (isPressed) 0.95f else 0.55f)
+            width = if (isGlowing || isPressed) 2.5.dp else 1.5.dp,
+            color = if (isGlowing) Color(0xFFFFD700) else Color.White.copy(alpha = if (isPressed) 0.95f else 0.62f)
         ),
-        shadowElevation = if (isPressed) 2.dp else 8.dp
+        shadowElevation = if (isPressed) 1.dp else 4.dp
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -105,6 +105,13 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         return tex
     }
 
+    fun getBanglaRunWallTexture(): Int {
+        cache["bangla_run_wall_hd"]?.let { return it }
+        val tex = createBanglaRunWallTexture()
+        cache["bangla_run_wall_hd"] = tex
+        return tex
+    }
+
     /**
      * Generates a 512x512 natural skin-tone texture with subsurface warmth, cheek contour,
      * eye-socket shading, and subtle facial hair where appropriate.
@@ -153,15 +160,41 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         c.drawCircle(238f, 310f, 5.5f, paint)
         c.drawCircle(274f, 310f, 5.5f, paint)
 
-        // Light trimmed mustache & jawline stubble for Fardin & male fighters
+        // Light trimmed beard & moustache (especially tailored to Fardin Image 1!)
         if (hasStubble) {
-            paint.color = Color.argb(if (fighter.id == "fardin") 78 else 55, 24, 20, 18)
-            c.drawRoundRect(RectF(208f, 326f, 304f, 344f), 8f, 8f, paint)
-            paint.color = Color.argb(38, 22, 18, 16)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 18f
-            c.drawArc(RectF(158f, 286f, 354f, 444f), 25f, 130f, false, paint)
-            paint.style = Paint.Style.FILL
+            if (fighter.id == "fardin") {
+                val rng = java.util.Random(7L)
+                // Clean trimmed moustache
+                paint.color = Color.argb(122, 20, 16, 15)
+                c.drawRoundRect(RectF(204f, 326f, 308f, 346f), 10f, 10f, paint)
+                // Full-contour light trimmed beard along jawline & chin
+                paint.color = Color.argb(104, 22, 18, 16)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 26f
+                paint.strokeCap = Paint.Cap.ROUND
+                c.drawArc(RectF(132f, 240f, 380f, 444f), 18f, 144f, false, paint)
+                // Subtle soul-patch & chin hair density
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(115, 22, 18, 16)
+                c.drawOval(RectF(236f, 366f, 276f, 412f), paint)
+                // Natural fine beard stubble texture dots
+                paint.color = Color.argb(95, 16, 14, 14)
+                for (i in 0..190) {
+                    val ang = Math.toRadians(16.0 + rng.nextDouble() * 148.0)
+                    val rad = 112.0 + rng.nextDouble() * 24.0
+                    val bx = (256.0 + Math.cos(ang) * rad).toFloat()
+                    val by = (318.0 + Math.sin(ang) * (rad * 0.92)).toFloat()
+                    c.drawCircle(bx, by, 1.8f + rng.nextFloat() * 1.4f, paint)
+                }
+            } else {
+                paint.color = Color.argb(55, 24, 20, 18)
+                c.drawRoundRect(RectF(208f, 326f, 304f, 344f), 8f, 8f, paint)
+                paint.color = Color.argb(38, 22, 18, 16)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 18f
+                c.drawArc(RectF(158f, 286f, 354f, 444f), 25f, 130f, false, paint)
+                paint.style = Paint.Style.FILL
+            }
         }
 
         // Subtle chin crease
@@ -193,50 +226,63 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         }
 
         when {
-            fighter.id == "fardin" || fighter.clothingStyle == "fardin_tracksuit" -> {
-                // Fardin's matte black athletic track jacket over black crew-neck tee
-                paint.color = Color.rgb(16, 17, 20)
+            fighter.id == "fardin" || fighter.clothingStyle == "fardin_polo_pullover" || fighter.clothingStyle == "fardin_tracksuit" -> {
+                // Fardin's black ribbed-knit quarter-zip pullover with DARK BROWN polo collar (Image 1!)
+                paint.color = Color.rgb(21, 22, 26)
                 c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
 
-                // Subtle fabric seam lines & jacket placket
-                paint.color = Color.rgb(28, 30, 35)
-                c.drawRect(492f, 150f, 532f, 1000f, paint)
+                // Fine vertical ribbed knit texture across pullover
+                for (x in 0 until size step 8) {
+                    paint.color = if (x % 16 == 0) Color.argb(26, 255, 255, 255) else Color.argb(30, 0, 0, 0)
+                    paint.strokeWidth = 2.5f
+                    c.drawLine(x.toFloat(), 0f, x.toFloat(), size.toFloat(), paint)
+                }
 
-                // Inner black t-shirt V-opening at top front
-                paint.color = Color.rgb(10, 10, 12)
-                val vOpen = Path().apply {
-                    moveTo(410f, 0f)
-                    lineTo(512f, 175f)
-                    lineTo(614f, 0f)
+                // Natural dark brown folded polo collar trim around neckline
+                paint.color = Color.rgb(92, 59, 46)
+                val collarBand = Path().apply {
+                    moveTo(356f, 0f)
+                    lineTo(668f, 0f)
+                    lineTo(622f, 128f)
+                    lineTo(548f, 152f)
+                    lineTo(512f, 118f)
+                    lineTo(476f, 152f)
+                    lineTo(402f, 128f)
                     close()
                 }
-                c.drawPath(vOpen, paint)
+                c.drawPath(collarBand, paint)
+                // Inner neck shadow V
+                paint.color = Color.rgb(48, 30, 22)
+                val innerV = Path().apply {
+                    moveTo(458f, 0f)
+                    lineTo(566f, 0f)
+                    lineTo(512f, 148f)
+                    close()
+                }
+                c.drawPath(innerV, paint)
 
-                // Crisp white collar & lapel piping
-                paint.color = Color.rgb(245, 246, 250)
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 10f
-                c.drawLine(408f, 6f, 512f, 178f, paint)
-                c.drawLine(616f, 6f, 512f, 178f, paint)
+                // Dark brown quarter-zip vertical placket & metallic silver zipper pull
+                paint.color = Color.rgb(92, 59, 46)
+                c.drawRect(496f, 118f, 528f, 344f, paint)
+                paint.color = Color.rgb(184, 190, 200)
+                paint.strokeWidth = 5f
+                c.drawLine(512f, 126f, 512f, 336f, paint)
+                // Metallic zipper slider tab
+                paint.color = Color.rgb(218, 222, 230)
+                c.drawRoundRect(RectF(503f, 200f, 521f, 236f), 4f, 4f, paint)
 
-                // Center zipper line & silver pull tab
-                paint.strokeWidth = 9f
-                c.drawLine(512f, 178f, 512f, 990f, paint)
-                paint.style = Paint.Style.FILL
-                paint.color = Color.rgb(190, 198, 210)
-                c.drawRoundRect(RectF(500f, 220f, 524f, 258f), 4f, 4f, paint)
+                // Subtle small dark burgundy-brown polo emblem on left chest (viewer right of u=0.5)
+                paint.color = Color.rgb(112, 46, 42)
+                c.drawOval(RectF(624f, 290f, 646f, 326f), paint)
+                c.drawCircle(635f, 282f, 6f, paint)
 
-                // Slanted white pocket zipper trims on left & right lower jacket
-                paint.color = Color.rgb(242, 244, 248)
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 8f
-                c.drawLine(348f, 685f, 412f, 895f, paint)
-                c.drawLine(676f, 685f, 612f, 895f, paint)
-                paint.style = Paint.Style.FILL
-
-                // Ribbed black bottom hem
-                paint.color = Color.rgb(12, 12, 14)
-                c.drawRect(0f, 955f, size.toFloat(), size.toFloat(), paint)
+                // Soft knit rib hem cuff at waist
+                paint.color = Color.rgb(14, 15, 18)
+                c.drawRect(0f, 945f, size.toFloat(), size.toFloat(), paint)
+                paint.color = Color.argb(30, 255, 255, 255)
+                for (x in 0 until size step 10) {
+                    c.drawLine(x.toFloat(), 948f, x.toFloat(), 1024f, paint)
+                }
             }
             fighter.id == "riya" || fighter.clothingStyle == "riya_brazil" -> {
                 // Riya's vibrant golden-yellow Brazil jersey
@@ -300,14 +346,91 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
                 c.drawRect(140f, 520f, 196f, 1024f, paint)
                 c.drawRect(828f, 520f, 884f, 1024f, paint)
             }
+            fighter.id == "joy" -> {
+                // Red/orange street hoodie with front kangaroo pocket & dark zip accent
+                paint.color = darkenColor(primary, 0.70f)
+                c.drawRect(496f, 120f, 528f, 1024f, paint)
+                c.drawRoundRect(RectF(318f, 650f, 706f, 940f), 36f, 36f, paint)
+                paint.color = accent
+                c.drawRect(466f, 140f, 476f, 380f, paint)
+                c.drawRect(548f, 140f, 558f, 380f, paint)
+                paint.color = Color.argb(180, 255, 255, 255)
+                paint.textSize = 96f; paint.textAlign = Paint.Align.CENTER; paint.typeface = Typeface.DEFAULT_BOLD
+                c.drawText("07", 512f, 470f, paint)
+            }
+            fighter.id == "nakib" -> {
+                // Armored navy tactical bomber jacket with cyan shoulder chevrons
+                paint.color = darkenColor(primary, 0.65f)
+                c.drawRect(0f, 0f, size.toFloat(), 180f, paint)
+                c.drawRect(486f, 180f, 538f, 1024f, paint)
+                paint.color = accent
+                c.drawRect(240f, 260f, 450f, 305f, paint)
+                c.drawRect(574f, 260f, 784f, 305f, paint)
+                c.drawRect(270f, 540f, 440f, 566f, paint)
+                c.drawRect(584f, 540f, 754f, 566f, paint)
+            }
+            fighter.id == "afifa" -> {
+                // Magenta & purple diagonal athletic racer top with gold trim
+                paint.color = Color.rgb(76, 29, 149)
+                val diag = Path().apply { moveTo(0f, 520f); lineTo(size.toFloat(), 260f); lineTo(size.toFloat(), size.toFloat()); lineTo(0f, size.toFloat()); close() }
+                c.drawPath(diag, paint)
+                paint.color = accent; paint.strokeWidth = 18f; paint.style = Paint.Style.STROKE
+                c.drawLine(0f, 520f, size.toFloat(), 260f, paint); paint.style = Paint.Style.FILL
+                c.drawCircle(620f, 310f, 34f, paint)
+            }
+            fighter.id == "apurba" -> {
+                // Orange varsity bomber with dark center band & lime athletic stripes
+                paint.color = Color.rgb(24, 24, 28)
+                c.drawRect(360f, 0f, 664f, size.toFloat(), paint)
+                paint.color = accent
+                c.drawRect(350f, 0f, 370f, size.toFloat(), paint)
+                c.drawRect(654f, 0f, 674f, size.toFloat(), paint)
+                paint.color = primary
+                c.drawCircle(512f, 340f, 78f, paint)
+            }
+            fighter.id == "human_street_rafi" -> {
+                // Red/black checked street flannel shirt (inspired by Image 2 rival)
+                paint.color = Color.rgb(172, 22, 26)
+                c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+                paint.color = Color.rgb(26, 14, 16)
+                for (i in 0 until size step 64) {
+                    c.drawRect(i.toFloat(), 0f, i + 24f, size.toFloat(), paint)
+                    c.drawRect(0f, i.toFloat(), size.toFloat(), i + 24f, paint)
+                }
+            }
+            fighter.clothingStyle == "martial_gi" -> {
+                // Crisp karate gi lapel wrap with crimson belt sash
+                paint.color = Color.rgb(236, 239, 241)
+                c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+                paint.color = Color.rgb(38, 50, 56); paint.strokeWidth = 22f; paint.style = Paint.Style.STROKE
+                c.drawLine(360f, 0f, 590f, 620f, paint); c.drawLine(664f, 0f, 440f, 560f, paint)
+                paint.style = Paint.Style.FILL; paint.color = accent
+                c.drawRect(0f, 780f, size.toFloat(), 880f, paint)
+            }
             else -> {
-                // Distinct sharp athletic jacket / hoodie / top per character
+                // Distinct per-character athletic pattern driven by id hash so none look cloned
+                val variant = kotlin.math.abs(fighter.id.hashCode()) % 4
                 paint.color = darkenColor(primary, 0.72f)
                 c.drawArc(RectF(392f, -56f, 632f, 136f), 0f, 180f, true, paint)
                 paint.color = accent
-                c.drawRect(310f, 376f, 714f, 446f, paint)
-                paint.color = Color.argb(80, 255, 255, 255)
-                c.drawCircle(512f, 310f, 48f, paint)
+                when (variant) {
+                    0 -> { // Dual chest chevrons
+                        val v = Path().apply { moveTo(280f, 260f); lineTo(512f, 430f); lineTo(744f, 260f); lineTo(744f, 330f); lineTo(512f, 500f); lineTo(280f, 330f); close() }
+                        c.drawPath(v, paint)
+                    }
+                    1 -> { // Vertical racing stripes
+                        c.drawRect(442f, 0f, 474f, size.toFloat(), paint)
+                        c.drawRect(550f, 0f, 582f, size.toFloat(), paint)
+                    }
+                    2 -> { // Yoke panel + waist band
+                        c.drawRect(0f, 0f, size.toFloat(), 260f, paint)
+                        c.drawRect(0f, 740f, size.toFloat(), 800f, paint)
+                    }
+                    else -> { // Diagonal sash & crest
+                        val s = Path().apply { moveTo(240f, 0f); lineTo(380f, 0f); lineTo(780f, 1024f); lineTo(640f, 1024f); close() }
+                        c.drawPath(s, paint)
+                    }
+                }
             }
         }
         return uploadBitmap(bmp, repeat = false)
@@ -392,41 +515,40 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
     }
 
     private fun createArenaMatTexture(): Int {
+        // Warm sunlit outdoor Dhaka concrete courtyard floor (matching Image 2)
         val size = 1024
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(24, 34, 62))
+        c.drawColor(Color.rgb(176, 162, 140))
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.shader = RadialGradient(
-            size * 0.5f, size * 0.5f, size * 0.48f,
-            intArrayOf(Color.rgb(62, 86, 142), Color.rgb(32, 44, 82), Color.rgb(16, 22, 42)),
+            size * 0.5f, size * 0.5f, size * 0.55f,
+            intArrayOf(Color.rgb(206, 192, 168), Color.rgb(174, 158, 134), Color.rgb(138, 124, 102)),
             floatArrayOf(0f, 0.58f, 1f),
             Shader.TileMode.CLAMP
         )
         c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
         paint.shader = null
 
-        // Crisp subtle canvas grid
-        paint.color = Color.argb(24, 255, 255, 255)
-        paint.strokeWidth = 2f
-        for (i in 0 until size step 64) {
+        val rng = java.util.Random(101L)
+        for (i in 0..420) {
+            val shade = 128 + rng.nextInt(72)
+            paint.color = Color.argb(38, shade, shade - 8, shade - 22)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, 6f + rng.nextFloat() * 24f, paint)
+        }
+        // Subtle concrete expansion slab seams
+        paint.color = Color.argb(58, 92, 82, 68)
+        paint.strokeWidth = 4f
+        for (i in 0 until size step 256) {
             c.drawLine(i.toFloat(), 0f, i.toFloat(), size.toFloat(), paint)
             c.drawLine(0f, i.toFloat(), size.toFloat(), i.toFloat(), paint)
         }
-
+        // Faint combat center line chalk mark
         paint.style = Paint.Style.STROKE
-        paint.color = Color.rgb(233, 69, 96)
-        paint.strokeWidth = 18f
-        c.drawRect(44f, 44f, size - 44f, size - 44f, paint)
-
-        paint.color = Color.rgb(255, 215, 0)
-        paint.strokeWidth = 12f
-        c.drawCircle(size * 0.5f, size * 0.5f, 220f, paint)
-        paint.color = Color.argb(110, 0, 229, 255)
-        paint.strokeWidth = 6f
-        c.drawCircle(size * 0.5f, size * 0.5f, 305f, paint)
-
+        paint.color = Color.argb(85, 255, 238, 190)
+        paint.strokeWidth = 8f
+        c.drawCircle(size * 0.5f, size * 0.5f, 190f, paint)
         return uploadBitmap(bmp, repeat = false)
     }
 
@@ -676,6 +798,33 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
             c.drawLine(rx, ry, rx + (rng.nextFloat() - 0.5f) * 12f, ry - 10f - rng.nextFloat() * 14f, p)
         }
         return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createBanglaRunWallTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(174, 168, 158))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(77L)
+        for (i in 0..240) {
+            val shade = 140 + rng.nextInt(55)
+            p.color = Color.argb(55, shade, shade - 4, shade - 10)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, 8f + rng.nextFloat() * 26f, p)
+        }
+        // Subtle vertical concrete panel seams
+        p.color = Color.argb(80, 88, 82, 74); p.strokeWidth = 4f
+        c.drawLine(0f, 18f, size.toFloat(), 18f, p)
+        c.drawLine(170f, 0f, 170f, size.toFloat(), p)
+        c.drawLine(342f, 0f, 342f, size.toFloat(), p)
+        // Painted dark charcoal "Bangla Run" stencil mural (matching Image 2 courtyard wall!)
+        p.color = Color.rgb(34, 34, 38)
+        p.textSize = 96f
+        p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+        p.textAlign = Paint.Align.CENTER
+        c.drawText("Bangla", size * 0.5f, 228f, p)
+        c.drawText("Run", size * 0.5f, 336f, p)
+        return uploadBitmap(bmp, repeat = false)
     }
 
     private fun uploadBitmap(bmp: Bitmap, repeat: Boolean): Int {

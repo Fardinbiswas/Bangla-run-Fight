@@ -21,7 +21,9 @@ enum class CharacterAnimState {
     KICKING,
     FRONT_KICK,
     ROUNDHOUSE_KICK,
+    SPINNING_KICK,
     HEAVY_KICK,
+    JUMP_ATTACK,
     BLOCKING,
     DODGING,
     COUNTERING,
@@ -157,7 +159,9 @@ class SkeletalAnimator3D {
             CharacterAnimState.KICKING,
             CharacterAnimState.FRONT_KICK,
             CharacterAnimState.ROUNDHOUSE_KICK,
+            CharacterAnimState.SPINNING_KICK,
             CharacterAnimState.HEAVY_KICK,
+            CharacterAnimState.JUMP_ATTACK,
             CharacterAnimState.COUNTERING,
             CharacterAnimState.SPECIAL_BEAM,
             CharacterAnimState.HURT,
@@ -175,6 +179,26 @@ class SkeletalAnimator3D {
     }
 
     companion object {
+        /**
+         * Natural combat animation envelope:
+         *  0.00..0.22 = anticipation coil (negative dip)
+         *  0.22..0.52 = explosive strike extension (0 -> 1)
+         *  0.52..0.72 = crisp impact hold (1.0)
+         *  0.72..1.00 = balanced recovery back to guard (1 -> 0)
+         */
+        private fun strikeEnvelope(p: Float): Float {
+            val t = p.coerceIn(0f, 1f)
+            return when {
+                t < 0.22f -> -0.22f * (t / 0.22f)
+                t < 0.50f -> {
+                    val u = (t - 0.22f) / 0.28f
+                    -0.22f + 1.22f * (u * u * (3f - 2f * u))
+                }
+                t < 0.72f -> 1.0f
+                else -> 1.0f - ((t - 0.72f) / 0.28f)
+            }
+        }
+
         fun evaluateTargetPose(
             out: SkeletalPose3D,
             state: CharacterAnimState,
@@ -286,36 +310,35 @@ class SkeletalAnimator3D {
                     out.rShoulderRx = -42f; out.rShoulderRz = -18f; out.rElbowRx = -70f
                 }
                 CharacterAnimState.PUNCHING -> {
-                    // Snap jab/cross with hip & shoulder rotation
-                    val snap = sin(actionProgress * PI.toFloat())
-                    out.pelvisY = -0.04f
-                    out.pelvisRy = -18f + snap * 32f
-                    out.spineRx = 12f * snap
-                    out.spineRy = 34f * snap
-                    out.headRy = -22f * snap
-                    // Lead right/left arm extension
-                    out.rShoulderRx = -20f - snap * 76f; out.rShoulderRz = -6f; out.rElbowRx = -96f * (1f - snap) - 8f
+                    // Anticipation -> explosive snap jab/cross -> impact hold -> recovery
+                    val snap = strikeEnvelope(actionProgress)
+                    out.pelvisY = -0.04f - 0.02f * snap
+                    out.pelvisRy = -18f + snap * 36f
+                    out.spineRx = 14f * snap
+                    out.spineRy = 38f * snap
+                    out.headRy = -24f * snap
+                    out.rShoulderRx = -24f - snap * 74f; out.rShoulderRz = -6f; out.rElbowRx = -94f * (1f - snap.coerceAtLeast(0f)) - 8f
                     out.lShoulderRx = -52f; out.lShoulderRz = 16f; out.lElbowRx = -105f
                     out.lHipRx = -24f; out.lKneeRx = 32f
                     out.rHipRx = 18f; out.rKneeRx = 22f
                 }
                 CharacterAnimState.STRONG_PUNCH -> {
-                    // Heavy haymaker / Fardin signature power strike
-                    val windup = (actionProgress * 2.2f).coerceIn(0f, 1f)
-                    val strike = sin(actionProgress * PI.toFloat())
+                    // Deep anticipation coil -> haymaker impact -> follow-through
+                    val strike = strikeEnvelope(actionProgress)
+                    val ext = strike.coerceAtLeast(0f)
                     val fardinBoost = if (isFardin) 1.15f else 1.0f
-                    out.pelvisY = -0.08f * strike
-                    out.pelvisRy = -35f + strike * 68f
-                    out.spineRx = 20f * strike * fardinBoost
-                    out.spineRy = 48f * strike
-                    out.headRy = -32f * strike
-                    out.rShoulderRx = -96f * strike - 12f * (1f - windup)
-                    out.rShoulderRy = -14f * strike
-                    out.rShoulderRz = -22f * (1f - strike)
-                    out.rElbowRx = -18f - 70f * (1f - strike)
+                    out.pelvisY = -0.09f * ext - 0.04f
+                    out.pelvisRy = -38f + strike * 78f
+                    out.spineRx = 22f * strike * fardinBoost
+                    out.spineRy = 52f * strike
+                    out.headRy = -32f * ext
+                    out.rShoulderRx = -100f * ext + 16f * (-strike).coerceAtLeast(0f)
+                    out.rShoulderRy = -16f * ext
+                    out.rShoulderRz = -22f * (1f - ext)
+                    out.rElbowRx = -14f - 78f * (1f - ext)
                     out.lShoulderRx = -48f; out.lShoulderRz = 22f; out.lElbowRx = -110f
-                    out.lHipRx = -32f; out.lKneeRx = 44f
-                    out.rHipRx = 24f; out.rKneeRx = 26f
+                    out.lHipRx = -34f; out.lKneeRx = 46f
+                    out.rHipRx = 26f; out.rKneeRx = 28f
                 }
                 CharacterAnimState.KICKING -> {
                     // High chambered roundhouse / front kick
@@ -405,6 +428,41 @@ class SkeletalAnimator3D {
                     out.rAnkleRx = 28f * snap
                     out.lShoulderRx = -42f; out.lShoulderRz = 28f; out.lElbowRx = -86f
                     out.rShoulderRx = 24f; out.rShoulderRz = -32f; out.rElbowRx = -58f
+                }
+                CharacterAnimState.SPINNING_KICK -> {
+                    // 360-degree tornado spinning hook/roundhouse kick
+                    val spinDeg = actionProgress * 360f
+                    val snap = strikeEnvelope(actionProgress).coerceAtLeast(0f)
+                    out.pelvisY = 0.14f * snap
+                    out.pelvisRy = spinDeg
+                    out.pelvisRz = 22f * snap
+                    out.spineRx = -16f * snap
+                    out.headRy = -24f * snap
+                    out.lHipRx = 12f; out.lKneeRx = 20f
+                    out.rHipRx = -112f * snap - 16f
+                    out.rHipRz = -28f * snap
+                    out.rKneeRx = 52f * (1f - snap) + 6f
+                    out.rAnkleRx = 28f * snap
+                    out.lShoulderRx = -32f; out.lShoulderRz = 32f; out.lElbowRx = -70f
+                    out.rShoulderRx = 24f; out.rShoulderRz = -36f; out.rElbowRx = -54f
+                }
+                CharacterAnimState.JUMP_ATTACK -> {
+                    // Dynamic airborne flying side kick (inspired by Fardin in Image 2!)
+                    val ext = strikeEnvelope(actionProgress).coerceAtLeast(0f)
+                    out.pelvisY = 0.28f * ext + 0.08f
+                    out.pelvisRx = -12f * ext
+                    out.pelvisRy = -46f * ext
+                    out.pelvisRz = 44f * ext
+                    out.spineRx = -18f * ext
+                    out.spineRy = 38f * ext
+                    out.headRy = 22f * ext
+                    // Tucked rear knee
+                    out.lHipRx = -54f * ext; out.lKneeRx = 112f * ext; out.lAnkleRx = 22f
+                    // Fully extended flying side-kick leg!
+                    out.rHipRx = -104f * ext - 12f; out.rHipRz = -24f * ext; out.rKneeRx = 8f; out.rAnkleRx = 32f * ext
+                    // Counter-balanced fists
+                    out.lShoulderRx = -52f; out.lShoulderRz = 38f; out.lElbowRx = -96f
+                    out.rShoulderRx = 22f; out.rShoulderRz = -42f; out.rElbowRx = -72f
                 }
                 CharacterAnimState.HEAVY_KICK -> {
                     val snap = sin(actionProgress * PI.toFloat())

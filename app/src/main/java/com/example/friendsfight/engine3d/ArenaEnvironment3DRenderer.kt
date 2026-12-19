@@ -18,7 +18,7 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
     private val cone = MeshPrimitives.createConeMesh()
 
     fun getClearColor(theme: ArenaTheme): FloatArray = when (theme) {
-        ArenaTheme.CITY_ARENA -> floatArrayOf(0.04f, 0.04f, 0.11f)
+        ArenaTheme.CITY_ARENA -> floatArrayOf(0.46f, 0.72f, 0.95f) // Bright sunlit Dhaka sky (Image 2)
         ArenaTheme.ROOFTOP -> floatArrayOf(0.05f, 0.07f, 0.16f)
         ArenaTheme.FACTORY -> floatArrayOf(0.11f, 0.09f, 0.08f)
         ArenaTheme.UNDERGROUND -> floatArrayOf(0.05f, 0.03f, 0.07f)
@@ -43,6 +43,7 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
             ArenaTheme.LAVA_BATTLEFIELD -> sh.setLighting(1.5f, 4.2f, 3.0f, 1.32f, 0.82f, 0.56f, 0.38f, 0.14f, 0.08f, 0.48f, 0.14f, 0.04f, 1.0f, 0.42f, 0.12f, camX, camY, camZ, 0.16f, 0.04f, 0.02f, 0.026f)
             ArenaTheme.FROZEN_BATTLEFIELD -> sh.setLighting(2.5f, 6.2f, 3.2f, 1.18f, 1.24f, 1.32f, 0.52f, 0.72f, 0.94f, 0.28f, 0.46f, 0.66f, 0.72f, 0.94f, 1.0f, camX, camY, camZ, 0.42f, 0.66f, 0.88f, 0.018f)
             ArenaTheme.FINAL_BOSS_ARENA -> sh.setLighting(0f, 6.0f, 3.0f, 1.28f, 0.96f, 1.15f, 0.36f, 0.12f, 0.48f, 0.22f, 0.06f, 0.18f, 1.0f, 0.78f, 0.18f, camX, camY, camZ, 0.09f, 0.02f, 0.14f, 0.024f)
+            ArenaTheme.CITY_ARENA -> sh.setLighting(2.8f, 6.4f, 3.6f, 1.28f, 1.20f, 1.04f, 0.52f, 0.78f, 0.98f, 0.34f, 0.30f, 0.24f, 1.0f, 0.92f, 0.74f, camX, camY, camZ, 0.56f, 0.78f, 0.94f, 0.014f)
             else -> sh.setLighting(1.5f, 5.5f, 3.5f, 1.15f, 1.06f, 0.96f, 0.34f, 0.38f, 0.62f, 0.14f, 0.12f, 0.22f, 0.25f, 0.72f, 1.0f, camX, camY, camZ, 0.05f, 0.05f, 0.14f, 0.026f)
         }
     }
@@ -106,22 +107,35 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
     }
 
     private fun drawCityArenaProps(sh: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
-        for (px in floatArrayOf(-5.6f, 5.6f)) {
-            for (pz in floatArrayOf(-3.2f, 3.2f)) {
-                sh.setMaterial(0.18f, 0.22f, 0.34f, roughness = 0.28f, metallic = 0.78f)
-                drawCylinder(sh, stack, vpMatrix, px, 1.1f, pz, 0.18f, 2.2f, 0.18f)
-                sh.setMaterial(1.0f, 0.84f, 0.12f, roughness = 0.2f, metallic = 0.85f, emissiveR = 0.5f, emissiveG = 0.38f)
-                drawSphere(sh, stack, vpMatrix, px, 2.24f, pz, 0.26f, 0.26f, 0.26f)
-            }
+        // Sunlit Dhaka concrete courtyard (Image 2): Bangla Run mural wall, barrels, wooden crates & skyline
+        val wallTex = textures.getBanglaRunWallTexture()
+        sh.setMaterial(0.98f, 0.96f, 0.92f, roughness = 0.88f, textureId = wallTex)
+        drawBox(sh, stack, vpMatrix, -3.1f, 1.85f, -4.6f, 4.6f, 3.7f, 0.36f)
+        // Weathered industrial perimeter wall extending right
+        sh.setMaterial(0.64f, 0.62f, 0.56f, roughness = 0.90f)
+        drawBox(sh, stack, vpMatrix, 2.8f, 1.65f, -4.6f, 7.6f, 3.3f, 0.34f)
+        // Rust wire fence / steel posts on top of wall
+        sh.setMaterial(0.32f, 0.34f, 0.38f, roughness = 0.45f, metallic = 0.72f)
+        for (px in floatArrayOf(-5.2f, -1.0f, 1.8f, 4.6f, 6.4f)) {
+            drawBox(sh, stack, vpMatrix, px, 2.2f, -4.45f, 0.16f, 4.4f, 0.16f)
         }
-        sh.setMaterial(0.92f, 0.20f, 0.32f, roughness = 0.35f, emissiveR = 0.18f)
-        drawBox(sh, stack, vpMatrix, 0f, 1.68f, -3.2f, 11.2f, 0.05f, 0.05f)
-        sh.setMaterial(0.95f, 0.82f, 0.25f, roughness = 0.35f, emissiveR = 0.16f, emissiveG = 0.12f)
-        drawBox(sh, stack, vpMatrix, 0f, 1.18f, -3.2f, 11.2f, 0.05f, 0.05f)
-        sh.setMaterial(0.0f, 0.82f, 0.96f, roughness = 0.35f, emissiveB = 0.22f)
-        drawBox(sh, stack, vpMatrix, 0f, 0.68f, -3.2f, 11.2f, 0.05f, 0.05f)
-
-        drawSkyline(sh, stack, vpMatrix, 0.07f, 0.08f, 0.18f)
+        // Blue steel oil drums (left & center-right, matching Image 2)
+        sh.setMaterial(0.14f, 0.38f, 0.68f, roughness = 0.38f, metallic = 0.65f)
+        for (bx in floatArrayOf(-4.2f, -3.45f, 2.4f)) {
+            drawCylinder(sh, stack, vpMatrix, bx, 0.54f, -3.8f, 0.62f, 1.08f, 0.62f)
+        }
+        // Wooden shipping crates
+        sh.setMaterial(0.62f, 0.42f, 0.24f, roughness = 0.86f)
+        drawBox(sh, stack, vpMatrix, 4.2f, 0.52f, -3.65f, 1.1f, 1.04f, 1.0f)
+        drawBox(sh, stack, vpMatrix, 5.25f, 0.40f, -3.55f, 0.85f, 0.80f, 0.85f)
+        drawBox(sh, stack, vpMatrix, 4.4f, 1.38f, -3.70f, 0.76f, 0.68f, 0.76f)
+        // Roadside lush green trees peeking over the courtyard wall
+        sh.setMaterial(0.18f, 0.52f, 0.18f, roughness = 0.85f)
+        for (tx in floatArrayOf(-6.2f, -1.8f, 3.6f, 6.8f)) {
+            drawSphere(sh, stack, vpMatrix, tx, 4.2f, -5.8f, 2.8f, 2.2f, 2.0f)
+        }
+        // Warm sunlit Dhaka apartment buildings in background
+        drawSkyline(sh, stack, vpMatrix, 0.70f, 0.66f, 0.58f)
     }
 
     private fun drawRooftopProps(sh: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, t: Float) {

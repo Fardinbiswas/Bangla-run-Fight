@@ -183,7 +183,7 @@ private class FightingArenaRenderer(
         ar.drawArena(sh, stack, vpMatrix, arenaTheme, elapsedTime)
 
         // Draw Player Fighter
-        val pState = mapFighterState(p.state)
+        val pState = mapFighterState(p)
         val pProgress = computeActionProgress(p)
         val pPose = playerAnimator.updateAndEvaluate(
             state = pState,
@@ -198,7 +198,7 @@ private class FightingArenaRenderer(
         drawCombatVfx(sh, p, pWorldX, pWorldY, pScale)
 
         // Draw Opponent Fighter
-        val oState = mapFighterState(o.state)
+        val oState = mapFighterState(o)
         val oProgress = computeActionProgress(o)
         val oPose = opponentAnimator.updateAndEvaluate(
             state = oState,
@@ -325,29 +325,38 @@ private class FightingArenaRenderer(
         }
     }
 
-    private fun mapFighterState(state: FighterState): CharacterAnimState = when (state) {
-        FighterState.IDLE -> CharacterAnimState.IDLE
-        FighterState.WALKING -> CharacterAnimState.WALKING
-        FighterState.JUMPING -> CharacterAnimState.JUMPING
-        FighterState.DUCKING -> CharacterAnimState.SLIDING
-        FighterState.PUNCHING -> CharacterAnimState.PUNCHING
-        FighterState.STRONG_PUNCH -> CharacterAnimState.STRONG_PUNCH
-        FighterState.UPPERCUT -> CharacterAnimState.UPPERCUT
-        FighterState.HOOK_LEFT -> CharacterAnimState.HOOK_LEFT
-        FighterState.HOOK_RIGHT -> CharacterAnimState.HOOK_RIGHT
-        FighterState.KICKING -> CharacterAnimState.KICKING
-        FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK
-        FighterState.ROUNDHOUSE_KICK -> CharacterAnimState.ROUNDHOUSE_KICK
-        FighterState.HEAVY_KICK -> CharacterAnimState.HEAVY_KICK
-        FighterState.BLOCKING -> CharacterAnimState.BLOCKING
-        FighterState.DODGING -> CharacterAnimState.DODGING
-        FighterState.COUNTERING -> CharacterAnimState.COUNTERING
-        FighterState.SPECIAL -> CharacterAnimState.SPECIAL_BEAM
-        FighterState.HURT -> CharacterAnimState.HURT
-        FighterState.STAGGERED -> CharacterAnimState.STAGGERING
-        FighterState.RECOVERING -> CharacterAnimState.RECOVERING
-        FighterState.KO -> CharacterAnimState.FALLING
-        FighterState.VICTORY -> CharacterAnimState.VICTORY
+    private fun mapFighterState(f: Fighter): CharacterAnimState {
+        // Airborne attacks become dynamic flying side kick (Image 2!)
+        if (f.y > 14f && (f.state == FighterState.KICKING || f.state == FighterState.HEAVY_KICK ||
+                f.state == FighterState.FRONT_KICK || f.state == FighterState.ROUNDHOUSE_KICK ||
+                f.state == FighterState.STRONG_PUNCH || f.state == FighterState.PUNCHING)
+        ) {
+            return CharacterAnimState.JUMP_ATTACK
+        }
+        return when (f.state) {
+            FighterState.IDLE -> CharacterAnimState.IDLE
+            FighterState.WALKING -> CharacterAnimState.WALKING
+            FighterState.JUMPING -> CharacterAnimState.JUMPING
+            FighterState.DUCKING -> CharacterAnimState.SLIDING
+            FighterState.PUNCHING -> CharacterAnimState.PUNCHING
+            FighterState.STRONG_PUNCH -> CharacterAnimState.STRONG_PUNCH
+            FighterState.UPPERCUT -> CharacterAnimState.UPPERCUT
+            FighterState.HOOK_LEFT -> CharacterAnimState.HOOK_LEFT
+            FighterState.HOOK_RIGHT -> CharacterAnimState.HOOK_RIGHT
+            FighterState.KICKING -> CharacterAnimState.KICKING
+            FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK
+            FighterState.ROUNDHOUSE_KICK -> if (f.id == "riya" || f.id == "fardin" || f.id == "afifa") CharacterAnimState.SPINNING_KICK else CharacterAnimState.ROUNDHOUSE_KICK
+            FighterState.HEAVY_KICK -> CharacterAnimState.HEAVY_KICK
+            FighterState.BLOCKING -> CharacterAnimState.BLOCKING
+            FighterState.DODGING -> CharacterAnimState.DODGING
+            FighterState.COUNTERING -> CharacterAnimState.COUNTERING
+            FighterState.SPECIAL -> CharacterAnimState.SPECIAL_BEAM
+            FighterState.HURT -> CharacterAnimState.HURT
+            FighterState.STAGGERED -> CharacterAnimState.STAGGERING
+            FighterState.RECOVERING -> CharacterAnimState.RECOVERING
+            FighterState.KO -> CharacterAnimState.FALLING
+            FighterState.VICTORY -> CharacterAnimState.VICTORY
+        }
     }
 
     private fun computeActionProgress(f: Fighter): Float {

@@ -136,7 +136,7 @@ private class CityRunRenderer(
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
         aspectRatio = width.toFloat() / height.coerceAtLeast(1)
-        Matrix.perspectiveM(projMatrix, 0, 52f, aspectRatio, 0.25f, 120f)
+        Matrix.perspectiveM(projMatrix, 0, if (aspectRatio < 0.75f) 56f else 50f, aspectRatio, 0.25f, 125f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -174,7 +174,11 @@ private class CityRunRenderer(
         val targetCamY = 3.25f + playerWorldY * 0.72f
         smoothCamY += (targetCamY - smoothCamY) * camLerp
 
-        val camZ = if (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.JETPACK) 5.85f else 5.35f
+        val camZ = if (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.JETPACK) {
+            if (aspectRatio < 0.75f) 6.35f else 5.85f
+        } else {
+            if (aspectRatio < 0.75f) 5.85f else 5.35f
+        }
         Matrix.setLookAtM(
             viewMatrix, 0,
             smoothCamX, smoothCamY, camZ,

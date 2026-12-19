@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -53,11 +54,29 @@ class AudioManager(val context: Context) {
         @Volatile private var lastSpeechTimestamp = 0L
         private val ttsInitLock = Any()
 
+        private val BENGALI_RAW_KEYS = mapOf(
+            "দৌড়া পাগলা, দৌড়া!" to "bn_run_start",
+            "দৌড়া পাগলা দৌড়া!" to "bn_run_start",
+            "আরও জোরে দৌড়াও!" to "bn_run_faster",
+            "আরও জোরে!" to "bn_run_faster",
+            "সামনে বাধা! সাবধান!" to "bn_run_danger",
+            "কয়েনগুলো সংগ্রহ করো!" to "bn_run_coins",
+            "ওভি কুত্তা পায়ে কামড় দিয়েছে" to "bn_ovi_bite",
+            "মার! আরও জোরে মার!" to "bn_fight_attack",
+            "সাবধান! শত্রু আক্রমণ করছে!" to "bn_fight_danger",
+            "দারুণ! দুর্দান্ত আঘাত!" to "bn_fight_great",
+            "শত্রুকে শেষ করে দাও!" to "bn_fight_finish",
+            "জিতে গেছিস!" to "bn_fight_win"
+        )
+
         private val BENGALI_PHONETIC_FALLBACK = mapOf(
             "দৌড়া পাগলা দৌড়া!" to "Dowra pagla dowra!",
-            "দৌড়া পাগলা, দৌড়া!" to "Dowra pagla dowra!",
+            "দৌড়া পাগলা, দৌড়া!" to "Dowra pagla, dowra!",
+            "আরও জোরে দৌড়াও!" to "Aaro jore dowrao!",
             "আরও জোরে!" to "Aaro jore!",
+            "সামনে বাধা! সাবধান!" to "Shamne badha! Shabdhan!",
             "সামনে গাড়ি!" to "Shamne gari!",
+            "কয়েনগুলো সংগ্রহ করো!" to "Coin gulo shongroho koro!",
             "কয়েন ধর!" to "Coin dhor!",
             "বাইক নিয়ে দে!" to "Bike niye de!",
             "সাইকেল চালা!" to "Cycle chala!",
@@ -67,7 +86,10 @@ class AudioManager(val context: Context) {
             "মার!" to "Maar!",
             "মার! আরও জোরে মার!" to "Maar! Aaro jore maar!",
             "আরও জোরে মার!" to "Aaro jore maar!",
+            "সাবধান! শত্রু আক্রমণ করছে!" to "Shabdhan! Shotru akromon korche!",
+            "দারুণ! দুর্দান্ত আঘাত!" to "Darun! Durdanto aghat!",
             "দারুণ চাল!" to "Darun chaal!",
+            "শত্রুকে শেষ করে দাও!" to "Shotruke shesh kore dao!",
             "ব্লক কর!" to "Block kor!",
             "কিক মার!" to "Kick maar!",
             "স্পেশাল অ্যাটাক!" to "Special attack!",
@@ -95,6 +117,42 @@ class AudioManager(val context: Context) {
             "গ্রামে দৌড়া!" to "Grame dowra!"
         )
 
+        /**
+         * Attempts to play a bundled human-recorded Bangladeshi Bengali audio clip
+         * from `app/src/main/res/raw/<clipName>.mp3|.ogg|.wav` if present.
+         * Returns true if played; false falls back to best available Bengali TTS voice.
+         */
+        private fun tryPlayRecordedClip(context: Context, text: String, volume: Float): Boolean {
+            val rawName = BENGALI_RAW_KEYS[text] ?: return false
+            val resId = context.resources.getIdentifier(rawName, "raw", context.packageName)
+            if (resId == 0) return false
+            return try {
+                val mp = MediaPlayer.create(context, resId) ?: return false
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                val v = volume.coerceIn(0f, 1f)
+                mp.setVolume(v, v)
+                mp.setOnCompletionListener { player ->
+                    bgmDuckMultiplier = 1.0f
+                    try { player.release() } catch (_: Exception) {}
+                }
+                mp.setOnErrorListener { player, _, _ ->
+                    bgmDuckMultiplier = 1.0f
+                    try { player.release() } catch (_: Exception) {}
+                    true
+                }
+                bgmDuckMultiplier = 0.25f
+                mp.start()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun initSharedTts(context: Context) {
             if (sharedTts != null) return
             synchronized(ttsInitLock) {
@@ -105,8 +163,9 @@ class AudioManager(val context: Context) {
                             if (status == TextToSpeech.SUCCESS) {
                                 val tts = sharedTts
                                 try {
-                                    tts?.setSpeechRate(0.95f)
-                                    tts?.setPitch(1.04f)
+                                    // Natural human speaking rhythm and un-distorted pitch
+                                    tts?.setSpeechRate(0.96f)
+                                    tts?.setPitch(1.00f)
                                     tts?.setAudioAttributes(
                                         AudioAttributes.Builder()
                                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -115,19 +174,44 @@ class AudioManager(val context: Context) {
                                     )
                                 } catch (_: Exception) {}
 
-                                val candidates = listOf(
-                                    Locale.forLanguageTag("bn-BD"),
-                                    Locale.forLanguageTag("bn-IN"),
-                                    Locale.forLanguageTag("bn")
-                                )
+                                // Prefer the highest-quality Bangladeshi Bengali (bn-BD) neural/network/local voice
                                 var foundBengali = false
-                                for (loc in candidates) {
-                                    val avail = tts?.isLanguageAvailable(loc) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                                    if (avail >= TextToSpeech.LANG_AVAILABLE) {
-                                        val res = tts?.setLanguage(loc)
-                                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                try {
+                                    val voices = tts?.voices
+                                    if (!voices.isNullOrEmpty()) {
+                                        val bestBn = voices
+                                            .filter { v ->
+                                                val lang = v.locale?.language?.lowercase() ?: ""
+                                                lang == "bn"
+                                            }
+                                            .maxByOrNull { v ->
+                                                val countryScore = if (v.locale?.country?.equals("BD", true) == true) 100 else 60
+                                                val qualityScore = v.quality
+                                                val latencyBonus = if (!v.isNetworkConnectionRequired) 15 else 0
+                                                val neuralBonus = if (v.name.lowercase().contains("neural") || v.name.lowercase().contains("wavenet")) 25 else 0
+                                                countryScore + qualityScore + latencyBonus + neuralBonus
+                                            }
+                                        if (bestBn != null) {
+                                            tts?.voice = bestBn
                                             foundBengali = true
-                                            break
+                                        }
+                                    }
+                                } catch (_: Exception) {}
+
+                                if (!foundBengali) {
+                                    val candidates = listOf(
+                                        Locale.forLanguageTag("bn-BD"),
+                                        Locale.forLanguageTag("bn-IN"),
+                                        Locale.forLanguageTag("bn")
+                                    )
+                                    for (loc in candidates) {
+                                        val avail = tts?.isLanguageAvailable(loc) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                                        if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                                            val res = tts?.setLanguage(loc)
+                                            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                                foundBengali = true
+                                                break
+                                            }
                                         }
                                     }
                                 }
@@ -143,6 +227,7 @@ class AudioManager(val context: Context) {
                                     override fun onDone(utteranceId: String?) {
                                         bgmDuckMultiplier = 1.0f
                                     }
+                                    @Suppress("OVERRIDE_DEPRECATION")
                                     @Deprecated("Deprecated in Java")
                                     override fun onError(utteranceId: String?) {
                                         bgmDuckMultiplier = 1.0f
@@ -195,6 +280,8 @@ class AudioManager(val context: Context) {
 
         fun speak(context: Context, text: String, isMuted: Boolean, volume: Float = 1.0f) {
             if (isMuted || volume <= 0.01f) return
+            // Prioritize bundled human-recorded Bangladeshi Bengali clip when available
+            if (tryPlayRecordedClip(context, text, volume)) return
             initSharedTts(context)
             if (isTtsReady) {
                 speakNow(text, volume)
@@ -218,13 +305,18 @@ class AudioManager(val context: Context) {
     }
 
     fun speakBangla(text: String) {
-        if (isSoundMuted()) return
+        if (isSoundMuted() || !isVoiceAnnouncementsEnabled()) return
         val voiceVol = getVoiceVolume()
         if (voiceVol <= 0.01f) return
         duckBgmForSpeech(2200L)
         sharedScope.launch(Dispatchers.Main) {
             speak(appContext, text, false, voiceVol)
         }
+    }
+
+    fun isVoiceAnnouncementsEnabled(): Boolean = prefs.getBoolean("voice_announcements_enabled", true)
+    fun setVoiceAnnouncementsEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean("voice_announcements_enabled", enabled) }
     }
 
     fun isMusicMuted(): Boolean = prefs.getBoolean("music_muted", false)
