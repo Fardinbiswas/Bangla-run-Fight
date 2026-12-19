@@ -56,7 +56,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         scale: Float,
         isHurtFlash: Boolean = false,
         showFardinAura: Boolean = false,
-        animTime: Float = 0f
+        animTime: Float = 0f,
+        attackStateName: String = "IDLE",
+        actionProgress: Float = 0.5f
     ) {
         val isFardin = fighter.id == "fardin"
         val isRiya = fighter.id == "riya"
@@ -275,7 +277,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
                 fighter.state != com.example.friendsfight.game.FighterState.WALKING &&
                 fighter.state != com.example.friendsfight.game.FighterState.BLOCKING &&
                 fighter.state != com.example.friendsfight.game.FighterState.KO &&
-                fighter.state != com.example.friendsfight.game.FighterState.VICTORY
+                fighter.state != com.example.friendsfight.game.FighterState.VICTORY,
+            attackStateName = attackStateName,
+            actionProgress = actionProgress
         )
 
         stack.pop() // end spine
@@ -329,49 +333,93 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             stack.pop()
 
             // Black pupil
-            shader.setMaterial(0.02f, 0.02f, 0.02f, roughness = 0.08f)
+            shader.setMaterial(0.02f, 0.02f, 0.02f, roughness = 0.06f)
             stack.push()
             stack.translate(ex, eyeY, eyeZ + 0.009f)
             stack.scale(0.007f, 0.007f, 0.005f)
             unitSphere.draw(shader, stack, vpMatrix)
             stack.pop()
 
-            // Sculpted 3D eyebrow
-            shader.setMaterial(fighter.hairColor.red, fighter.hairColor.green, fighter.hairColor.blue, roughness = 0.7f)
+            // Specular catchlight glint inside iris for lifelike eyes
+            shader.setMaterial(1f, 1f, 1f, roughness = 0.05f, emissiveR = 0.72f, emissiveG = 0.72f, emissiveB = 0.72f)
             stack.push()
-            stack.translate(ex, eyeY + 0.019f, eyeZ + 0.006f)
-            stack.rotate(side * -7f, 0f, 0f, 1f)
-            stack.scale(0.032f, if (isFemale) 0.006f else 0.009f, 0.010f)
+            stack.translate(ex + side * 0.003f, eyeY + 0.003f, eyeZ + 0.0115f)
+            stack.scale(0.0032f, 0.0032f, 0.0022f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Upper & lower 3D eyelids framing each eyeball
+            shader.setMaterial(
+                fighter.skinTone.red * 0.88f, fighter.skinTone.green * 0.84f, fighter.skinTone.blue * 0.82f,
+                roughness = 0.56f
+            )
+            stack.push()
+            stack.translate(ex, eyeY + 0.0072f, eyeZ + 0.0042f)
+            stack.rotate(side * -5f, 0f, 0f, 1f)
+            stack.scale(0.025f, 0.0042f, 0.011f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+            stack.push()
+            stack.translate(ex, eyeY - 0.0070f, eyeZ + 0.0038f)
+            stack.scale(0.022f, 0.0030f, 0.010f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+
+            // Curved 2-segment sculpted 3D eyebrow (inner arch + outer tail)
+            shader.setMaterial(fighter.hairColor.red, fighter.hairColor.green, fighter.hairColor.blue, roughness = 0.68f)
+            stack.push()
+            stack.translate(ex - side * 0.007f, eyeY + 0.0195f, eyeZ + 0.0068f)
+            stack.rotate(side * 6f, 0f, 0f, 1f)
+            stack.scale(0.019f, if (isFemale) 0.0055f else 0.0082f, 0.009f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+            stack.push()
+            stack.translate(ex + side * 0.010f, eyeY + 0.0175f, eyeZ + 0.0052f)
+            stack.rotate(side * -14f, 0f, 0f, 1f)
+            stack.scale(0.017f, if (isFemale) 0.0042f else 0.0065f, 0.008f)
             unitCube.draw(shader, stack, vpMatrix)
             stack.pop()
 
             // Upper eyelid crease / eyeliner for Riya & female fighters
             if (isFemale) {
-                shader.setMaterial(0.06f, 0.05f, 0.06f, roughness = 0.4f)
+                shader.setMaterial(0.05f, 0.04f, 0.05f, roughness = 0.36f)
                 stack.push()
-                stack.translate(ex, eyeY + 0.008f, eyeZ + 0.005f)
-                stack.scale(0.026f, 0.004f, 0.010f)
+                stack.translate(ex, eyeY + 0.0085f, eyeZ + 0.0055f)
+                stack.scale(0.026f, 0.0034f, 0.010f)
                 unitCube.draw(shader, stack, vpMatrix)
                 stack.pop()
             }
         }
 
-        // Sculpted 3D upper & lower lips
+        // Subtle sculpted nose tip shading & cupid's-bow lips
+        val noseY = if (isFemale) 0.088f else 0.092f
+        val noseZ = if (isFemale) 0.112f else 0.118f
+        shader.setMaterial(fighter.skinTone.red * 0.94f, fighter.skinTone.green * 0.88f, fighter.skinTone.blue * 0.86f, roughness = 0.44f)
+        stack.push()
+        stack.translate(0f, noseY, noseZ)
+        stack.scale(if (isFemale) 0.020f else 0.024f, 0.016f, 0.018f)
+        unitSphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+
         val lipY = if (isFemale) 0.056f else 0.058f
         val lipZ = if (isFemale) 0.095f else 0.100f
         if (isFemale) {
-            shader.setMaterial(0.72f, 0.28f, 0.30f, roughness = 0.38f)
+            shader.setMaterial(0.74f, 0.28f, 0.32f, roughness = 0.32f)
         } else {
-            shader.setMaterial(0.60f, 0.34f, 0.32f, roughness = 0.50f)
+            shader.setMaterial(0.60f, 0.34f, 0.32f, roughness = 0.46f)
+        }
+        // Cupid's-bow twin upper lip lobes
+        for (ls in floatArrayOf(-1f, 1f)) {
+            stack.push()
+            stack.translate(ls * 0.008f, lipY + 0.004f, lipZ + 0.001f)
+            stack.rotate(ls * -10f, 0f, 0f, 1f)
+            stack.scale(if (isFemale) 0.024f else 0.026f, 0.0085f, 0.014f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
         }
         stack.push()
-        stack.translate(0f, lipY + 0.004f, lipZ)
-        stack.scale(if (isFemale) 0.038f else 0.042f, 0.009f, 0.014f)
-        unitSphere.draw(shader, stack, vpMatrix)
-        stack.pop()
-        stack.push()
         stack.translate(0f, lipY - 0.004f, lipZ - 0.001f)
-        stack.scale(if (isFemale) 0.034f else 0.038f, 0.009f, 0.013f)
+        stack.scale(if (isFemale) 0.034f else 0.038f, 0.0095f, 0.013f)
         unitSphere.draw(shader, stack, vpMatrix)
         stack.pop()
     }
@@ -390,7 +438,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         weaponId: String? = null,
         weaponLevel: Int = 0,
         animTime: Float = 0f,
-        isSwinging: Boolean = false
+        isSwinging: Boolean = false,
+        attackStateName: String = "IDLE",
+        actionProgress: Float = 0.5f
     ) {
         val hipX = if (isLeft) 0.095f else -0.095f
         val sideSign = if (isLeft) 1f else -1f
@@ -489,7 +539,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         weaponId: String? = null,
         weaponLevel: Int = 0,
         animTime: Float = 0f,
-        isSwinging: Boolean = false
+        isSwinging: Boolean = false,
+        attackStateName: String = "IDLE",
+        actionProgress: Float = 0.5f
     ) {
         val sideSign = if (isLeft) 1f else -1f
         val isShortSleeve = isRiya || !isFardin // Riya wears short-sleeve jersey; Fardin wears long track jacket
@@ -570,7 +622,10 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
 
         // Genuine 3D Equipped Weapon attached to right hand joint
         if (!isLeft && !weaponId.isNullOrBlank()) {
-            weaponRenderer.drawEquippedWeapon(shader, stack, vpMatrix, weaponId, weaponLevel, animTime, isSwinging)
+            weaponRenderer.drawEquippedWeapon(
+                shader, stack, vpMatrix, weaponId, weaponLevel,
+                animTime, isSwinging, attackStateName, actionProgress
+            )
         }
 
         stack.pop()
@@ -586,11 +641,19 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         scale: Float
     ) {
         val hFactor = (1f - (heightAboveGround / 2.2f)).coerceIn(0.32f, 1f)
-        val r = 0.42f * scale * hFactor
+        val r = 0.44f * scale * hFactor
+        // Soft wide outer penumbra ring
         stack.push()
-        stack.translate(x, 0.008f, z)
-        stack.scale(r, 0.005f, r * 0.78f)
-        shader.setMaterial(0.02f, 0.02f, 0.04f, a = 0.48f * hFactor, roughness = 1f)
+        stack.translate(x, 0.006f, z)
+        stack.scale(r * 1.42f, 0.004f, r * 1.05f)
+        shader.setMaterial(0.02f, 0.02f, 0.04f, a = 0.24f * hFactor, roughness = 1f)
+        unitSphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+        // Crisp darker ground contact core directly under shoes
+        stack.push()
+        stack.translate(x, 0.009f, z)
+        stack.scale(r * 0.92f, 0.004f, r * 0.72f)
+        shader.setMaterial(0.01f, 0.01f, 0.03f, a = 0.54f * hFactor, roughness = 1f)
         unitSphere.draw(shader, stack, vpMatrix)
         stack.pop()
     }

@@ -51,11 +51,13 @@ fun CampaignMapScreen(
     onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("friends_fight_prefs", android.content.Context.MODE_PRIVATE) }
     val repository = remember { LevelRepository(context) }
     var maxUnlocked by remember { mutableIntStateOf(repository.getMaxUnlockedLevel()) }
     var totalCoins by remember { mutableIntStateOf(repository.getTotalCoins()) }
     var selectedChapter by remember { mutableStateOf(ChapterInfo.forLevel(maxUnlocked)) }
     var showAchievements by remember { mutableStateOf(false) }
+    var chapterIntroToShow by remember { mutableStateOf<ChapterInfo?>(null) }
 
     LaunchedEffect(Unit) {
         repository.evaluateAndAwardAchievements()
@@ -63,7 +65,19 @@ fun CampaignMapScreen(
         totalCoins = repository.getTotalCoins()
     }
 
+    LaunchedEffect(selectedChapter, maxUnlocked) {
+        val unlocked = maxUnlocked >= selectedChapter.startLevel
+        val key = "seen_chapter_intro_${selectedChapter.chapterNumber}"
+        if (unlocked && selectedChapter.chapterNumber > 1 && !prefs.getBoolean(key, false)) {
+            chapterIntroToShow = selectedChapter
+            prefs.edit().putBoolean(key, true).apply()
+        }
+    }
+
     val levels = remember(selectedChapter) { repository.getLevelsForChapter(selectedChapter) }
+    val worldThemes = remember(selectedChapter) {
+        ArenaTheme.entries.filter { it.worldNumber == selectedChapter.chapterNumber }
+    }
     var focusedLevel by remember(selectedChapter) {
         mutableStateOf(levels.firstOrNull { it.levelNumber == maxUnlocked } ?: levels.first())
     }
@@ -72,50 +86,99 @@ fun CampaignMapScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Lush scenic Bangladeshi countryside gradient + stylized river, hills & winding path backdrop (Image 2 bottom-left)
+        // Distinct world-themed backdrop switching live with the selected chapter (Worlds 1..6)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1976D2), Color(0xFF4FC3F7), Color(0xFF2E7D32), Color(0xFF1B5E20)),
-                    startY = 0f, endY = h
-                )
-            )
-            // Soft distant green hills
+            val skyGradient = when (selectedChapter.chapterNumber) {
+                1 -> listOf(Color(0xFF4A2545), Color(0xFFD96B43), Color(0xFFF6A254), Color(0xFF2B4C2C)) // Sunset Dhaka harbor & green riverside
+                2 -> listOf(Color(0xFF0E1D33), Color(0xFF1F3B5C), Color(0xFF3E4C5E), Color(0xFF1C242B)) // Elite steel headquarters & stadium night
+                3 -> listOf(Color(0xFF0B1026), Color(0xFF1D1B4B), Color(0xFF006064), Color(0xFF0A192F)) // Alien invasion sky & neon horizon
+                4 -> listOf(Color(0xFF0B1E12), Color(0xFF1B3A24), Color(0xFF2D471F), Color(0xFF10190E)) // Primal dark jungle & misty swamp
+                5 -> listOf(Color(0xFF1E081C), Color(0xFF521226), Color(0xFFB7361E), Color(0xFF21080B)) // Volcanic alien/monster legion
+                else -> listOf(Color(0xFF090418), Color(0xFF1E0B42), Color(0xFF4A148C), Color(0xFF120624)) // Cosmic final boss dimension
+            }
+            drawRect(brush = Brush.verticalGradient(colors = skyGradient, startY = 0f, endY = h))
+
+            val terrainColor = when (selectedChapter.chapterNumber) {
+                1 -> Color(0xFF2C6B2F).copy(alpha = 0.72f)
+                2 -> Color(0xFF263238).copy(alpha = 0.85f)
+                3 -> Color(0xFF14213D).copy(alpha = 0.84f)
+                4 -> Color(0xFF132A13).copy(alpha = 0.88f)
+                5 -> Color(0xFF3E0A14).copy(alpha = 0.85f)
+                else -> Color(0xFF190A2E).copy(alpha = 0.86f)
+            }
             val hills = Path().apply {
-                moveTo(0f, h * 0.42f)
+                moveTo(0f, h * 0.44f)
                 cubicTo(w * 0.25f, h * 0.22f, w * 0.55f, h * 0.44f, w * 0.80f, h * 0.24f)
                 cubicTo(w * 0.90f, h * 0.18f, w * 0.96f, h * 0.26f, w, h * 0.28f)
                 lineTo(w, h); lineTo(0f, h); close()
             }
-            drawPath(hills, color = Color(0xFF2C6B2F).copy(alpha = 0.72f))
-            // Scenic river ribbon
-            val river = Path().apply {
-                moveTo(w * 0.62f, h * 0.34f)
-                cubicTo(w * 0.54f, h * 0.56f, w * 0.84f, h * 0.68f, w * 0.68f, h)
-                lineTo(w * 0.82f, h)
-                cubicTo(w * 0.96f, h * 0.66f, w * 0.64f, h * 0.54f, w * 0.70f, h * 0.34f)
-                close()
+            drawPath(hills, color = terrainColor)
+
+            // Chapter-unique iconic landmarks
+            when (selectedChapter.chapterNumber) {
+                1 -> {
+                    val river = Path().apply {
+                        moveTo(w * 0.62f, h * 0.34f)
+                        cubicTo(w * 0.54f, h * 0.56f, w * 0.84f, h * 0.68f, w * 0.68f, h)
+                        lineTo(w * 0.82f, h)
+                        cubicTo(w * 0.96f, h * 0.66f, w * 0.64f, h * 0.54f, w * 0.70f, h * 0.34f)
+                        close()
+                    }
+                    drawPath(river, color = Color(0xFFFFB74D).copy(alpha = 0.42f))
+                    val mx = w * 0.72f; val my = h * 0.26f
+                    drawRect(Color.White.copy(alpha = 0.32f), topLeft = Offset(mx - 12f, my - 34f), size = androidx.compose.ui.geometry.Size(5f, 38f))
+                    drawRect(Color.White.copy(alpha = 0.32f), topLeft = Offset(mx - 2f, my - 46f), size = androidx.compose.ui.geometry.Size(6f, 50f))
+                    drawRect(Color.White.copy(alpha = 0.32f), topLeft = Offset(mx + 10f, my - 34f), size = androidx.compose.ui.geometry.Size(5f, 38f))
+                }
+                2 -> {
+                    // Stadium floodlight towers & steel girders
+                    for (fx in floatArrayOf(0.18f, 0.82f)) {
+                        drawRect(Color(0xFF90A4AE).copy(alpha = 0.40f), topLeft = Offset(w * fx, h * 0.14f), size = androidx.compose.ui.geometry.Size(8f, h * 0.36f))
+                        drawCircle(Color(0xFFFFF59D).copy(alpha = 0.32f), radius = 34f, center = Offset(w * fx + 4f, h * 0.14f))
+                    }
+                }
+                3 -> {
+                    // Hovering alien saucer + cyan tractor beam
+                    drawOval(Color(0xFF00E5FF).copy(alpha = 0.18f), topLeft = Offset(w * 0.62f, h * 0.14f), size = androidx.compose.ui.geometry.Size(170f, 34f))
+                    drawRect(Color(0xFF00E5FF).copy(alpha = 0.12f), topLeft = Offset(w * 0.67f, h * 0.18f), size = androidx.compose.ui.geometry.Size(70f, h * 0.38f))
+                }
+                4 -> {
+                    // Glowing moon & fireflies in dark primal jungle
+                    drawCircle(Color(0xFFB2FF59).copy(alpha = 0.25f), radius = 42f, center = Offset(w * 0.78f, h * 0.18f))
+                    for (i in 0..10) {
+                        drawCircle(Color(0xFF76FF03).copy(alpha = 0.35f), radius = 4f, center = Offset(w * (0.1f + i * 0.08f), h * (0.30f + (i % 3) * 0.16f)))
+                    }
+                }
+                5 -> {
+                    // Volcanic caldera glow & floating embers
+                    drawCircle(Color(0xFFFF5722).copy(alpha = 0.28f), radius = 68f, center = Offset(w * 0.22f, h * 0.28f))
+                    for (i in 0..9) {
+                        drawCircle(Color(0xFFFF9100).copy(alpha = 0.45f), radius = 3.5f, center = Offset(w * (0.08f + i * 0.09f), h * (0.20f + (i % 4) * 0.12f)))
+                    }
+                }
+                else -> {
+                    // Ringed cosmic planet & starfield
+                    drawCircle(Color(0xFF7C4DFF).copy(alpha = 0.35f), radius = 56f, center = Offset(w * 0.76f, h * 0.22f))
+                    drawOval(Color(0xFFFFD700).copy(alpha = 0.40f), topLeft = Offset(w * 0.66f, h * 0.20f), size = androidx.compose.ui.geometry.Size(170f, 24f), style = Stroke(width = 4f))
+                    for (i in 0..18) {
+                        drawCircle(Color.White.copy(alpha = 0.55f), radius = 2.2f, center = Offset(w * ((i * 53 % 100) / 100f), h * ((i * 29 % 45) / 100f)))
+                    }
+                }
             }
-            drawPath(river, color = Color(0xFF29B6F6).copy(alpha = 0.62f))
-            // Decorative golden winding campaign road
+
+            // Winding glowing campaign route path
             val road = Path().apply {
                 moveTo(w * 0.08f, h * 0.82f)
                 cubicTo(w * 0.30f, h * 0.45f, w * 0.60f, h * 0.90f, w * 0.92f, h * 0.46f)
             }
-            drawPath(road, color = Color(0xFF546E7A).copy(alpha = 0.38f), style = Stroke(width = 36f))
+            drawPath(road, color = selectedChapter.themeColor.copy(alpha = 0.24f), style = Stroke(width = 36f))
             drawPath(
                 road,
-                color = Color(0xFFFFD54F).copy(alpha = 0.45f),
+                color = selectedChapter.themeColor.copy(alpha = 0.65f),
                 style = Stroke(width = 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 16f)))
             )
-            // Subtle stylized skyline / Shaheed Minar silhouette accent in distance
-            val mx = w * 0.72f
-            val my = h * 0.26f
-            drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(mx - 12f, my - 34f), size = androidx.compose.ui.geometry.Size(5f, 38f))
-            drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(mx - 2f, my - 46f), size = androidx.compose.ui.geometry.Size(6f, 50f))
-            drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(mx + 10f, my - 34f), size = androidx.compose.ui.geometry.Size(5f, 38f))
         }
 
         Column(
@@ -197,6 +260,35 @@ fun CampaignMapScreen(
                     }
                     IconButton(onClick = onFreeBattleClick, modifier = Modifier.size(32.dp).background(Color(0xCCE94560), CircleShape)) {
                         Icon(Icons.Rounded.SportsKabaddi, contentDescription = "Quick Fight", tint = Color.White, modifier = Modifier.size(17.dp))
+                    }
+                }
+            }
+
+            // Compact Sub-Environment Strip showing the 5 distinct zones inside this chapter
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                worldThemes.forEachIndexed { idx, theme ->
+                    val rangeStart = selectedChapter.startLevel + idx * 10
+                    val rangeEnd = rangeStart + 9
+                    val isActiveBand = focusedLevel.arenaTheme == theme
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isActiveBand) selectedChapter.themeColor.copy(alpha = 0.88f) else Color(0xAA0D1B2A),
+                        border = BorderStroke(1.dp, if (isActiveBand) Color.White else selectedChapter.themeColor.copy(alpha = 0.55f)),
+                        modifier = Modifier.clickable {
+                            levels.firstOrNull { it.levelNumber == rangeStart }?.let { focusedLevel = it }
+                        }
+                    ) {
+                        Text(
+                            text = "$rangeStart-$rangeEnd: ${theme.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isActiveBand) Color.Black else Color.White,
+                            fontWeight = if (isActiveBand) FontWeight.ExtraBold else FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
                     }
                 }
             }
@@ -340,6 +432,51 @@ fun CampaignMapScreen(
             achievements = repository.getAchievements(),
             onDismiss = { showAchievements = false }
         )
+    }
+
+    chapterIntroToShow?.let { ch ->
+        Dialog(onDismissRequest = { chapterIntroToShow = null }) {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
+                border = BorderStroke(2.5.dp, ch.themeColor)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "NEW WORLD UNLOCKED!",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFFFD700),
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = ch.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ch.themeColor,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = ch.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "5 Distinct Sub-Arenas • Levels ${ch.startLevel}–${ch.endLevel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF80D8FF)
+                    )
+                    Button(
+                        onClick = { chapterIntroToShow = null },
+                        colors = ButtonDefaults.buttonColors(containerColor = ch.themeColor, contentColor = Color.Black)
+                    ) {
+                        Text("ENTER WORLD", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
     }
 }
 

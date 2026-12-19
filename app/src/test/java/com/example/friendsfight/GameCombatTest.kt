@@ -210,7 +210,7 @@ class GameCombatTest {
         assertEquals(EnemySpecies.CREATURE, finalBoss.species)
         assertEquals(EnemyArchetype.CREATURE_FINAL_BOSS, finalBoss.archetype)
         assertTrue(finalBoss.maxHealth >= 2000f)
-        assertEquals(13, ArenaTheme.entries.size)
+        assertEquals(30, ArenaTheme.entries.size)
     }
 
     @Test

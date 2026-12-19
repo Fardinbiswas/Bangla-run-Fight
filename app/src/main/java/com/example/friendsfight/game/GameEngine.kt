@@ -69,11 +69,13 @@ class GameEngine(
     var roundMessage by mutableStateOf("READY?")
     var winnerText by mutableStateOf("")
 
-    // Bengali Speech Overlay State
+    // Event-Driven Bengali Voice State (NO spam on ordinary hits!)
     var banglaAnnouncementText by mutableStateOf("")
     private var banglaTextTimer = 0f
-    private var consecutivePunchHits = 0
     private var banglaSpeechCooldownTimer = 0f
+    private var firstImpressiveHitAnnounced = false
+    private var lastSpokenPhrase = ""
+    private var superPunchVoiceCooldown = 0f
 
     var isHoldingLeft by mutableStateOf(value = false)
     var isHoldingRight by mutableStateOf(value = false)
@@ -107,17 +109,21 @@ class GameEngine(
     @Volatile var isPaused: Boolean = false
         private set
 
+    private val battleMusicMode: AudioManager.AudioMode
+        get() = if (initialOpponent.isBoss) AudioManager.AudioMode.BOSS_FIGHT else AudioManager.AudioMode.FIGHTING
+
     fun setPaused(paused: Boolean) {
         isPaused = paused
         if (paused) {
             audioManager.pauseBackgroundMusic()
         } else if (matchStatus != MatchStatus.ROUND_OVER) {
-            audioManager.startBackgroundMusic(AudioManager.AudioMode.FIGHTING)
+            audioManager.startBackgroundMusic(battleMusicMode)
         }
     }
 
-    private fun announceBangla(text: String, duration: Float = 2.0f, cooldown: Float = 3.5f, force: Boolean = false) {
-        if (!force && banglaSpeechCooldownTimer > 0f) return
+    private fun announceBangla(text: String, duration: Float = 2.0f, cooldown: Float = 4.5f, force: Boolean = false) {
+        if (!force && (banglaSpeechCooldownTimer > 0f || text == lastSpokenPhrase)) return
+        lastSpokenPhrase = text
         banglaAnnouncementText = text
         banglaTextTimer = duration
         banglaSpeechCooldownTimer = cooldown
@@ -181,18 +187,20 @@ class GameEngine(
         playerActiveSkillIsUltimate = false
         opponentActiveSkillIsUltimate = false
         announcedFinishHim = false
+        firstImpressiveHitAnnounced = false
+        lastSpokenPhrase = ""
+        superPunchVoiceCooldown = 0f
         banglaAnnouncementText = ""
         banglaTextTimer = 0f
-        consecutivePunchHits = 0
         banglaSpeechCooldownTimer = 0f
         isPaused = false
         frameTick++
 
-        audioManager.startBackgroundMusic(AudioManager.AudioMode.FIGHTING)
+        audioManager.startBackgroundMusic(battleMusicMode)
         audioManager.startAmbientSound(arenaTheme.name)
         if (initialOpponent.isBoss) {
             audioManager.playSoundEffect(if (initialOpponent.species == EnemySpecies.CREATURE) "roar" else "boss_intro")
-            announceBangla("সাবধান! বস চলে এসেছে!", duration = 2.4f, cooldown = 3.2f, force = true)
+            announceBangla("সাবধান! বস চলে এসেছে!", duration = 2.2f, cooldown = 4.5f, force = true)
         }
 
         timerJob?.cancel()
@@ -202,7 +210,8 @@ class GameEngine(
                 matchStatus = MatchStatus.FIGHTING
                 roundMessage = "FIGHT!"
                 if (!initialOpponent.isBoss) {
-                    announceBangla("মার! আরও জোরে মার!", duration = 1.8f, cooldown = 3.0f, force = true)
+                    // Subtle match start cue without repeating during combat
+                    announceBangla("মার! আরও জোরে মার!", duration = 1.6f, cooldown = 5.0f, force = true)
                 }
                 delay(750.milliseconds)
                 if (roundMessage == "FIGHT!") {
@@ -259,6 +268,7 @@ class GameEngine(
         if (playerSpecialCooldown > 0f) playerSpecialCooldown = (playerSpecialCooldown - dtReal).coerceAtLeast(0f)
         if (playerUltimateCooldown > 0f) playerUltimateCooldown = (playerUltimateCooldown - dtReal).coerceAtLeast(0f)
         if (opponentSpecialCooldown > 0f) opponentSpecialCooldown = (opponentSpecialCooldown - dtReal).coerceAtLeast(0f)
+        if (superPunchVoiceCooldown > 0f) superPunchVoiceCooldown = (superPunchVoiceCooldown - dtReal).coerceAtLeast(0f)
 
         // Passive Energy Recovery (unique per character + upgrade)
         if (matchStatus == MatchStatus.FIGHTING) {
@@ -582,12 +592,18 @@ class GameEngine(
         if (attackCooldownPlayer > 0f || isAttackingState(player.state)) return
         if (playerCounterWindowTimer > 0f) {
             playerCounterWindowTimer = 0f
-            executeAttack(player, FighterState.COUNTERING, getActionFrames(FighterState.COUNTERING))
+            executeAttack(player, FighterState.COUNTERING, getAdjustedActionFrames(player, FighterState.COUNTERING))
             return
         }
-        val combo = playerSkillSet.punchCombo
-        val move = combo[playerPunchChainStep % combo.size]
-        playerPunchChainStep = (playerPunchChainStep + 1) % combo.size
+        // When a weapon is equipped, ALWAYS execute weapon-specific attack animation (never unarmed punch!)
+        val move = if (!player.equippedWeaponId.isNullOrBlank()) {
+            WeaponCatalog.attackStateFor(player.equippedWeaponId, isHeavy = false)
+        } else {
+            val combo = playerSkillSet.punchCombo
+            combo[playerPunchChainStep % combo.size].also {
+                playerPunchChainStep = (playerPunchChainStep + 1) % combo.size
+            }
+        }
         playerComboChainTimer = 1.15f
         executeAttack(player, move, getAdjustedActionFrames(player, move))
     }
@@ -595,9 +611,18 @@ class GameEngine(
     fun playerStrongPunch() {
         if (matchStatus != MatchStatus.FIGHTING || isPlayerIncapacitated()) return
         if (attackCooldownPlayer > 0f || isAttackingState(player.state)) return
-        val move = if (playerPunchChainStep >= 2) FighterState.UPPERCUT else FighterState.STRONG_PUNCH
+        val move = if (!player.equippedWeaponId.isNullOrBlank()) {
+            WeaponCatalog.attackStateFor(player.equippedWeaponId, isHeavy = true)
+        } else {
+            if (playerPunchChainStep >= 2) FighterState.UPPERCUT else FighterState.STRONG_PUNCH
+        }
         playerPunchChainStep = 0
         executeAttack(player, move, getAdjustedActionFrames(player, move))
+        // Dedicated event-driven announcement for Super Punch (unarmed power punch, cooldown gated)
+        if (player.equippedWeaponId.isNullOrBlank() && superPunchVoiceCooldown <= 0f) {
+            superPunchVoiceCooldown = 6.5f
+            announceBangla("সুপার পাঞ্চ!", duration = 1.6f, cooldown = 4.5f, force = true)
+        }
     }
 
     fun playerKick() {
@@ -691,6 +716,9 @@ class GameEngine(
         val dir = if (attacker.facingRight) 1f else -1f
         val lunge = when (attackState) {
             FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 3.8f * dir
+            FighterState.KNIFE_SLASH -> 4.6f * dir
+            FighterState.STICK_SWING, FighterState.SWORD_SLASH -> 5.0f * dir
+            FighterState.HEAVY_WEAPON_SWING -> 5.6f * dir
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.COUNTERING -> 5.4f * dir
             FighterState.KICKING, FighterState.FRONT_KICK -> 4.6f * dir
             FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> 5.8f * dir
@@ -711,20 +739,19 @@ class GameEngine(
             attackCooldownPlayer = (6f / wSpd).coerceIn(3f, 7f)
             if (attackState == FighterState.SPECIAL) {
                 val activeSkill = if (playerActiveSkillIsUltimate) playerSkillSet.ultimateSkill else playerSkillSet.specialSkill
-                announceBangla(activeSkill.banglaCallout, duration = 2.1f, cooldown = 3.2f, force = true)
-            } else if (attackState == FighterState.KICKING && banglaSpeechCooldownTimer <= 0f && Random.nextFloat() < 0.35f) {
-                announceBangla("কিক মার!", duration = 1.5f, cooldown = 4.5f)
+                announceBangla(activeSkill.banglaCallout, duration = 2.0f, cooldown = 4.2f, force = true)
             }
         } else {
             opponent = updated
             attackCooldownOpponent = (13f - attacker.aiDifficulty * 6f).coerceIn(6f, 13f)
         }
 
-        val hasWeapon = !attacker.equippedWeaponId.isNullOrBlank()
         when (attackState) {
-            FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> audioManager.playSoundEffect(if (hasWeapon) "weapon_swing" else "punch")
+            FighterState.KNIFE_SLASH, FighterState.STICK_SWING, FighterState.SWORD_SLASH, FighterState.HEAVY_WEAPON_SWING ->
+                audioManager.playSoundEffect(WeaponCatalog.swingSfxFor(attacker.equippedWeaponId))
+            FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> audioManager.playSoundEffect("punch")
             FighterState.KICKING, FighterState.FRONT_KICK, FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> audioManager.playSoundEffect("kick")
-            FighterState.STRONG_PUNCH -> audioManager.playSoundEffect(if (hasWeapon) "weapon_swing" else "heavy")
+            FighterState.STRONG_PUNCH -> audioManager.playSoundEffect("heavy")
             FighterState.UPPERCUT -> audioManager.playSoundEffect("uppercut")
             FighterState.COUNTERING -> audioManager.playSoundEffect("counter")
             FighterState.SPECIAL -> audioManager.playSoundEffect(
@@ -739,34 +766,30 @@ class GameEngine(
     }
 
     private fun checkCombatCollisions() {
-        val p = player
-        val o = opponent
-
-        if (isAttackingState(p.state) && !p.hasAppliedHitThisAttack) {
-            val frames = getAdjustedActionFrames(p, p.state)
-            if (p.actionTimer in 2..(frames - 2)) {
-                val dist = abs(p.x - o.x)
-                val range = getAttackRange(p.state, p)
-                val isFacing = if (p.facingRight) o.x >= p.x - 15f else o.x <= p.x + 15f
-                if (dist <= range && isFacing) {
-                    checkAndApplyHit(attacker = p, defender = o)
-                }
-            }
+        checkSingleAttackerHit(player, opponent)
+        if (matchStatus == MatchStatus.FIGHTING) {
+            checkSingleAttackerHit(opponent, player)
         }
+    }
 
-        // Re-read current references in case KO happened
-        val pNow = player
-        val oNow = opponent
-        if (matchStatus == MatchStatus.FIGHTING && isAttackingState(oNow.state) && !oNow.hasAppliedHitThisAttack) {
-            val frames = getAdjustedActionFrames(oNow, oNow.state)
-            if (oNow.actionTimer in 2..(frames - 2)) {
-                val dist = abs(pNow.x - oNow.x)
-                val range = getAttackRange(oNow.state, oNow)
-                val isFacing = if (oNow.facingRight) pNow.x >= oNow.x - 15f else pNow.x <= oNow.x + 15f
-                if (dist <= range && isFacing) {
-                    checkAndApplyHit(attacker = oNow, defender = pNow)
-                }
-            }
+    private fun checkSingleAttackerHit(atk: Fighter, def: Fighter) {
+        if (!isAttackingState(atk.state) || atk.hasAppliedHitThisAttack) return
+        val frames = getAdjustedActionFrames(atk, atk.state)
+        val progress = (1f - (atk.actionTimer.toFloat() / frames.coerceAtLeast(1))).coerceIn(0f, 1f)
+        val dist = abs(atk.x - def.x)
+        val isFacing = if (atk.facingRight) def.x >= atk.x - 15f else def.x <= atk.x + 15f
+        if (!isFacing) return
+
+        // Weapon attacks use the ACTUAL swept weapon blade/tip segment during active swing frames!
+        val hit = if (WeaponCatalog.isWeaponAttackState(atk.state) && !atk.equippedWeaponId.isNullOrBlank()) {
+            val bladeSpan = WeaponCatalog.computeActiveBladeSpan(atk.equippedWeaponId, atk.equippedWeaponLevel, progress, atk.state)
+            bladeSpan != null && dist in bladeSpan.first..bladeSpan.second
+        } else {
+            val range = getAttackRange(atk.state, atk)
+            atk.actionTimer in 2..(frames - 2) && dist <= range
+        }
+        if (hit) {
+            checkAndApplyHit(attacker = atk, defender = def)
         }
     }
 
@@ -776,7 +799,6 @@ class GameEngine(
         if (defender.state == FighterState.DODGING) {
             assignFighters(markedAttacker, defender)
             if (attacker.isPlayer) {
-                consecutivePunchHits = 0
                 playerComboCount = 0
             }
             addHitEffect(defender.x, 155f, "DODGED!", Color(0xFF00E5FF))
@@ -788,7 +810,6 @@ class GameEngine(
             defender.state == FighterState.DUCKING
         ) {
             assignFighters(markedAttacker, defender)
-            if (attacker.isPlayer) consecutivePunchHits = 0
             addHitEffect(defender.x, 150f, "DUCKED!", Color(0xFF00E5FF))
             return
         }
@@ -798,15 +819,16 @@ class GameEngine(
             (defender.state == FighterState.JUMPING || defender.y > 30f)
         ) {
             assignFighters(markedAttacker, defender)
-            if (attacker.isPlayer) consecutivePunchHits = 0
             addHitEffect(defender.x, 150f, "EVADED!", Color(0xFF69F0AE))
             return
         }
 
         if (defender.state == FighterState.BLOCKING) {
-            if (attacker.isPlayer) consecutivePunchHits = 0
             val baseChip = when (attacker.state) {
                 FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 1f
+                FighterState.KNIFE_SLASH -> 2f
+                FighterState.STICK_SWING, FighterState.SWORD_SLASH -> 3f
+                FighterState.HEAVY_WEAPON_SWING -> 4f
                 FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 2f
                 FighterState.KICKING, FighterState.FRONT_KICK -> 2f
                 FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> 3f
@@ -844,6 +866,10 @@ class GameEngine(
         val baseMoveDamage = when (attacker.state) {
             FighterState.PUNCHING -> CombatBalanceConfig.normalPunchDamage
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> CombatBalanceConfig.hookDamage
+            FighterState.KNIFE_SLASH -> CombatBalanceConfig.hookDamage
+            FighterState.STICK_SWING -> CombatBalanceConfig.normalKickDamage + 1f
+            FighterState.SWORD_SLASH -> CombatBalanceConfig.uppercutDamage
+            FighterState.HEAVY_WEAPON_SWING -> CombatBalanceConfig.heavyKickDamage + 2f
             FighterState.STRONG_PUNCH -> CombatBalanceConfig.heavyPunchDamage
             FighterState.UPPERCUT -> CombatBalanceConfig.uppercutDamage
             FighterState.KICKING -> CombatBalanceConfig.normalKickDamage
@@ -877,34 +903,24 @@ class GameEngine(
         val rawDamage = (baseMoveDamage + weaponBonus) * (attacker.attackPower / 10f) * specialMult * playerSpecialUpgradeBoost
         val actualDamage = (rawDamage - defender.defense).coerceAtLeast(2f).roundToInt()
 
-        // Consecutive punch & skill reaction Bengali fighting announcements
+        // STRICT EVENT-DRIVEN BENGALI VOICE LOGIC:
+        // Normal punches/kicks/combos = NO voice & NO text!
+        // First impressive hit = ONE short announcement ("দারুণ আঘাত!") per match opening sequence.
         if (attacker.isPlayer) {
             playerComboCount++
-            if (attacker.state == FighterState.COUNTERING) {
-                announceBangla("দারুণ চাল!", duration = 1.8f, cooldown = 3.5f, force = true)
-            } else if (attacker.state == FighterState.PUNCHING || attacker.state == FighterState.STRONG_PUNCH ||
-                attacker.state == FighterState.HOOK_LEFT || attacker.state == FighterState.HOOK_RIGHT ||
-                attacker.state == FighterState.UPPERCUT
-            ) {
-                consecutivePunchHits++
-                if (consecutivePunchHits >= 2 && banglaSpeechCooldownTimer <= 0f) {
-                    announceBangla("মার! আরও জোরে মার!", duration = 2.0f, cooldown = 4.5f)
-                    consecutivePunchHits = 0
-                } else if ((attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.UPPERCUT) && banglaSpeechCooldownTimer <= 0f) {
-                    announceBangla("দারুণ! দুর্দান্ত আঘাত!", duration = 1.8f, cooldown = 4.6f)
-                }
-            } else if ((attacker.state == FighterState.KICKING || attacker.state == FighterState.ROUNDHOUSE_KICK) && banglaSpeechCooldownTimer <= 0f) {
-                announceBangla("দারুণ! দুর্দান্ত আঘাত!", duration = 1.8f, cooldown = 4.6f)
-                consecutivePunchHits = 0
-            } else {
-                consecutivePunchHits = 0
+            val isImpressiveHit = attacker.state == FighterState.HEAVY_WEAPON_SWING ||
+                attacker.state == FighterState.SWORD_SLASH ||
+                attacker.state == FighterState.ROUNDHOUSE_KICK ||
+                attacker.state == FighterState.HEAVY_KICK ||
+                attacker.state == FighterState.UPPERCUT ||
+                attacker.state == FighterState.COUNTERING ||
+                playerComboCount >= 3
+            if (!firstImpressiveHitAnnounced && isImpressiveHit) {
+                firstImpressiveHitAnnounced = true
+                announceBangla("দারুণ আঘাত!", duration = 1.8f, cooldown = 5.0f, force = true)
             }
         } else {
-            consecutivePunchHits = 0
             playerComboCount = 0
-            if (defender.currentHealth < defender.maxHealth * 0.45f && banglaSpeechCooldownTimer <= 0f) {
-                announceBangla("সাবধান! শত্রু আক্রমণ করছে!", duration = 1.6f, cooldown = 5.2f)
-            }
         }
 
         // Single authoritative HP update & clamp
@@ -913,14 +929,16 @@ class GameEngine(
         val newAttackerEnergy = (markedAttacker.energy + energyGain).coerceAtMost(markedAttacker.maxEnergy)
 
         val isHeavyStagger = attacker.state == FighterState.UPPERCUT ||
+            attacker.state == FighterState.HEAVY_WEAPON_SWING ||
+            attacker.state == FighterState.SWORD_SLASH ||
             attacker.state == FighterState.ROUNDHOUSE_KICK ||
             attacker.state == FighterState.COUNTERING ||
             attacker.state == FighterState.SPECIAL
         val knockback = when (attacker.state) {
-            FighterState.SPECIAL -> 16f
-            FighterState.UPPERCUT, FighterState.ROUNDHOUSE_KICK -> 14f
-            FighterState.STRONG_PUNCH, FighterState.HEAVY_KICK, FighterState.COUNTERING -> 13f
-            FighterState.KICKING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 11f
+            FighterState.SPECIAL, FighterState.HEAVY_WEAPON_SWING -> 16f
+            FighterState.UPPERCUT, FighterState.ROUNDHOUSE_KICK, FighterState.SWORD_SLASH -> 14f
+            FighterState.STRONG_PUNCH, FighterState.HEAVY_KICK, FighterState.COUNTERING, FighterState.STICK_SWING -> 13f
+            FighterState.KICKING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT, FighterState.KNIFE_SLASH -> 11f
             else -> 8f
         }
         val updatedAttacker = markedAttacker.copy(energy = newAttackerEnergy)
@@ -948,18 +966,23 @@ class GameEngine(
             else -> 7f
         }
 
-        audioManager.playSoundEffect(if (!attacker.equippedWeaponId.isNullOrBlank()) "weapon_hit" else "hit")
+        val isWeaponHit = WeaponCatalog.isWeaponAttackState(attacker.state) && !attacker.equippedWeaponId.isNullOrBlank()
+        audioManager.playSoundEffect(if (isWeaponHit) WeaponCatalog.impactSfxFor(attacker.equippedWeaponId) else "hit")
 
+        val impactColor = when {
+            isBossMove || attacker.state == FighterState.SPECIAL -> Color(0xFFFFD700)
+            attacker.state == FighterState.KNIFE_SLASH -> Color(0xFFFF1744)
+            attacker.state == FighterState.SWORD_SLASH -> Color(0xFF00E5FF)
+            attacker.state == FighterState.STICK_SWING -> Color(0xFFFFB74D)
+            attacker.state == FighterState.HEAVY_WEAPON_SWING -> Color(0xFFFFD700)
+            else -> Color(0xFFFF5252)
+        }
         addHitEffect(
             x = defender.x,
             y = 175f,
             text = "-$actualDamage",
-            color = when {
-                isBossMove -> Color(0xFFFFD700)
-                attacker.state == FighterState.SPECIAL -> Color(0xFFFFD700)
-                else -> Color(0xFFFF5252)
-            },
-            isBossImpact = isBossMove
+            color = impactColor,
+            isBossImpact = isBossMove || attacker.state == FighterState.HEAVY_WEAPON_SWING
         )
 
         if (newDefenderHp <= 0f) {
@@ -1000,6 +1023,10 @@ class GameEngine(
             state == FighterState.UPPERCUT ||
             state == FighterState.HOOK_LEFT ||
             state == FighterState.HOOK_RIGHT ||
+            state == FighterState.KNIFE_SLASH ||
+            state == FighterState.STICK_SWING ||
+            state == FighterState.SWORD_SLASH ||
+            state == FighterState.HEAVY_WEAPON_SWING ||
             state == FighterState.KICKING ||
             state == FighterState.FRONT_KICK ||
             state == FighterState.ROUNDHOUSE_KICK ||
@@ -1011,7 +1038,11 @@ class GameEngine(
     private fun getActionFrames(state: FighterState): Int {
         return when (state) {
             FighterState.PUNCHING -> 14
+            FighterState.KNIFE_SLASH -> 15
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15
+            FighterState.STICK_SWING -> 19
+            FighterState.SWORD_SLASH -> 20
+            FighterState.HEAVY_WEAPON_SWING -> 26
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 18
             FighterState.KICKING, FighterState.FRONT_KICK -> 18
             FighterState.ROUNDHOUSE_KICK -> 20

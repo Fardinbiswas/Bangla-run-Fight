@@ -170,22 +170,24 @@ void main() {
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * albedo;
 
-    // Soft wrap diffuse for realistic skin & vibrant fabrics
+    // Soft wrap diffuse + warm subsurface fill bounce for lifelike skin & clothing depth
     float NdotL = dot(N, L);
     float diff = max(NdotL, 0.0);
-    float wrapDiff = max((NdotL + 0.30) / 1.30, 0.0) * 0.32;
-    vec3 diffuse = (diff + wrapDiff * (1.0 - uMetallic)) * uLightColor * albedo * (1.0 - uMetallic * 0.55);
+    float wrapDiff = max((NdotL + 0.34) / 1.34, 0.0) * 0.34;
+    vec3 fillDir = normalize(vec3(-L.x, 0.28, 0.65));
+    float fillDiff = max(dot(N, fillDir), 0.0) * 0.16 * (1.0 - uMetallic * 0.5);
+    vec3 diffuse = ((diff + wrapDiff * (1.0 - uMetallic)) * uLightColor + fillDiff * uAmbientSky) * albedo * (1.0 - uMetallic * 0.55);
 
-    // Specular highlight controlled by roughness & metallic
-    float shininess = mix(112.0, 8.0, clamp(uRoughness, 0.04, 1.0));
+    // Specular highlight controlled by roughness & metallic (GGX-inspired tight core + soft sheen)
+    float shininess = mix(128.0, 9.0, clamp(uRoughness, 0.04, 1.0));
     float specFactor = pow(max(dot(N, H), 0.0), shininess);
-    float specStrength = mix(0.10, 0.98, uMetallic) + (1.0 - uRoughness) * 0.38;
+    float specStrength = mix(0.11, 1.02, uMetallic) + (1.0 - uRoughness) * 0.42;
     vec3 specTint = mix(vec3(1.0), albedo, uMetallic);
     vec3 specular = specFactor * specStrength * specTint * uLightColor;
 
-    // Fresnel rim light for crisp 3D depth separation & object edge clarity
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    vec3 rim = fresnel * uRimColor * (0.30 + 0.45 * (1.0 - uRoughness));
+    // Fresnel rim light for crisp 3D depth separation & sunlit silhouette edges
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+    vec3 rim = fresnel * uRimColor * (0.34 + 0.48 * (1.0 - uRoughness));
 
     vec3 color = ambient + diffuse + specular + rim + uEmissive;
 

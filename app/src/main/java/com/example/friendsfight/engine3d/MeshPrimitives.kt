@@ -202,26 +202,35 @@ object MeshPrimitives {
                         z += jawT * 0.012f * (1f - jawT)
                     }
                 }
-                // Cheekbone & brow sculpt on front hemisphere
+                // Cheekbone, brow, nasal alae & jaw sculpt on front hemisphere
                 if (uz > 0.15f) {
                     val frontness = ((uz - 0.15f) / 0.85f).coerceIn(0f, 1f)
                     val centerWeight = exp(-(ux * ux) * 14f)
-                    // Brow ridge
-                    val brow = exp(-((uy - 0.16f) * (uy - 0.16f)) * 90f) * exp(-(ux * ux) * 5f)
-                    z += brow * 0.008f * frontness
+                    // Prominent natural brow ridge
+                    val brow = exp(-((uy - 0.17f) * (uy - 0.17f)) * 88f) * exp(-(ux * ux) * 4.5f)
+                    z += brow * 0.010f * frontness
+                    // Subtle cheekbone fullness
+                    val cheekY = exp(-((uy + 0.08f) * (uy + 0.08f)) * 55f)
+                    val cheekX = exp(-((abs(ux) - 0.56f) * (abs(ux) - 0.56f)) * 28f)
+                    z += cheekY * cheekX * 0.009f * frontness
+                    x += sign(ux) * cheekY * cheekX * 0.004f * frontness
                     // Subtle eye socket recess
                     val eyeY = exp(-((uy - 0.03f) * (uy - 0.03f)) * 120f)
                     val eyeX = exp(-((abs(ux) - 0.34f) * (abs(ux) - 0.34f)) * 60f)
-                    z -= eyeY * eyeX * 0.009f
-                    // Sculpted 3D nasal bridge and tip
+                    z -= eyeY * eyeX * 0.011f
+                    // Sculpted 3D nasal bridge, tip, and nostril wings (alae)
                     val noseY = exp(-((uy + 0.10f) * (uy + 0.10f)) * 42f)
                     val noseTip = exp(-((uy + 0.18f) * (uy + 0.18f)) * 110f)
-                    z += (noseY * 0.018f + noseTip * 0.014f) * centerWeight * frontness
-                    // Lips & chin prominence
+                    val noseWings = exp(-((uy + 0.21f) * (uy + 0.21f)) * 150f) *
+                        exp(-((abs(ux) - 0.14f) * (abs(ux) - 0.14f)) * 90f)
+                    z += (noseY * 0.019f + noseTip * 0.016f) * centerWeight * frontness + noseWings * 0.007f * frontness
+                    // Philtrum & sculpted lips/chin prominence
+                    val philtrum = exp(-((uy + 0.29f) * (uy + 0.29f)) * 160f) * exp(-(ux * ux) * 90f)
+                    z -= philtrum * 0.003f * frontness
                     val lips = exp(-((uy + 0.38f) * (uy + 0.38f)) * 120f) * exp(-(ux * ux) * 16f)
-                    z += lips * 0.010f * frontness
+                    z += lips * 0.011f * frontness
                     val chin = exp(-((uy + 0.65f) * (uy + 0.65f)) * 75f) * centerWeight
-                    z += chin * 0.009f * frontness
+                    z += chin * 0.011f * frontness
                 }
 
                 val idx = i * (slices + 1) + j
@@ -458,9 +467,23 @@ object MeshPrimitives {
 
     fun createHand(): Mesh3D {
         val b = MeshBuilder()
-        b.addEllipsoid(0f, -0.04f, 0.01f, 0.036f, 0.046f, 0.028f, 8, 10)
-        // Thumb & knuckles detail
-        b.addEllipsoid(0.024f, -0.035f, 0.024f, 0.014f, 0.022f, 0.014f, 6, 8)
+        // Sculpted palm base & back-of-hand taper
+        b.addEllipsoid(0f, -0.034f, 0.006f, 0.036f, 0.038f, 0.022f, 8, 12)
+        // Subtle knuckle ridge bar
+        b.addEllipsoid(0f, -0.068f, 0.012f, 0.035f, 0.012f, 0.016f, 6, 10)
+        // Four articulated curled fingers (index -> pinky) with realistic length stepping
+        val fingerX = floatArrayOf(0.024f, 0.008f, -0.008f, -0.023f)
+        val fingerLen = floatArrayOf(0.026f, 0.030f, 0.027f, 0.021f)
+        val fingerR = floatArrayOf(0.0085f, 0.0088f, 0.0084f, 0.0072f)
+        for (i in 0..3) {
+            // Proximal segment
+            b.addEllipsoid(fingerX[i], -0.082f, 0.018f, fingerR[i], fingerLen[i] * 0.62f, fingerR[i] * 0.95f, 5, 8)
+            // Curled distal fingertip forming natural athletic semi-fist grip
+            b.addEllipsoid(fingerX[i], -0.094f + (0.030f - fingerLen[i]) * 0.5f, 0.026f, fingerR[i] * 0.90f, fingerLen[i] * 0.48f, fingerR[i] * 0.92f, 5, 8)
+        }
+        // Opposable thumb (metacarpal pad + angled distal segment)
+        b.addEllipsoid(0.028f, -0.036f, 0.022f, 0.013f, 0.022f, 0.013f, 6, 8)
+        b.addEllipsoid(0.024f, -0.056f, 0.031f, 0.010f, 0.017f, 0.010f, 5, 8)
         return b.build()
     }
 
@@ -471,11 +494,15 @@ object MeshPrimitives {
             b.addBox(0f, -0.035f, 0.04f, 0.075f, 0.018f, 0.19f) // sole
             b.addBox(0f, -0.055f, -0.03f, 0.035f, 0.032f, 0.04f) // heel
             b.addBox(0f, -0.012f, 0.085f, 0.078f, 0.020f, 0.045f) // front white strap
+            b.addBox(0f, 0.014f, -0.015f, 0.074f, 0.014f, 0.022f) // ankle strap
         } else {
-            // Detailed 3D sneaker with rubber outsole & toe box
-            b.addBox(0f, -0.042f, 0.045f, 0.088f, 0.026f, 0.22f) // sole
-            b.addEllipsoid(0f, -0.012f, 0.05f, 0.044f, 0.036f, 0.105f, 8, 12) // upper
-            b.addEllipsoid(0f, -0.020f, 0.125f, 0.040f, 0.025f, 0.045f, 6, 10) // toe cap
+            // Detailed 3D athletic sneaker with rubber outsole, sculpted midsole, collar, tongue & toe cap
+            b.addBox(0f, -0.044f, 0.046f, 0.090f, 0.022f, 0.226f) // outsole
+            b.addEllipsoid(0f, -0.030f, 0.046f, 0.048f, 0.014f, 0.114f, 6, 12) // contoured midsole
+            b.addEllipsoid(0f, -0.010f, 0.046f, 0.044f, 0.035f, 0.104f, 8, 14) // upper
+            b.addEllipsoid(0f, -0.018f, 0.128f, 0.041f, 0.024f, 0.048f, 6, 10) // toe bumper
+            b.addEllipsoid(0f, 0.022f, -0.020f, 0.041f, 0.022f, 0.048f, 6, 10) // padded ankle collar
+            b.addBox(0f, 0.022f, 0.036f, 0.048f, 0.032f, 0.022f) // tongue
         }
         return b.build()
     }
@@ -484,22 +511,26 @@ object MeshPrimitives {
         val b = MeshBuilder()
         when (style) {
             "curly_textured" -> {
-                // Fardin's thick naturally curly black hair (Image 1)
+                // Fardin's thick naturally curly black hair with layered curl clusters (Image 1)
                 b.addEllipsoid(0f, 0.160f, -0.015f, 0.114f, 0.100f, 0.122f, 10, 14)
                 val tufts = arrayOf(
-                    floatArrayOf(0.0f, 0.242f, 0.048f, 0.058f, 0.046f, 0.058f),
-                    floatArrayOf(-0.056f, 0.228f, 0.032f, 0.054f, 0.044f, 0.052f),
-                    floatArrayOf(0.056f, 0.228f, 0.032f, 0.054f, 0.044f, 0.052f),
-                    floatArrayOf(0.028f, 0.254f, -0.006f, 0.056f, 0.048f, 0.056f),
-                    floatArrayOf(-0.034f, 0.248f, -0.020f, 0.054f, 0.045f, 0.054f),
-                    floatArrayOf(-0.068f, 0.195f, 0.058f, 0.042f, 0.036f, 0.042f), // front forehead curls
-                    floatArrayOf(0.068f, 0.195f, 0.058f, 0.042f, 0.036f, 0.042f),
-                    floatArrayOf(0.012f, 0.205f, 0.078f, 0.044f, 0.034f, 0.038f),
-                    floatArrayOf(-0.050f, 0.212f, -0.058f, 0.058f, 0.048f, 0.058f),
-                    floatArrayOf(0.050f, 0.212f, -0.058f, 0.058f, 0.048f, 0.058f),
-                    floatArrayOf(0f, 0.145f, -0.104f, 0.100f, 0.088f, 0.052f), // full curly nape
-                    floatArrayOf(-0.100f, 0.155f, -0.022f, 0.030f, 0.068f, 0.060f),
-                    floatArrayOf(0.100f, 0.155f, -0.022f, 0.030f, 0.068f, 0.060f)
+                    floatArrayOf(0.0f, 0.244f, 0.050f, 0.058f, 0.048f, 0.058f),
+                    floatArrayOf(-0.056f, 0.230f, 0.034f, 0.054f, 0.044f, 0.052f),
+                    floatArrayOf(0.056f, 0.230f, 0.034f, 0.054f, 0.044f, 0.052f),
+                    floatArrayOf(0.028f, 0.258f, -0.006f, 0.056f, 0.048f, 0.056f),
+                    floatArrayOf(-0.034f, 0.252f, -0.020f, 0.054f, 0.046f, 0.054f),
+                    floatArrayOf(-0.070f, 0.198f, 0.058f, 0.042f, 0.036f, 0.042f), // front forehead curls
+                    floatArrayOf(0.070f, 0.198f, 0.058f, 0.042f, 0.036f, 0.042f),
+                    floatArrayOf(0.012f, 0.208f, 0.080f, 0.044f, 0.034f, 0.038f),
+                    floatArrayOf(-0.028f, 0.214f, 0.074f, 0.036f, 0.032f, 0.036f),
+                    floatArrayOf(0.044f, 0.218f, 0.068f, 0.036f, 0.030f, 0.034f),
+                    floatArrayOf(-0.052f, 0.214f, -0.058f, 0.058f, 0.048f, 0.058f),
+                    floatArrayOf(0.052f, 0.214f, -0.058f, 0.058f, 0.048f, 0.058f),
+                    floatArrayOf(0f, 0.145f, -0.106f, 0.102f, 0.090f, 0.054f), // full curly nape
+                    floatArrayOf(-0.040f, 0.175f, -0.112f, 0.048f, 0.046f, 0.040f),
+                    floatArrayOf(0.040f, 0.175f, -0.112f, 0.048f, 0.046f, 0.040f),
+                    floatArrayOf(-0.102f, 0.155f, -0.020f, 0.030f, 0.068f, 0.060f),
+                    floatArrayOf(0.102f, 0.155f, -0.020f, 0.030f, 0.068f, 0.060f)
                 )
                 for (t in tufts) {
                     b.addEllipsoid(t[0], t[1], t[2], t[3], t[4], t[5], 7, 10)

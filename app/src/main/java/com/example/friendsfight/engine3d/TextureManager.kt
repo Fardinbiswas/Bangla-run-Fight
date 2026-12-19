@@ -634,19 +634,47 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         val (bgOuter, bgCenter, ringAccent, gridAlpha) = when (theme) {
+            // World 1: Human Fighters — Bangladeshi Urban Street Fighting
+            ArenaTheme.CITY_ARENA -> listOf(Color.rgb(24, 34, 62), Color.rgb(62, 86, 142), Color.rgb(255, 215, 0), 24)
+            ArenaTheme.DHAKA_STREET -> listOf(Color.rgb(104, 88, 78), Color.rgb(168, 134, 108), Color.rgb(255, 180, 64), 22)
             ArenaTheme.ROOFTOP -> listOf(Color.rgb(38, 42, 52), Color.rgb(68, 74, 90), Color.rgb(255, 204, 0), 34)
-            ArenaTheme.FACTORY -> listOf(Color.rgb(34, 34, 36), Color.rgb(58, 56, 52), Color.rgb(255, 152, 0), 48)
+            ArenaTheme.WAREHOUSE -> listOf(Color.rgb(52, 46, 42), Color.rgb(88, 78, 68), Color.rgb(255, 160, 0), 42)
             ArenaTheme.UNDERGROUND -> listOf(Color.rgb(22, 18, 26), Color.rgb(46, 34, 48), Color.rgb(229, 57, 53), 38)
+
+            // World 2: Elite Warriors — Disciplined Combat Compounds
+            ArenaTheme.DOJO_FACILITY -> listOf(Color.rgb(108, 72, 38), Color.rgb(164, 118, 68), Color.rgb(216, 48, 48), 32)
+            ArenaTheme.WARRIOR_HQ -> listOf(Color.rgb(28, 38, 54), Color.rgb(58, 76, 104), Color.rgb(0, 198, 255), 48)
+            ArenaTheme.MODERN_STADIUM -> listOf(Color.rgb(22, 68, 42), Color.rgb(44, 116, 72), Color.rgb(255, 235, 59), 30)
+            ArenaTheme.MILITARY_COMPOUND -> listOf(Color.rgb(58, 62, 52), Color.rgb(98, 102, 86), Color.rgb(255, 193, 7), 44)
+            ArenaTheme.FACTORY -> listOf(Color.rgb(34, 34, 36), Color.rgb(58, 56, 52), Color.rgb(255, 152, 0), 48)
+
+            // World 3: Alien Invaders — Extraterrestrial Warzones
+            ArenaTheme.INVADED_CITY -> listOf(Color.rgb(26, 22, 36), Color.rgb(64, 48, 78), Color.rgb(0, 229, 255), 36)
             ArenaTheme.DESERT -> listOf(Color.rgb(154, 112, 62), Color.rgb(198, 152, 92), Color.rgb(255, 213, 79), 20)
+            ArenaTheme.ALIEN_BASE -> listOf(Color.rgb(16, 24, 48), Color.rgb(38, 56, 102), Color.rgb(64, 240, 255), 52)
+            ArenaTheme.ALIEN_LAB -> listOf(Color.rgb(14, 36, 42), Color.rgb(32, 82, 92), Color.rgb(100, 255, 218), 54)
             ArenaTheme.ALIEN_SPACESHIP -> listOf(Color.rgb(12, 20, 38), Color.rgb(24, 46, 78), Color.rgb(0, 229, 255), 55)
-            ArenaTheme.ALIEN_PLANET -> listOf(Color.rgb(32, 14, 58), Color.rgb(66, 26, 108), Color.rgb(224, 64, 251), 38)
+
+            // World 4: Dangerous Creatures — Dark Primal Habitats
             ArenaTheme.DARK_FOREST -> listOf(Color.rgb(14, 28, 18), Color.rgb(28, 52, 32), Color.rgb(118, 255, 3), 24)
             ArenaTheme.ANCIENT_TEMPLE -> listOf(Color.rgb(58, 52, 44), Color.rgb(92, 82, 68), Color.rgb(255, 193, 7), 44)
+            ArenaTheme.UNDERGROUND_CAVE -> listOf(Color.rgb(18, 22, 38), Color.rgb(42, 48, 86), Color.rgb(130, 177, 255), 28)
+            ArenaTheme.TOXIC_SWAMP -> listOf(Color.rgb(22, 36, 18), Color.rgb(48, 74, 34), Color.rgb(178, 255, 89), 22)
             ArenaTheme.DARK_MONSTER_ARENA -> listOf(Color.rgb(24, 10, 34), Color.rgb(58, 16, 72), Color.rgb(213, 0, 249), 34)
+
+            // World 5: Alien & Monster Legion — War-Torn Territories
+            ArenaTheme.ALIEN_FORTRESS -> listOf(Color.rgb(28, 14, 42), Color.rgb(66, 26, 86), Color.rgb(255, 64, 129), 48)
             ArenaTheme.LAVA_BATTLEFIELD -> listOf(Color.rgb(24, 14, 14), Color.rgb(54, 22, 16), Color.rgb(255, 87, 34), 45)
+            ArenaTheme.BIOMECH_CITY -> listOf(Color.rgb(24, 20, 32), Color.rgb(58, 42, 68), Color.rgb(124, 255, 180), 46)
+            ArenaTheme.CORRUPTED_ZONE -> listOf(Color.rgb(34, 10, 28), Color.rgb(78, 22, 58), Color.rgb(255, 23, 68), 36)
+            ArenaTheme.ALIEN_PLANET -> listOf(Color.rgb(32, 14, 58), Color.rgb(66, 26, 108), Color.rgb(224, 64, 251), 38)
+
+            // World 6: Ultimate Bosses — Endgame Cosmic Dimensions
+            ArenaTheme.COSMIC_ARENA -> listOf(Color.rgb(10, 12, 36), Color.rgb(34, 26, 88), Color.rgb(255, 215, 0), 44)
+            ArenaTheme.FLOATING_FORTRESS -> listOf(Color.rgb(38, 44, 72), Color.rgb(88, 96, 138), Color.rgb(255, 196, 0), 46)
+            ArenaTheme.DIMENSIONAL_RIFT -> listOf(Color.rgb(26, 8, 44), Color.rgb(78, 16, 108), Color.rgb(0, 229, 255), 50)
             ArenaTheme.FROZEN_BATTLEFIELD -> listOf(Color.rgb(74, 134, 178), Color.rgb(156, 212, 244), Color.rgb(225, 245, 254), 35)
             ArenaTheme.FINAL_BOSS_ARENA -> listOf(Color.rgb(18, 6, 30), Color.rgb(56, 12, 64), Color.rgb(255, 215, 0), 50)
-            ArenaTheme.CITY_ARENA -> listOf(Color.rgb(24, 34, 62), Color.rgb(62, 86, 142), Color.rgb(255, 215, 0), 24)
         }
 
         paint.shader = RadialGradient(
@@ -671,11 +699,29 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         c.drawRect(44f, 44f, size - 44f, size - 44f, paint)
         c.drawCircle(size * 0.5f, size * 0.5f, 220f, paint)
 
-        if (theme == ArenaTheme.ROOFTOP) {
+        if (theme == ArenaTheme.ROOFTOP || theme == ArenaTheme.MILITARY_COMPOUND) {
             paint.strokeWidth = 24f
             c.drawLine(430f, 410f, 430f, 614f, paint)
             c.drawLine(594f, 410f, 594f, 614f, paint)
             c.drawLine(430f, 512f, 594f, 512f, paint)
+        } else if (theme == ArenaTheme.DHAKA_STREET) {
+            // Subtle sunlit harbor concrete weathering puddles & dust patches
+            val rng = java.util.Random(303L)
+            paint.style = Paint.Style.FILL
+            for (i in 0..180) {
+                paint.color = if (i % 5 == 0) Color.argb(45, 195, 152, 118) else Color.argb(32, 72, 60, 52)
+                c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, 12f + rng.nextFloat() * 44f, paint)
+            }
+            // Faint puddle specular patch reflecting golden sunset
+            paint.color = Color.argb(46, 255, 196, 112)
+            c.drawOval(RectF(260f, 420f, 660f, 580f), paint)
+        } else if (theme == ArenaTheme.DOJO_FACILITY) {
+            // Polished horizontal tatami / hardwood planks
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(36, 70, 42, 18)
+            for (y in 0 until size step 48) {
+                c.drawRect(0f, y.toFloat(), size.toFloat(), (y + 3).toFloat(), paint)
+            }
         }
 
         return uploadBitmap(bmp, repeat = false)

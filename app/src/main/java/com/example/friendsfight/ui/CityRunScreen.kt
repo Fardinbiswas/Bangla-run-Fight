@@ -111,47 +111,51 @@ fun CityRunScreen(
                 if (showPauseMenu) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var anchor = down.position
-                    var anySwipeFired = false
+                    val startPos = down.position
+                    var gestureConsumed = false
 
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             // Subtle tap triggers vehicle horn/bell while riding (no button needed!)
-                            if (!anySwipeFired && (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.BICYCLE)) {
+                            if (!gestureConsumed && (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.BICYCLE)) {
                                 engine.triggerHorn()
                             }
                             break
                         }
 
-                        val dx = change.position.x - anchor.x
-                        val dy = change.position.y - anchor.y
-                        val dir = SwipeGestureClassifier.classify(dx, dy, swipeThresholdPx)
-                        if (dir != SwipeDirection.NONE) {
-                            anySwipeFired = true
-                            change.consume()
-                            // Reset anchor to support rapid consecutive swipes in one fluid drag
-                            anchor = change.position
-                            when (dir) {
-                                SwipeDirection.LEFT -> {
-                                    engine.moveLeft()
-                                    didSwipeLane = true
+                        if (!gestureConsumed) {
+                            val dx = change.position.x - startPos.x
+                            val dy = change.position.y - startPos.y
+                            val dir = SwipeGestureClassifier.classify(dx, dy, swipeThresholdPx)
+                            if (dir != SwipeDirection.NONE) {
+                                // Strictly ONE movement per complete finger gesture (lift finger before next swipe)
+                                gestureConsumed = true
+                                change.consume()
+                                when (dir) {
+                                    SwipeDirection.LEFT -> {
+                                        engine.moveLeft()
+                                        didSwipeLane = true
+                                    }
+                                    SwipeDirection.RIGHT -> {
+                                        engine.moveRight()
+                                        didSwipeLane = true
+                                    }
+                                    SwipeDirection.UP -> {
+                                        engine.jump()
+                                        didSwipeUp = true
+                                    }
+                                    SwipeDirection.DOWN -> {
+                                        engine.duck()
+                                        didSwipeDown = true
+                                    }
+                                    SwipeDirection.NONE -> {}
                                 }
-                                SwipeDirection.RIGHT -> {
-                                    engine.moveRight()
-                                    didSwipeLane = true
-                                }
-                                SwipeDirection.UP -> {
-                                    engine.jump()
-                                    didSwipeUp = true
-                                }
-                                SwipeDirection.DOWN -> {
-                                    engine.duck()
-                                    didSwipeDown = true
-                                }
-                                SwipeDirection.NONE -> {}
                             }
+                        } else {
+                            // Consume remaining drag events so fast swipes can NEVER move 2 lanes
+                            change.consume()
                         }
                     }
                 }

@@ -301,90 +301,51 @@ class LevelRepository(context: Context) {
 
     private fun resolveArenaForLevel(level: Int, chapter: ChapterInfo, isChapterBoss: Boolean): ArenaTheme {
         if (isChapterBoss && level == 300) return ArenaTheme.FINAL_BOSS_ARENA
-        val band = ((level - chapter.startLevel) / 7)
+        // 5 distinct sub-environments per 50-level chapter (~10 levels each)
+        val band = ((level - chapter.startLevel) / 10).coerceIn(0, 4)
         return when (chapter) {
-            ChapterInfo.CHAPTER_1 -> {
-                val cycle = listOf(
-                    ArenaTheme.CITY_ARENA,
-                    ArenaTheme.ROOFTOP,
-                    ArenaTheme.UNDERGROUND,
-                    ArenaTheme.CITY_ARENA,
-                    ArenaTheme.DESERT,
-                    ArenaTheme.FACTORY,
-                    ArenaTheme.ROOFTOP,
-                    ArenaTheme.UNDERGROUND
-                )
-                cycle[band % cycle.size]
-            }
-            ChapterInfo.CHAPTER_2 -> {
-                val cycle = listOf(
-                    ArenaTheme.FACTORY,
-                    ArenaTheme.UNDERGROUND,
-                    ArenaTheme.DESERT,
-                    ArenaTheme.ANCIENT_TEMPLE,
-                    ArenaTheme.ROOFTOP,
-                    ArenaTheme.FACTORY,
-                    ArenaTheme.UNDERGROUND,
-                    ArenaTheme.DARK_FOREST
-                )
-                cycle[band % cycle.size]
-            }
-            ChapterInfo.CHAPTER_3 -> {
-                if (isChapterBoss) return ArenaTheme.ALIEN_SPACESHIP
-                val cycle = listOf(
-                    ArenaTheme.DESERT,
-                    ArenaTheme.ALIEN_SPACESHIP,
-                    ArenaTheme.ALIEN_PLANET,
-                    ArenaTheme.ALIEN_SPACESHIP,
-                    ArenaTheme.ALIEN_PLANET,
-                    ArenaTheme.FACTORY,
-                    ArenaTheme.ALIEN_SPACESHIP,
-                    ArenaTheme.ALIEN_PLANET
-                )
-                cycle[band % cycle.size]
-            }
-            ChapterInfo.CHAPTER_4 -> {
-                if (isChapterBoss) return ArenaTheme.DARK_MONSTER_ARENA
-                val cycle = listOf(
-                    ArenaTheme.DARK_FOREST,
-                    ArenaTheme.ANCIENT_TEMPLE,
-                    ArenaTheme.DARK_MONSTER_ARENA,
-                    ArenaTheme.DARK_FOREST,
-                    ArenaTheme.LAVA_BATTLEFIELD,
-                    ArenaTheme.ANCIENT_TEMPLE,
-                    ArenaTheme.DARK_MONSTER_ARENA,
-                    ArenaTheme.FROZEN_BATTLEFIELD
-                )
-                cycle[band % cycle.size]
-            }
-            ChapterInfo.CHAPTER_5 -> {
-                if (isChapterBoss) return ArenaTheme.FINAL_BOSS_ARENA
-                val cycle = listOf(
-                    ArenaTheme.ALIEN_PLANET,
-                    ArenaTheme.DARK_MONSTER_ARENA,
-                    ArenaTheme.LAVA_BATTLEFIELD,
-                    ArenaTheme.FROZEN_BATTLEFIELD,
-                    ArenaTheme.ALIEN_SPACESHIP,
-                    ArenaTheme.DARK_MONSTER_ARENA,
-                    ArenaTheme.LAVA_BATTLEFIELD,
-                    ArenaTheme.FROZEN_BATTLEFIELD
-                )
-                cycle[band % cycle.size]
-            }
-            ChapterInfo.CHAPTER_6 -> {
-                if (isChapterBoss || level >= 291) return ArenaTheme.FINAL_BOSS_ARENA
-                val cycle = listOf(
-                    ArenaTheme.FROZEN_BATTLEFIELD,
-                    ArenaTheme.LAVA_BATTLEFIELD,
-                    ArenaTheme.DARK_MONSTER_ARENA,
-                    ArenaTheme.ALIEN_PLANET,
-                    ArenaTheme.ANCIENT_TEMPLE,
-                    ArenaTheme.LAVA_BATTLEFIELD,
-                    ArenaTheme.FINAL_BOSS_ARENA,
-                    ArenaTheme.FINAL_BOSS_ARENA
-                )
-                cycle[band % cycle.size]
-            }
+            ChapterInfo.CHAPTER_1 -> listOf(
+                ArenaTheme.DHAKA_STREET,
+                ArenaTheme.ROOFTOP,
+                ArenaTheme.WAREHOUSE,
+                ArenaTheme.UNDERGROUND,
+                ArenaTheme.CITY_ARENA
+            )[band]
+            ChapterInfo.CHAPTER_2 -> listOf(
+                ArenaTheme.DOJO_FACILITY,
+                ArenaTheme.WARRIOR_HQ,
+                ArenaTheme.MODERN_STADIUM,
+                ArenaTheme.MILITARY_COMPOUND,
+                ArenaTheme.FACTORY
+            )[band]
+            ChapterInfo.CHAPTER_3 -> listOf(
+                ArenaTheme.INVADED_CITY,
+                ArenaTheme.DESERT,
+                ArenaTheme.ALIEN_BASE,
+                ArenaTheme.ALIEN_LAB,
+                ArenaTheme.ALIEN_SPACESHIP
+            )[band]
+            ChapterInfo.CHAPTER_4 -> listOf(
+                ArenaTheme.DARK_FOREST,
+                ArenaTheme.ANCIENT_TEMPLE,
+                ArenaTheme.UNDERGROUND_CAVE,
+                ArenaTheme.TOXIC_SWAMP,
+                ArenaTheme.DARK_MONSTER_ARENA
+            )[band]
+            ChapterInfo.CHAPTER_5 -> listOf(
+                ArenaTheme.ALIEN_FORTRESS,
+                ArenaTheme.LAVA_BATTLEFIELD,
+                ArenaTheme.BIOMECH_CITY,
+                ArenaTheme.CORRUPTED_ZONE,
+                ArenaTheme.ALIEN_PLANET
+            )[band]
+            ChapterInfo.CHAPTER_6 -> listOf(
+                ArenaTheme.COSMIC_ARENA,
+                ArenaTheme.FLOATING_FORTRESS,
+                ArenaTheme.DIMENSIONAL_RIFT,
+                ArenaTheme.FROZEN_BATTLEFIELD,
+                ArenaTheme.FINAL_BOSS_ARENA
+            )[band]
         }
     }
 

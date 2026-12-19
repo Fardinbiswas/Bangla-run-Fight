@@ -227,4 +227,66 @@ class AdvancedUpgradeAndMultiplayerTest {
             }
         }
     }
+
+    @Test
+    fun testWeaponAttackStatesAndActiveBladeSpan() {
+        assertEquals(FighterState.KNIFE_SLASH, WeaponCatalog.attackStateFor("combat_knife", isHeavy = false))
+        assertEquals(FighterState.KNIFE_SLASH, WeaponCatalog.attackStateFor("combat_knife", isHeavy = true))
+        assertEquals(FighterState.STICK_SWING, WeaponCatalog.attackStateFor("wooden_stick", isHeavy = false))
+        assertEquals(FighterState.HEAVY_WEAPON_SWING, WeaponCatalog.attackStateFor("wooden_stick", isHeavy = true))
+        assertEquals(FighterState.SWORD_SLASH, WeaponCatalog.attackStateFor("training_sword", isHeavy = false))
+        assertEquals(FighterState.HEAVY_WEAPON_SWING, WeaponCatalog.attackStateFor("royal_bengal_halberd", isHeavy = false))
+        assertEquals(FighterState.PUNCHING, WeaponCatalog.attackStateFor(null, isHeavy = false))
+
+        // Windup (0.05) and recovery (0.95) must NOT register active blade hits
+        assertNull(WeaponCatalog.computeActiveBladeSpan("training_sword", 1, 0.05f, FighterState.SWORD_SLASH))
+        assertNull(WeaponCatalog.computeActiveBladeSpan("training_sword", 1, 0.95f, FighterState.SWORD_SLASH))
+
+        // Mid-swing active frames return valid forward blade span growing with weapon level
+        val lv1 = WeaponCatalog.computeActiveBladeSpan("training_sword", 1, 0.50f, FighterState.SWORD_SLASH)
+        val lv5 = WeaponCatalog.computeActiveBladeSpan("training_sword", 5, 0.50f, FighterState.SWORD_SLASH)
+        assertNotNull(lv1)
+        assertNotNull(lv5)
+        assertTrue("Blade reach should increase with upgrade level", lv5!!.second > lv1!!.second)
+
+        // All 4 new weapon skeletal states evaluate cleanly without NaN
+        val animator = com.example.friendsfight.engine3d.SkeletalAnimator3D()
+        for (ws in listOf(
+            com.example.friendsfight.engine3d.CharacterAnimState.KNIFE_SLASH,
+            com.example.friendsfight.engine3d.CharacterAnimState.STICK_SWING,
+            com.example.friendsfight.engine3d.CharacterAnimState.SWORD_SLASH,
+            com.example.friendsfight.engine3d.CharacterAnimState.HEAVY_WEAPON_SWING
+        )) {
+            val pose = animator.updateAndEvaluate(ws, 1f / 60f, 0.5f, 0.5f, isCombatStance = true, isFardin = true)
+            assertFalse("NaN rShoulderRx for $ws", pose.rShoulderRx.isNaN())
+            assertFalse("NaN rElbowRx for $ws", pose.rElbowRx.isNaN())
+        }
+    }
+
+    @Test
+    fun testSingleSwipeTrackerPreventsDoubleLaneSkips() {
+        val tracker = SingleSwipeTracker(thresholdPx = 40f)
+        tracker.onDown(200f, 500f)
+        // Fast continuous drag across 400px in one gesture must trigger LEFT ONLY ONCE
+        assertEquals(SwipeDirection.LEFT, tracker.onMove(120f, 502f))
+        assertEquals(SwipeDirection.NONE, tracker.onMove(20f, 505f))
+        assertEquals(SwipeDirection.NONE, tracker.onMove(-120f, 500f))
+        // Lifting finger resets for a fresh separate gesture
+        tracker.onUp()
+        tracker.onDown(200f, 500f)
+        assertEquals(SwipeDirection.RIGHT, tracker.onMove(320f, 495f))
+        assertEquals(SwipeDirection.NONE, tracker.onMove(460f, 498f))
+    }
+
+    @Test
+    fun testSixWorldsHaveFiveDistinctSubEnvironmentsEach() {
+        assertEquals(30, ArenaTheme.entries.size)
+        for (world in 1..6) {
+            val themes = ArenaTheme.entries.filter { it.worldNumber == world }
+            assertEquals("World $world must have 5 distinct sub-environments", 5, themes.size)
+        }
+        assertTrue(AudioManager.AudioMode.entries.contains(AudioManager.AudioMode.BOSS_FIGHT))
+        assertTrue(AudioManager.AudioMode.entries.contains(AudioManager.AudioMode.FIGHTING))
+        assertTrue(AudioManager.AudioMode.entries.contains(AudioManager.AudioMode.CITY_RUN))
+    }
 }

@@ -7,6 +7,36 @@ enum class SwipeDirection {
 }
 
 /**
+ * Discrete single-gesture swipe tracker enforcing:
+ * ONE COMPLETE SWIPE = ONE ADJACENT LANE MOVEMENT (or jump/slide).
+ * A new movement cannot trigger until the finger is lifted and reset() is called.
+ */
+class SingleSwipeTracker(private val thresholdPx: Float) {
+    private var startX = 0f
+    private var startY = 0f
+    private var consumed = false
+
+    fun onDown(x: Float, y: Float) {
+        startX = x
+        startY = y
+        consumed = false
+    }
+
+    fun onMove(x: Float, y: Float): SwipeDirection {
+        if (consumed) return SwipeDirection.NONE
+        val dir = SwipeGestureClassifier.classify(x - startX, y - startY, thresholdPx)
+        if (dir != SwipeDirection.NONE) {
+            consumed = true
+        }
+        return dir
+    }
+
+    fun onUp() {
+        consumed = false
+    }
+}
+
+/**
  * Pure JVM gesture classifier shared by Run Mode and Multiplayer Run Race.
  * Enforces minimum distance threshold and directional dominance so vertical
  * jumps/slides never cause accidental lane switches on touchscreens.

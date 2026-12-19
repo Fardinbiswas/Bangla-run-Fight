@@ -138,13 +138,23 @@ class MultiplayerCombatEngine(
                 fighters[idx] = f.copy(y = 1f, velocityY = 17.5f * skills.jumpBoostMult, state = FighterState.JUMPING)
             }
             "PUNCH" -> if ((cooldowns[playerId] ?: 0f) <= 0f && !isAttacking(f.state)) {
-                val st = punchStep[playerId] ?: 0
-                val mv = skills.punchCombo[st % skills.punchCombo.size]
-                punchStep[playerId] = (st + 1) % skills.punchCombo.size
+                val mv = if (!f.equippedWeaponId.isNullOrBlank()) {
+                    WeaponCatalog.attackStateFor(f.equippedWeaponId, isHeavy = false)
+                } else {
+                    val st = punchStep[playerId] ?: 0
+                    val next = skills.punchCombo[st % skills.punchCombo.size]
+                    punchStep[playerId] = (st + 1) % skills.punchCombo.size
+                    next
+                }
                 startAttack(idx, mv, skills)
             }
             "HEAVY_PUNCH" -> if ((cooldowns[playerId] ?: 0f) <= 0f && !isAttacking(f.state)) {
-                startAttack(idx, FighterState.STRONG_PUNCH, skills)
+                val mv = if (!f.equippedWeaponId.isNullOrBlank()) {
+                    WeaponCatalog.attackStateFor(f.equippedWeaponId, isHeavy = true)
+                } else {
+                    FighterState.STRONG_PUNCH
+                }
+                startAttack(idx, mv, skills)
             }
             "KICK" -> if ((cooldowns[playerId] ?: 0f) <= 0f && !isAttacking(f.state)) {
                 val st = kickStep[playerId] ?: 0
@@ -178,7 +188,11 @@ class MultiplayerCombatEngine(
         val wSpd = WeaponCatalog.findById(f.equippedWeaponId)?.getStatsForLevel(f.equippedWeaponLevel.coerceAtLeast(1))?.attackSpeedMult ?: 1f
         val baseFrames = when (move) {
             FighterState.PUNCHING -> 14
+            FighterState.KNIFE_SLASH -> 15
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15
+            FighterState.STICK_SWING -> 19
+            FighterState.SWORD_SLASH -> 20
+            FighterState.HEAVY_WEAPON_SWING -> 26
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.COUNTERING -> 18
             FighterState.KICKING, FighterState.FRONT_KICK -> 18
             FighterState.ROUNDHOUSE_KICK -> 20
@@ -336,7 +350,22 @@ class MultiplayerCombatEngine(
 
             val wStats = WeaponCatalog.findById(atk.equippedWeaponId)?.getStatsForLevel(atk.equippedWeaponLevel.coerceAtLeast(1))
             val atkSkills = skillSets[atk.id] ?: CharacterSkillRegistry.forFighter(atk)
-            val range = (if (atk.state == FighterState.SPECIAL) 245f else 165f) + (wStats?.rangeBonus ?: 0f)
+            val isWeaponMove = WeaponCatalog.isWeaponAttackState(atk.state) && !atk.equippedWeaponId.isNullOrBlank()
+            val actionTotal = when (atk.state) {
+                FighterState.KNIFE_SLASH -> 15f
+                FighterState.STICK_SWING -> 19f
+                FighterState.SWORD_SLASH -> 20f
+                FighterState.HEAVY_WEAPON_SWING -> 26f
+                else -> 18f
+            }
+            val adjTotal = (actionTotal / (wStats?.attackSpeedMult ?: 1f)).coerceAtLeast(8f)
+            val progress = (1f - (atk.actionTimer / adjTotal)).coerceIn(0f, 1f)
+            val bladeSpan = if (isWeaponMove) {
+                WeaponCatalog.computeActiveBladeSpan(atk.equippedWeaponId, atk.equippedWeaponLevel, progress, atk.state)
+            } else null
+            if (isWeaponMove && bladeSpan == null) continue
+            val minRange = bladeSpan?.first ?: 0f
+            val range = bladeSpan?.second ?: ((if (atk.state == FighterState.SPECIAL) 245f else 165f) + (wStats?.rangeBonus ?: 0f))
 
             for (dIdx in fighters.indices) {
                 if (dIdx == aIdx) continue
@@ -346,12 +375,16 @@ class MultiplayerCombatEngine(
                 if (mode == MultiplayerMode.COOP_BATTLE && atk.isPlayer == def.isPlayer) continue
                 val dist = abs(atk.x - def.x)
                 val facingHit = if (atk.facingRight) def.x >= atk.x - 16f else def.x <= atk.x + 16f
-                if (dist <= range && facingHit) {
+                if (dist in minRange..range && facingHit) {
                     fighters[aIdx] = fighters[aIdx].copy(hasAppliedHitThisAttack = true, energy = (atk.energy + 14f).coerceAtMost(atk.maxEnergy))
                     if (def.state == FighterState.DODGING) break
                     val baseDmg = when (atk.state) {
                         FighterState.PUNCHING -> CombatBalanceConfig.normalPunchDamage
                         FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> CombatBalanceConfig.hookDamage
+                        FighterState.KNIFE_SLASH -> CombatBalanceConfig.hookDamage
+                        FighterState.STICK_SWING -> CombatBalanceConfig.normalKickDamage + 1f
+                        FighterState.SWORD_SLASH -> CombatBalanceConfig.uppercutDamage
+                        FighterState.HEAVY_WEAPON_SWING -> CombatBalanceConfig.heavyKickDamage + 2f
                         FighterState.STRONG_PUNCH -> CombatBalanceConfig.heavyPunchDamage
                         FighterState.UPPERCUT -> CombatBalanceConfig.uppercutDamage
                         FighterState.KICKING -> CombatBalanceConfig.normalKickDamage
@@ -401,6 +434,8 @@ class MultiplayerCombatEngine(
     private fun isAttacking(s: FighterState): Boolean =
         s == FighterState.PUNCHING || s == FighterState.STRONG_PUNCH || s == FighterState.UPPERCUT ||
             s == FighterState.HOOK_LEFT || s == FighterState.HOOK_RIGHT || s == FighterState.KICKING ||
+            s == FighterState.KNIFE_SLASH || s == FighterState.STICK_SWING ||
+            s == FighterState.SWORD_SLASH || s == FighterState.HEAVY_WEAPON_SWING ||
             s == FighterState.FRONT_KICK || s == FighterState.ROUNDHOUSE_KICK || s == FighterState.HEAVY_KICK ||
             s == FighterState.COUNTERING || s == FighterState.SPECIAL
 

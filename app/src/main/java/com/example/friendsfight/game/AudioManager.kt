@@ -25,7 +25,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class AudioManager(val context: Context) {
     enum class AudioMode {
-        FIGHTING, CITY_RUN
+        FIGHTING, BOSS_FIGHT, CITY_RUN
     }
 
     private val appContext = context.applicationContext
@@ -38,6 +38,7 @@ class AudioManager(val context: Context) {
         private var bgmTrack: AudioTrack? = null
         private var ambientTrack: AudioTrack? = null
         @Volatile private var isBgmPlaying = false
+        @Volatile private var bgmGeneration = 0L
         @Volatile private var isAmbientPlaying = false
         @Volatile private var currentAmbientKey: String = ""
         @Volatile private var currentBgmMode: AudioMode = AudioMode.FIGHTING
@@ -65,6 +66,8 @@ class AudioManager(val context: Context) {
             "মার! আরও জোরে মার!" to "bn_fight_attack",
             "সাবধান! শত্রু আক্রমণ করছে!" to "bn_fight_danger",
             "দারুণ! দুর্দান্ত আঘাত!" to "bn_fight_great",
+            "দারুণ আঘাত!" to "bn_fight_great",
+            "সুপার পাঞ্চ!" to "bn_super_punch",
             "শত্রুকে শেষ করে দাও!" to "bn_fight_finish",
             "জিতে গেছিস!" to "bn_fight_win"
         )
@@ -88,6 +91,8 @@ class AudioManager(val context: Context) {
             "আরও জোরে মার!" to "Aaro jore maar!",
             "সাবধান! শত্রু আক্রমণ করছে!" to "Shabdhan! Shotru akromon korche!",
             "দারুণ! দুর্দান্ত আঘাত!" to "Darun! Durdanto aghat!",
+            "দারুণ আঘাত!" to "Darun aghat!",
+            "সুপার পাঞ্চ!" to "Super punch!",
             "দারুণ চাল!" to "Darun chaal!",
             "শত্রুকে শেষ করে দাও!" to "Shotruke shesh kore dao!",
             "ব্লক কর!" to "Block kor!",
@@ -355,10 +360,14 @@ class AudioManager(val context: Context) {
 
     fun startBackgroundMusic(mode: AudioMode) {
         lastModeRef = mode
+        val myGen: Long
         synchronized(bgmLock) {
             if (isMusicMuted()) return
             if (isBgmPlaying && currentBgmMode == mode) return
-            if (isBgmPlaying && currentBgmMode != mode) {
+            // Bump generation token so any exiting previous-mode coroutine terminates immediately (no overlap!)
+            bgmGeneration++
+            myGen = bgmGeneration
+            if (isBgmPlaying) {
                 isBgmPlaying = false
                 try {
                     bgmTrack?.pause()
@@ -397,7 +406,7 @@ class AudioManager(val context: Context) {
                     .build()
 
                 synchronized(bgmLock) {
-                    if (!isBgmPlaying || isMusicMuted()) {
+                    if (!isBgmPlaying || bgmGeneration != myGen || isMusicMuted()) {
                         localTrack.release()
                         return@launch
                     }
@@ -406,49 +415,102 @@ class AudioManager(val context: Context) {
 
                 localTrack.play()
 
-                // Distinct musical motifs & tempos per game mode
-                val stepMs = if (mode == AudioMode.FIGHTING) 175 else 160
+                val stepMs = when (mode) {
+                    AudioMode.CITY_RUN -> 160
+                    AudioMode.FIGHTING -> 136    // Punchy driving battle tempo (~110 BPM 16th feel)
+                    AudioMode.BOSS_FIGHT -> 116  // Intense rapid war-drum boss tempo (~129 BPM)
+                }
                 val stepSamples = (SAMPLE_RATE * stepMs) / 1000
                 val pcm = ShortArray(stepSamples)
 
-                val fightLead = doubleArrayOf(220.0, 261.63, 293.66, 329.63, 293.66, 392.0, 329.63, 261.63)
-                val fightBass = doubleArrayOf(110.0, 110.0, 130.81, 146.83, 110.0, 110.0, 164.81, 146.83)
-
+                // Original Run Mode adventure melody (preserved!)
                 val runLead = doubleArrayOf(329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63, 293.66, 329.63, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 329.63)
                 val runBass = doubleArrayOf(164.81, 164.81, 196.0, 196.0, 220.0, 220.0, 146.83, 164.81)
 
+                // Original Fight Mode heavy battle riff (D minor cinematic action percussion + power bass + brass stabs)
+                val fightBass = doubleArrayOf(73.42, 73.42, 87.31, 73.42, 98.00, 73.42, 65.41, 58.27, 73.42, 73.42, 110.00, 98.00, 87.31, 82.41, 65.41, 55.00)
+                val fightBrass = doubleArrayOf(293.66, 0.0, 293.66, 349.23, 329.63, 0.0, 261.63, 0.0, 293.66, 0.0, 440.00, 392.00, 349.23, 329.63, 261.63, 220.00)
+
+                // Original Boss Battle intense Phrygian war-drums + dramatic chord pulse
+                val bossBass = doubleArrayOf(73.42, 77.78, 73.42, 92.50, 98.00, 73.42, 110.00, 116.54, 110.00, 77.78, 73.42, 69.30, 73.42, 73.42, 110.00, 58.27)
+                val bossBrass = doubleArrayOf(293.66, 311.13, 0.0, 369.99, 440.00, 0.0, 466.16, 440.00, 349.23, 0.0, 311.13, 293.66, 440.00, 466.16, 523.25, 0.0)
+
                 var step = 0
-                while (isBgmPlaying && !isMusicMuted()) {
+                var phase = 0L
+                while (isBgmPlaying && bgmGeneration == myGen && !isMusicMuted()) {
                     val userVol = getMusicVolume()
                     val vol = userVol * bgmDuckMultiplier
-                    val leadArr = if (mode == AudioMode.FIGHTING) fightLead else runLead
-                    val bassArr = if (mode == AudioMode.FIGHTING) fightBass else runBass
-                    val leadFreq = leadArr[step % leadArr.size]
-                    val bassFreq = bassArr[step % bassArr.size]
-                    val isKick = (step % 2 == 0)
-                    val isSnare = (step % 4 == 2)
+                    val sIdx = step
                     step++
 
                     for (i in pcm.indices) {
                         val t = i.toDouble() / SAMPLE_RATE
                         val norm = i.toDouble() / pcm.size
-                        val leadEnv = exp(-norm * 3.4)
-                        val bassEnv = exp(-norm * 2.2)
+                        phase++
+                        val sample: Double = when (mode) {
+                            AudioMode.CITY_RUN -> {
+                                val leadFreq = runLead[sIdx % runLead.size]
+                                val bassFreq = runBass[sIdx % runBass.size]
+                                val leadEnv = exp(-norm * 3.4)
+                                val bassEnv = exp(-norm * 2.2)
+                                val leadWave = (sin(2.0 * PI * leadFreq * t) + 0.35 * sin(4.0 * PI * leadFreq * t)) * 0.40 * leadEnv
+                                val bassWave = sin(2.0 * PI * bassFreq * t) * 0.42 * bassEnv
+                                val kickWave = if (sIdx % 2 == 0 && norm < 0.35) {
+                                    sin(2.0 * PI * (115.0 - norm * 220.0).coerceAtLeast(45.0) * t) * 0.50 * exp(-norm * 10.0)
+                                } else 0.0
+                                val hatWave = if (sIdx % 4 == 2 && norm < 0.20) {
+                                    ((i * 73 % 200) / 100.0 - 1.0) * 0.16 * exp(-norm * 16.0)
+                                } else 0.0
+                                (leadWave + bassWave + kickWave + hatWave) * 6200.0 * vol
+                            }
+                            AudioMode.FIGHTING, AudioMode.BOSS_FIGHT -> {
+                                val isBoss = mode == AudioMode.BOSS_FIGHT
+                                val bFreq = if (isBoss) bossBass[sIdx % bossBass.size] else fightBass[sIdx % fightBass.size]
+                                val hFreq = if (isBoss) bossBrass[sIdx % bossBrass.size] else fightBrass[sIdx % fightBrass.size]
 
-                        // Harmonic lead + warm bass + electronic kick/hihat groove
-                        val leadWave = (sin(2.0 * PI * leadFreq * t) + 0.35 * sin(4.0 * PI * leadFreq * t)) * 0.40 * leadEnv
-                        val bassWave = sin(2.0 * PI * bassFreq * t) * 0.42 * bassEnv
-                        val kickWave = if (isKick && norm < 0.35) {
-                            sin(2.0 * PI * (115.0 - norm * 220.0).coerceAtLeast(45.0) * t) * 0.50 * exp(-norm * 10.0)
-                        } else 0.0
-                        val hatWave = if (isSnare && norm < 0.20) {
-                            ((i * 73 % 200) / 100.0 - 1.0) * 0.16 * exp(-norm * 16.0)
-                        } else 0.0
+                                // Heavy rhythmic battle sub-bass + grit harmonic (power-chord punch)
+                                val bEnv = exp(-norm * 2.6)
+                                val subBass = sin(2.0 * PI * bFreq * t) * 0.56
+                                val fifthGrit = (sin(2.0 * PI * bFreq * 1.498 * t) + 0.32 * sin(2.0 * PI * bFreq * 3.0 * t)) * 0.28
+                                val bassRiff = kotlin.math.tanh((subBass + fifthGrit) * (if (isBoss) 2.2 else 1.8)) * 0.55 * bEnv
 
-                        val sample = ((leadWave + bassWave + kickWave + hatWave) * 6200.0 * vol)
+                                // Cinematic brass / synth battle stabs
+                                val brass = if (hFreq > 1.0) {
+                                    val hEnv = exp(-norm * (if (isBoss) 2.2 else 2.8))
+                                    val rawSaw = (sin(2.0 * PI * hFreq * t) + 0.55 * sin(4.0 * PI * hFreq * t) + 0.30 * sin(6.0 * PI * hFreq * t))
+                                    rawSaw * (if (isBoss) 0.24 else 0.20) * hEnv
+                                } else 0.0
+
+                                // War taiko drum + double kick pattern
+                                val hitKick = if (isBoss) (sIdx % 2 == 0 || sIdx % 8 == 5) else (sIdx % 4 == 0 || sIdx % 4 == 3 || sIdx % 8 == 6)
+                                val kick = if (hitKick && norm < 0.42) {
+                                    val sweep = (138.0 - norm * 290.0).coerceAtLeast(42.0)
+                                    sin(2.0 * PI * sweep * t) * (if (isBoss) 0.72 else 0.64) * exp(-norm * 9.0)
+                                } else 0.0
+
+                                // Deep taiko accent on downbeats
+                                val taiko = if ((sIdx % 8 == 0 || sIdx % 8 == 3 || (isBoss && sIdx % 8 == 6)) && norm < 0.55) {
+                                    sin(2.0 * PI * (92.0 - norm * 65.0).coerceAtLeast(48.0) * t) * 0.48 * exp(-norm * 6.5)
+                                } else 0.0
+
+                                // Crisp battle snare / clap crack on backbeats
+                                val snare = if ((sIdx % 4 == 2) && norm < 0.32) {
+                                    val n = (((phase * 1103515245L + 12345L) and 0xFFFFL) / 32768.0) - 1.0
+                                    (n * 0.52 + sin(2.0 * PI * 195.0 * t) * 0.28) * exp(-norm * 13.0)
+                                } else 0.0
+
+                                // Tight off-beat metallic hi-hat pulse
+                                val hat = if (norm < 0.14) {
+                                    val n = (((phase * 48271L) and 0xFFFFL) / 32768.0) - 1.0
+                                    n * (if (isBoss) 0.18 else 0.12) * exp(-norm * 24.0)
+                                } else 0.0
+
+                                (bassRiff + brass + kick + taiko + snare + hat) * (if (isBoss) 7800.0 else 7200.0) * vol
+                            }
+                        }
                         pcm[i] = sample.toInt().coerceIn(-32000, 32000).toShort()
                     }
-                    if (!isBgmPlaying) break
+                    if (!isBgmPlaying || bgmGeneration != myGen) break
                     localTrack.write(pcm, 0, pcm.size)
                 }
             } catch (e: Exception) {
@@ -529,9 +591,11 @@ class AudioManager(val context: Context) {
                 var phase = 0.0
                 var tick = 0
                 val isVillage = themeKey.contains("VILLAGE") || themeKey.contains("RAJBARI")
-                val isLava = themeKey.contains("LAVA")
-                val isSciFi = themeKey.contains("ALIEN") || themeKey.contains("SPACESHIP")
-                val isForest = themeKey.contains("FOREST") || themeKey.contains("MONSTER")
+                val isLava = themeKey.contains("LAVA") || themeKey.contains("CORRUPTED")
+                val isSciFi = themeKey.contains("ALIEN") || themeKey.contains("SPACESHIP") ||
+                    themeKey.contains("COSMIC") || themeKey.contains("RIFT") || themeKey.contains("BIOMECH")
+                val isForest = themeKey.contains("FOREST") || themeKey.contains("MONSTER") ||
+                    themeKey.contains("SWAMP") || themeKey.contains("CAVE")
 
                 while (isAmbientPlaying && !isSoundMuted()) {
                     val vol = getSfxVolume() * 0.28f
@@ -671,6 +735,13 @@ class AudioManager(val context: Context) {
             "laser" -> 260
             "weapon_swing" -> 125
             "weapon_hit" -> 150
+            "knife_slash" -> 95
+            "knife_hit" -> 115
+            "sword_slash" -> 145
+            "stick_swing" -> 130
+            "stick_crack" -> 125
+            "heavy_weapon_swing" -> 210
+            "heavy_weapon_impact" -> 230
             "shield_absorb" -> 220
             else -> 90
         }
@@ -867,6 +938,62 @@ class AudioManager(val context: Context) {
                     val clang = sin(2.0 * PI * 980.0 * t) * 0.45 + sin(2.0 * PI * 1420.0 * t) * 0.35 + (Random.nextDouble() - 0.5) * 0.5
                     val env = exp(-t * 24.0)
                     buffer[i] = (clang.coerceIn(-1.0, 1.0) * 24000 * env).toInt().toShort()
+                }
+            }
+            "knife_slash" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val zip = (Random.nextDouble() * 2.0 - 1.0) * 0.55 + sin(2.0 * PI * (2400.0 - t * 9000.0).coerceAtLeast(680.0) * t) * 0.45
+                    val env = exp(-t * 28.0)
+                    buffer[i] = (zip.coerceIn(-1.0, 1.0) * 18500 * env).toInt().toShort()
+                }
+            }
+            "knife_hit" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val slice = (Random.nextDouble() * 2.0 - 1.0) * 0.65 + sin(2.0 * PI * 1850.0 * t) * 0.35
+                    val env = exp(-t * 32.0)
+                    buffer[i] = (slice.coerceIn(-1.0, 1.0) * 22000 * env).toInt().toShort()
+                }
+            }
+            "sword_slash" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val air = (Random.nextDouble() * 2.0 - 1.0) * 0.45 + sin(2.0 * PI * (1200.0 - t * 4600.0).coerceAtLeast(240.0) * t) * 0.55
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (air.coerceIn(-1.0, 1.0) * 20000 * env).toInt().toShort()
+                }
+            }
+            "stick_swing" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val whoosh = (Random.nextDouble() * 2.0 - 1.0) * 0.6 + sin(2.0 * PI * (360.0 + sin(t * 24.0) * 140.0) * t) * 0.4
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = (whoosh.coerceIn(-1.0, 1.0) * 18000 * env).toInt().toShort()
+                }
+            }
+            "stick_crack" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val wood = sin(2.0 * PI * 420.0 * t) * 0.55 + sin(2.0 * PI * 760.0 * t) * 0.25 + (Random.nextDouble() - 0.5) * 0.6
+                    val env = exp(-t * 36.0)
+                    buffer[i] = (wood.coerceIn(-1.0, 1.0) * 25500 * env).toInt().toShort()
+                }
+            }
+            "heavy_weapon_swing" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val deepWhoosh = (Random.nextDouble() * 2.0 - 1.0) * 0.5 + sin(2.0 * PI * (240.0 - t * 650.0).coerceAtLeast(70.0) * t) * 0.5
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = (deepWhoosh.coerceIn(-1.0, 1.0) * 21000 * env).toInt().toShort()
+                }
+            }
+            "heavy_weapon_impact" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val boom = sin(2.0 * PI * (120.0 - t * 240.0).coerceAtLeast(42.0) * t) * 0.6 + sin(2.0 * PI * 860.0 * t) * 0.25 + (Random.nextDouble() - 0.5) * 0.5
+                    val env = exp(-t * 16.0)
+                    buffer[i] = (boom.coerceIn(-1.0, 1.0) * 27000 * env).toInt().toShort()
                 }
             }
             "shield_absorb" -> {

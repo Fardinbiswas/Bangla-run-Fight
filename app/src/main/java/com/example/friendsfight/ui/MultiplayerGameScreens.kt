@@ -110,22 +110,27 @@ fun FriendsRunRaceScreen(
             .pointerInput(engine, swipePx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var anchor = down.position
+                    val startPos = down.position
+                    var gestureConsumed = false
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (!ch.pressed) break
-                        val dir = SwipeGestureClassifier.classify(ch.position.x - anchor.x, ch.position.y - anchor.y, swipePx)
-                        if (dir != SwipeDirection.NONE) {
-                            ch.consume()
-                            anchor = ch.position
-                            when (dir) {
-                                SwipeDirection.LEFT -> engine.moveLeft()
-                                SwipeDirection.RIGHT -> engine.moveRight()
-                                SwipeDirection.UP -> engine.jump()
-                                SwipeDirection.DOWN -> engine.duck()
-                                SwipeDirection.NONE -> {}
+                        if (!gestureConsumed) {
+                            val dir = SwipeGestureClassifier.classify(ch.position.x - startPos.x, ch.position.y - startPos.y, swipePx)
+                            if (dir != SwipeDirection.NONE) {
+                                gestureConsumed = true
+                                ch.consume()
+                                when (dir) {
+                                    SwipeDirection.LEFT -> engine.moveLeft()
+                                    SwipeDirection.RIGHT -> engine.moveRight()
+                                    SwipeDirection.UP -> engine.jump()
+                                    SwipeDirection.DOWN -> engine.duck()
+                                    SwipeDirection.NONE -> {}
+                                }
                             }
+                        } else {
+                            ch.consume()
                         }
                     }
                 }

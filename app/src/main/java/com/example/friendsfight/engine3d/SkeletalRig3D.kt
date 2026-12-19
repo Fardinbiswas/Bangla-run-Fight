@@ -18,6 +18,10 @@ enum class CharacterAnimState {
     UPPERCUT,
     HOOK_LEFT,
     HOOK_RIGHT,
+    KNIFE_SLASH,
+    STICK_SWING,
+    SWORD_SLASH,
+    HEAVY_WEAPON_SWING,
     KICKING,
     FRONT_KICK,
     ROUNDHOUSE_KICK,
@@ -156,6 +160,10 @@ class SkeletalAnimator3D {
             CharacterAnimState.UPPERCUT,
             CharacterAnimState.HOOK_LEFT,
             CharacterAnimState.HOOK_RIGHT,
+            CharacterAnimState.KNIFE_SLASH,
+            CharacterAnimState.STICK_SWING,
+            CharacterAnimState.SWORD_SLASH,
+            CharacterAnimState.HEAVY_WEAPON_SWING,
             CharacterAnimState.KICKING,
             CharacterAnimState.FRONT_KICK,
             CharacterAnimState.ROUNDHOUSE_KICK,
@@ -402,6 +410,93 @@ class SkeletalAnimator3D {
                     out.lShoulderRx = -52f; out.lShoulderRz = 16f; out.lElbowRx = -104f
                     out.lHipRx = -22f; out.lKneeRx = 30f
                     out.rHipRx = 16f; out.rKneeRx = 24f
+                }
+                CharacterAnimState.KNIFE_SLASH -> {
+                    // Tight fast controlled dagger slash: coil right -> whip across chest -> snap recovery
+                    val p = actionProgress.coerceIn(0f, 1f)
+                    val s = when {
+                        p < 0.24f -> -(p / 0.24f)
+                        p < 0.62f -> -1f + 2f * ((p - 0.24f) / 0.38f)
+                        else -> 1f - ((p - 0.62f) / 0.38f)
+                    }
+                    out.pelvisY = -0.06f
+                    out.pelvisRy = -26f + s * 44f
+                    out.spineRx = 16f * (1f - abs(s) * 0.3f)
+                    out.spineRy = -32f + s * 68f
+                    out.headRy = 18f - s * 36f
+                    out.rShoulderRx = -78f - s * 18f
+                    out.rShoulderRy = -56f + s * 86f // wide controlled horizontal arc!
+                    out.rShoulderRz = -34f + s * 22f
+                    out.rElbowRx = -52f + s * 28f
+                    out.lShoulderRx = -58f; out.lShoulderRz = 24f; out.lElbowRx = -112f
+                    out.lHipRx = -28f; out.lKneeRx = 40f
+                    out.rHipRx = 18f; out.rKneeRx = 26f
+                }
+                CharacterAnimState.STICK_SWING -> {
+                    // Classic sweeping lathi/baton side-to-front swing with deep shoulder & torso whip
+                    val p = actionProgress.coerceIn(0f, 1f)
+                    val whip = when {
+                        p < 0.28f -> -(p / 0.28f)
+                        p < 0.68f -> -1f + 2.1f * ((p - 0.28f) / 0.40f)
+                        else -> 1.1f * (1f - (p - 0.68f) / 0.32f)
+                    }
+                    out.pelvisY = -0.05f
+                    out.pelvisRy = -42f + whip * 54f
+                    out.spineRx = 14f * whip.coerceAtLeast(0f) - 8f * (-whip).coerceAtLeast(0f)
+                    out.spineRy = -46f + whip * 88f
+                    out.headRy = 22f - whip * 40f
+                    out.rShoulderRx = -118f + whip * 54f
+                    out.rShoulderRy = -42f + whip * 78f
+                    out.rShoulderRz = -46f + whip * 32f
+                    out.rElbowRx = -44f + whip.coerceAtLeast(0f) * 32f
+                    out.lShoulderRx = -38f; out.lShoulderRz = 28f; out.lElbowRx = -90f
+                    out.lHipRx = -30f; out.lKneeRx = 38f
+                    out.rHipRx = 20f; out.rKneeRx = 24f
+                }
+                CharacterAnimState.SWORD_SLASH -> {
+                    // High diagonal sword cleave from raised right shoulder across opponent
+                    val p = actionProgress.coerceIn(0f, 1f)
+                    val slash = when {
+                        p < 0.26f -> -(p / 0.26f)
+                        p < 0.66f -> -1f + 2f * ((p - 0.26f) / 0.40f)
+                        else -> 1f - ((p - 0.66f) / 0.34f)
+                    }
+                    out.pelvisY = -0.07f * slash.coerceAtLeast(0f)
+                    out.pelvisRy = -44f + slash * 68f
+                    out.spineRx = 18f * slash.coerceAtLeast(0f) - 10f * (-slash).coerceAtLeast(0f)
+                    out.spineRy = -52f + slash * 98f
+                    out.headRy = 26f - slash * 44f
+                    out.rShoulderRx = -142f + slash * 82f
+                    out.rShoulderRy = -32f + slash * 74f
+                    out.rShoulderRz = -48f + slash * 42f
+                    out.rElbowRx = -24f - 28f * (1f - abs(slash))
+                    out.lShoulderRx = -64f; out.lShoulderRz = 18f; out.lElbowRx = -86f
+                    out.lHipRx = -34f; out.lKneeRx = 46f
+                    out.rHipRx = 24f; out.rKneeRx = 28f
+                }
+                CharacterAnimState.HEAVY_WEAPON_SWING -> {
+                    // Powerful overhead staff/halberd/heavy weapon slam: slow dramatic windup -> crushing cleave -> hold
+                    val p = actionProgress.coerceIn(0f, 1f)
+                    val slam = when {
+                        p < 0.36f -> -(p / 0.36f)           // raise weapon high behind head
+                        p < 0.64f -> -1f + 2f * ((p - 0.36f) / 0.28f) // explosive downward slam
+                        p < 0.80f -> 1.0f                   // heavy impact follow-through hold
+                        else -> 1f - ((p - 0.80f) / 0.20f)  // weighted recovery
+                    }
+                    out.pelvisY = -0.10f * slam.coerceAtLeast(0f)
+                    out.pelvisRy = -22f + slam * 34f
+                    out.spineRx = -24f * (-slam).coerceAtLeast(0f) + 32f * slam.coerceAtLeast(0f)
+                    out.spineRy = -26f + slam * 44f
+                    out.headRx = 14f * (-slam).coerceAtLeast(0f) - 18f * slam.coerceAtLeast(0f)
+                    out.rShoulderRx = -162f + slam.coerceAtLeast(0f) * 112f
+                    out.rShoulderRz = -22f
+                    out.rElbowRx = -36f + slam.coerceAtLeast(0f) * 26f
+                    // Off-hand tracks forward bracing heavy weapon grip
+                    out.lShoulderRx = -148f + slam.coerceAtLeast(0f) * 102f
+                    out.lShoulderRz = 18f
+                    out.lElbowRx = -42f + slam.coerceAtLeast(0f) * 28f
+                    out.lHipRx = -38f * slam.coerceAtLeast(0f) - 16f; out.lKneeRx = 48f
+                    out.rHipRx = 26f; out.rKneeRx = 28f
                 }
                 CharacterAnimState.FRONT_KICK -> {
                     val snap = sin(actionProgress * PI.toFloat())

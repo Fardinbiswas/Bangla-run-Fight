@@ -12,6 +12,10 @@ enum class FighterState {
     UPPERCUT,
     HOOK_LEFT,
     HOOK_RIGHT,
+    KNIFE_SLASH,
+    STICK_SWING,
+    SWORD_SLASH,
+    HEAVY_WEAPON_SWING,
     KICKING,
     FRONT_KICK,
     ROUNDHOUSE_KICK,
@@ -67,20 +71,48 @@ enum class BodyBuild(val widthScale: Float, val heightScale: Float) {
     GIANT(1.40f, 1.22f)
 }
 
-enum class ArenaTheme(val displayName: String) {
-    CITY_ARENA("Modern City Arena"),
-    ROOFTOP("Skyline Rooftop Arena"),
-    FACTORY("Industrial Factory"),
-    UNDERGROUND("Underground Fight Pit"),
-    DESERT("Desert Battlefield"),
-    ALIEN_SPACESHIP("Alien Warship Deck"),
-    ALIEN_PLANET("Xenon Alien Planet"),
-    DARK_FOREST("Dark Creature Forest"),
-    ANCIENT_TEMPLE("Ancient Stone Temple"),
-    DARK_MONSTER_ARENA("Dark Monster Arena"),
-    LAVA_BATTLEFIELD("Volcanic Lava Pit"),
-    FROZEN_BATTLEFIELD("Frozen Glacier Arena"),
-    FINAL_BOSS_ARENA("Omega Citadel Arena")
+enum class ArenaTheme(val displayName: String, val worldNumber: Int = 1) {
+    // World 1 (Levels 1–50): Human Fighters — Bangladeshi Urban Street Fighting
+    CITY_ARENA("Dhaka Championship Arena", 1),
+    DHAKA_STREET("Dhaka Sunset Harbor", 1),
+    ROOFTOP("Skyline Rooftop Arena", 1),
+    WAREHOUSE("Industrial Warehouse", 1),
+    UNDERGROUND("Underground Fight Pit", 1),
+
+    // World 2 (Levels 51–100): Elite Warriors — Disciplined Combat Compounds
+    DOJO_FACILITY("Elite Martial Dojo", 2),
+    WARRIOR_HQ("Warrior Command HQ", 2),
+    MODERN_STADIUM("Grand Combat Stadium", 2),
+    MILITARY_COMPOUND("Military Compound", 2),
+    FACTORY("High-Tech Factory Arena", 2),
+
+    // World 3 (Levels 101–150): Alien Invaders — Extraterrestrial Warzones
+    INVADED_CITY("Alien-Invaded City", 3),
+    DESERT("Desert Crash Crater", 3),
+    ALIEN_BASE("Futuristic Alien Base", 3),
+    ALIEN_LAB("Alien Bio-Laboratory", 3),
+    ALIEN_SPACESHIP("Alien Warship Deck", 3),
+
+    // World 4 (Levels 151–200): Dangerous Creatures — Dark Primal Habitats
+    DARK_FOREST("Dense Dark Jungle", 4),
+    ANCIENT_TEMPLE("Ancient Jungle Ruins", 4),
+    UNDERGROUND_CAVE("Crystal Creature Cave", 4),
+    TOXIC_SWAMP("Dangerous Misty Swamp", 4),
+    DARK_MONSTER_ARENA("Dark Monster Habitat", 4),
+
+    // World 5 (Levels 201–250): Alien & Monster Legion — War-Torn Territories
+    ALIEN_FORTRESS("Alien War Fortress", 5),
+    LAVA_BATTLEFIELD("Volcanic Monster Territory", 5),
+    BIOMECH_CITY("Biomechanical City", 5),
+    CORRUPTED_ZONE("Corrupted Battleground", 5),
+    ALIEN_PLANET("Xenon Legion Planet", 5),
+
+    // World 6 (Levels 251–300): Ultimate Bosses — Endgame Cosmic Dimensions
+    COSMIC_ARENA("Cosmic Starfield Arena", 6),
+    FLOATING_FORTRESS("Sky Floating Fortress", 6),
+    DIMENSIONAL_RIFT("Dimensional Rift", 6),
+    FROZEN_BATTLEFIELD("Glacial Boss Citadel", 6),
+    FINAL_BOSS_ARENA("Omega Final Citadel", 6)
 }
 
 /**

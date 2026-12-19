@@ -170,11 +170,26 @@ private class MultiFighterRenderer(
                 accentColor = Color(ns.accentColorArgb)
             )
             val anim = animators.getOrPut(ns.id) { SkeletalAnimator3D() }
+            val actionTotal = when (fState) {
+                FighterState.PUNCHING -> 14f
+                FighterState.KNIFE_SLASH -> 15f
+                FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15f
+                FighterState.STICK_SWING -> 19f
+                FighterState.SWORD_SLASH -> 20f
+                FighterState.HEAVY_WEAPON_SWING -> 26f
+                FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.COUNTERING -> 18f
+                FighterState.KICKING, FighterState.FRONT_KICK -> 18f
+                FighterState.ROUNDHOUSE_KICK -> 20f
+                FighterState.HEAVY_KICK -> 21f
+                FighterState.SPECIAL -> 28f
+                else -> 0f
+            }
+            val actionProg = if (actionTotal > 0f) (1f - (ns.actionTimer / actionTotal)).coerceIn(0f, 1f) else 0.5f
             val pose = anim.updateAndEvaluate(
                 state = mapState(fState),
                 dt = dt,
                 animTime = elapsedTime + i * 0.35f,
-                actionProgress = 0.5f,
+                actionProgress = actionProg,
                 isCombatStance = true,
                 isFardin = fighter.id == "fardin"
             )
@@ -187,8 +202,8 @@ private class MultiFighterRenderer(
             val scale = (fighter.scaleFactor / 2.8f) * 1.10f
 
             when (species) {
-                EnemySpecies.HUMAN -> humanRenderer?.drawCharacter(sh, stack, vpMatrix, fighter, pose, wx, wy, wz, yaw, scale, hurt, fighter.id == "fardin", elapsedTime)
-                EnemySpecies.ALIEN -> alienRenderer?.drawAlien(sh, stack, vpMatrix, fighter, pose, wx, wy, wz, yaw, scale, hurt, elapsedTime)
+                EnemySpecies.HUMAN -> humanRenderer?.drawCharacter(sh, stack, vpMatrix, fighter, pose, wx, wy, wz, yaw, scale, hurt, fighter.id == "fardin", elapsedTime, fState.name, actionProg)
+                EnemySpecies.ALIEN -> alienRenderer?.drawAlien(sh, stack, vpMatrix, fighter, pose, wx, wy, wz, yaw, scale, hurt, elapsedTime, fState.name, actionProg)
                 EnemySpecies.CREATURE -> creatureRenderer?.drawCreature(sh, stack, vpMatrix, fighter, pose, wx, wy, wz, yaw, scale, hurt, elapsedTime)
             }
         }
@@ -204,6 +219,10 @@ private class MultiFighterRenderer(
         FighterState.UPPERCUT -> CharacterAnimState.UPPERCUT
         FighterState.HOOK_LEFT -> CharacterAnimState.HOOK_LEFT
         FighterState.HOOK_RIGHT -> CharacterAnimState.HOOK_RIGHT
+        FighterState.KNIFE_SLASH -> CharacterAnimState.KNIFE_SLASH
+        FighterState.STICK_SWING -> CharacterAnimState.STICK_SWING
+        FighterState.SWORD_SLASH -> CharacterAnimState.SWORD_SLASH
+        FighterState.HEAVY_WEAPON_SWING -> CharacterAnimState.HEAVY_WEAPON_SWING
         FighterState.KICKING -> CharacterAnimState.KICKING
         FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK
         FighterState.ROUNDHOUSE_KICK -> CharacterAnimState.ROUNDHOUSE_KICK

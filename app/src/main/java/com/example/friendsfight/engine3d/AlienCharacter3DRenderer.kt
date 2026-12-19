@@ -36,7 +36,9 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
         yawDeg: Float,
         scale: Float,
         isHurtFlash: Boolean = false,
-        animTime: Float = 0f
+        animTime: Float = 0f,
+        attackStateName: String = "IDLE",
+        actionProgress: Float = 0.5f
     ) {
         val glow = fighter.glowColor
         val skin = fighter.skinTone
@@ -240,7 +242,9 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
                 fighter.state != com.example.friendsfight.game.FighterState.WALKING &&
                 fighter.state != com.example.friendsfight.game.FighterState.BLOCKING &&
                 fighter.state != com.example.friendsfight.game.FighterState.KO &&
-                fighter.state != com.example.friendsfight.game.FighterState.VICTORY
+                fighter.state != com.example.friendsfight.game.FighterState.VICTORY,
+            attackStateName = attackStateName,
+            actionProgress = actionProgress
         )
 
         stack.pop() // end spine
@@ -284,7 +288,9 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
         weaponId: String? = null,
         weaponLevel: Int = 0,
         animTime: Float = 0f,
-        isSwinging: Boolean = false
+        isSwinging: Boolean = false,
+        attackStateName: String = "IDLE",
+        actionProgress: Float = 0.5f
     ) {
         val sideSign = if (isLeft) 1f else -1f
         stack.push()
@@ -341,7 +347,10 @@ class AlienCharacter3DRenderer(private val textures: TextureManager) {
             stack.pop()
         }
         if (!isLeft && !weaponId.isNullOrBlank()) {
-            weaponRenderer.drawEquippedWeapon(shader, stack, vpMatrix, weaponId, weaponLevel, animTime, isSwinging)
+            weaponRenderer.drawEquippedWeapon(
+                shader, stack, vpMatrix, weaponId, weaponLevel,
+                animTime, isSwinging, attackStateName, actionProgress
+            )
         }
 
         stack.pop()

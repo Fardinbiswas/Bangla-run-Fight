@@ -194,8 +194,8 @@ private class FightingArenaRenderer(
             isFardin = p.id == "fardin"
         )
         val pScale = (p.scaleFactor / 2.8f) * 1.16f
-        drawSpeciesCharacter(sh, p, pPose, pWorldX, pWorldY, if (p.facingRight) 74f else -74f, pScale)
-        drawCombatVfx(sh, p, pWorldX, pWorldY, pScale)
+        drawSpeciesCharacter(sh, p, pPose, pWorldX, pWorldY, if (p.facingRight) 74f else -74f, pScale, p.state.name, pProgress)
+        drawCombatVfx(sh, p, pWorldX, pWorldY, pScale, pProgress)
 
         // Draw Opponent Fighter
         val oState = mapFighterState(o)
@@ -209,8 +209,8 @@ private class FightingArenaRenderer(
             isFardin = o.id == "fardin"
         )
         val oScale = (o.scaleFactor / 2.8f) * 1.16f
-        drawSpeciesCharacter(sh, o, oPose, oWorldX, oWorldY, if (o.facingRight) 74f else -74f, oScale)
-        drawCombatVfx(sh, o, oWorldX, oWorldY, oScale)
+        drawSpeciesCharacter(sh, o, oPose, oWorldX, oWorldY, if (o.facingRight) 74f else -74f, oScale, o.state.name, oProgress)
+        drawCombatVfx(sh, o, oWorldX, oWorldY, oScale, oProgress)
     }
 
     private fun drawSpeciesCharacter(
@@ -220,7 +220,9 @@ private class FightingArenaRenderer(
         worldX: Float,
         worldY: Float,
         yawDeg: Float,
-        scale: Float
+        scale: Float,
+        attackStateName: String,
+        actionProgress: Float
     ) {
         val hurt = f.state == FighterState.HURT || f.state == FighterState.STAGGERED
         when (f.species) {
@@ -231,7 +233,9 @@ private class FightingArenaRenderer(
                 yawDeg = yawDeg, scale = scale,
                 isHurtFlash = hurt,
                 showFardinAura = f.id == "fardin" && f.state != FighterState.KO,
-                animTime = elapsedTime
+                animTime = elapsedTime,
+                attackStateName = attackStateName,
+                actionProgress = actionProgress
             )
             EnemySpecies.ALIEN -> alienRenderer?.drawAlien(
                 shader = sh, stack = stack, vpMatrix = vpMatrix,
@@ -239,7 +243,9 @@ private class FightingArenaRenderer(
                 worldX = worldX, worldY = worldY, worldZ = 0f,
                 yawDeg = yawDeg, scale = scale,
                 isHurtFlash = hurt,
-                animTime = elapsedTime
+                animTime = elapsedTime,
+                attackStateName = attackStateName,
+                actionProgress = actionProgress
             )
             EnemySpecies.CREATURE -> creatureRenderer?.drawCreature(
                 shader = sh, stack = stack, vpMatrix = vpMatrix,
@@ -252,7 +258,7 @@ private class FightingArenaRenderer(
         }
     }
 
-    private fun drawCombatVfx(sh: LitShaderProgram, f: Fighter, wx: Float, wy: Float, scale: Float) {
+    private fun drawCombatVfx(sh: LitShaderProgram, f: Fighter, wx: Float, wy: Float, scale: Float, actionProgress: Float) {
         val dir = if (f.facingRight) 1f else -1f
         val isFardin = f.id == "fardin"
         val glow = f.glowColor
@@ -289,24 +295,46 @@ private class FightingArenaRenderer(
             }
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.HOOK_LEFT,
             FighterState.HOOK_RIGHT, FighterState.COUNTERING, FighterState.ROUNDHOUSE_KICK,
-            FighterState.HEAVY_KICK -> {
-                if (f.actionTimer in 4..16) {
+            FighterState.HEAVY_KICK, FighterState.KNIFE_SLASH, FighterState.STICK_SWING,
+            FighterState.SWORD_SLASH, FighterState.HEAVY_WEAPON_SWING -> {
+                if (actionProgress in 0.22f..0.82f) {
+                    val isWeaponMove = WeaponCatalog.isWeaponAttackState(f.state)
                     val isKick = f.state == FighterState.HEAVY_KICK || f.state == FighterState.ROUNDHOUSE_KICK
-                    val tr = if (f.state == FighterState.COUNTERING) 0.2f else 1.0f
-                    val tg = if (f.state == FighterState.COUNTERING) 1.0f else if (isKick) 0.55f else 0.75f
-                    val tb = if (f.state == FighterState.COUNTERING) 0.95f else 0.12f
-                    sh.setMaterial(tr, tg, tb, a = 0.52f, roughness = 0.1f, emissiveR = tr, emissiveG = tg, emissiveB = tb)
-                    // 3 trailing motion spheres
-                    for (tIdx in 0..2) {
-                        val trailOffset = (tIdx - 1) * 0.16f
-                        val ts = 0.28f - tIdx * 0.06f
+                    val tr = when (f.state) {
+                        FighterState.COUNTERING -> 0.2f
+                        FighterState.SWORD_SLASH -> 0.25f
+                        FighterState.KNIFE_SLASH -> 1.0f
+                        else -> 1.0f
+                    }
+                    val tg = when (f.state) {
+                        FighterState.COUNTERING -> 1.0f
+                        FighterState.SWORD_SLASH -> 0.90f
+                        FighterState.KNIFE_SLASH -> 0.22f
+                        FighterState.HEAVY_WEAPON_SWING -> 0.80f
+                        else -> if (isKick) 0.62f else 0.78f
+                    }
+                    val tb = when (f.state) {
+                        FighterState.COUNTERING -> 0.95f
+                        FighterState.SWORD_SLASH -> 1.0f
+                        FighterState.KNIFE_SLASH -> 0.25f
+                        else -> 0.14f
+                    }
+                    val arcCount = if (isKick || isWeaponMove) 6 else 4
+                    val arcRadius = (if (isWeaponMove) 1.15f else if (isKick) 1.02f else 0.84f) * scale
+                    val baseAngle = (actionProgress - 0.5f) * 115f
+                    for (tIdx in 0 until arcCount) {
+                        val frac = tIdx.toFloat() / arcCount
+                        val angRad = kotlin.math.PI.toFloat() / 180f * (baseAngle - frac * 62f)
+                        val ax = wx + dir * (cos(angRad) * arcRadius)
+                        val ay = wy + (if (isKick) 1.08f else 1.24f) * scale + sin(angRad) * (0.58f * scale)
+                        val alpha = ((1f - frac * 0.72f) * 0.56f).coerceIn(0.08f, 0.58f)
+                        val sx = (0.34f - frac * 0.18f) * scale
+                        val sy = (0.09f - frac * 0.04f) * scale
+                        sh.setMaterial(tr, tg, tb, a = alpha, roughness = 0.08f, emissiveR = tr, emissiveG = tg, emissiveB = tb)
                         stack.push()
-                        stack.translate(
-                            wx + dir * ((if (isKick) 0.96f else 0.82f) - tIdx * 0.14f) * scale,
-                            wy + (if (isKick) 1.15f else 1.30f + trailOffset) * scale,
-                            0f
-                        )
-                        stack.scale(ts, ts, ts)
+                        stack.translate(ax, ay, 0.08f)
+                        stack.rotate(dir * (baseAngle - frac * 62f + 90f), 0f, 0f, 1f)
+                        stack.scale(sx, sy, sy)
                         sphere?.draw(sh, stack, vpMatrix)
                         stack.pop()
                     }
@@ -343,6 +371,10 @@ private class FightingArenaRenderer(
             FighterState.UPPERCUT -> CharacterAnimState.UPPERCUT
             FighterState.HOOK_LEFT -> CharacterAnimState.HOOK_LEFT
             FighterState.HOOK_RIGHT -> CharacterAnimState.HOOK_RIGHT
+            FighterState.KNIFE_SLASH -> CharacterAnimState.KNIFE_SLASH
+            FighterState.STICK_SWING -> CharacterAnimState.STICK_SWING
+            FighterState.SWORD_SLASH -> CharacterAnimState.SWORD_SLASH
+            FighterState.HEAVY_WEAPON_SWING -> CharacterAnimState.HEAVY_WEAPON_SWING
             FighterState.KICKING -> CharacterAnimState.KICKING
             FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK
             FighterState.ROUNDHOUSE_KICK -> if (f.id == "riya" || f.id == "fardin" || f.id == "afifa") CharacterAnimState.SPINNING_KICK else CharacterAnimState.ROUNDHOUSE_KICK
@@ -362,7 +394,11 @@ private class FightingArenaRenderer(
     private fun computeActionProgress(f: Fighter): Float {
         val total = when (f.state) {
             FighterState.PUNCHING -> 14f
+            FighterState.KNIFE_SLASH -> 15f
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15f
+            FighterState.STICK_SWING -> 19f
+            FighterState.SWORD_SLASH -> 20f
+            FighterState.HEAVY_WEAPON_SWING -> 26f
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 18f
             FighterState.KICKING, FighterState.FRONT_KICK -> 18f
             FighterState.ROUNDHOUSE_KICK -> 20f

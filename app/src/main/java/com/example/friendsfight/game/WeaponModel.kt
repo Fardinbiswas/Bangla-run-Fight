@@ -197,4 +197,75 @@ object WeaponCatalog {
 
     fun findById(id: String?): WeaponDef? =
         if (id.isNullOrBlank()) null else allWeapons.firstOrNull { it.id == id }
+
+    /**
+     * Maps an equipped weapon to its genuine weapon-specific combat animation state.
+     * Never returns an unarmed punch state when a valid weapon is equipped.
+     */
+    fun attackStateFor(weaponId: String?, isHeavy: Boolean = false): FighterState {
+        val def = findById(weaponId) ?: return if (isHeavy) FighterState.STRONG_PUNCH else FighterState.PUNCHING
+        return when (def.category) {
+            WeaponCategory.KNIFE -> FighterState.KNIFE_SLASH
+            WeaponCategory.STICK, WeaponCategory.BATON -> if (isHeavy) FighterState.HEAVY_WEAPON_SWING else FighterState.STICK_SWING
+            WeaponCategory.SWORD, WeaponCategory.ENERGY_BLADE -> if (isHeavy) FighterState.HEAVY_WEAPON_SWING else FighterState.SWORD_SLASH
+            WeaponCategory.STAFF, WeaponCategory.HALBERD -> FighterState.HEAVY_WEAPON_SWING
+        }
+    }
+
+    /**
+     * Active swing sound key tailored to weapon material and weight.
+     */
+    fun swingSfxFor(weaponId: String?): String {
+        val def = findById(weaponId) ?: return "punch"
+        return when (def.category) {
+            WeaponCategory.KNIFE -> "knife_slash"
+            WeaponCategory.SWORD, WeaponCategory.ENERGY_BLADE -> "sword_slash"
+            WeaponCategory.STICK, WeaponCategory.BATON -> "stick_swing"
+            WeaponCategory.STAFF, WeaponCategory.HALBERD -> "heavy_weapon_swing"
+        }
+    }
+
+    fun impactSfxFor(weaponId: String?): String {
+        val def = findById(weaponId) ?: return "hit"
+        return when (def.category) {
+            WeaponCategory.KNIFE -> "knife_hit"
+            WeaponCategory.SWORD, WeaponCategory.ENERGY_BLADE -> "weapon_hit"
+            WeaponCategory.STICK, WeaponCategory.BATON -> "stick_crack"
+            WeaponCategory.STAFF, WeaponCategory.HALBERD -> "heavy_weapon_impact"
+        }
+    }
+
+    /**
+     * Active weapon blade/tip segment distance range [minDist, maxDist] in arena units
+     * derived from weapon length, upgrade level, and normalized swing progress (0..1).
+     * Returns null during anticipation wind-up and recovery frames so hits only land on visible contact!
+     */
+    fun computeActiveBladeSpan(
+        weaponId: String?,
+        weaponLevel: Int,
+        actionProgress: Float,
+        moveState: FighterState
+    ): Pair<Float, Float>? {
+        val def = findById(weaponId) ?: return null
+        val (activeStart, activeEnd) = when (moveState) {
+            FighterState.KNIFE_SLASH -> 0.24f to 0.72f
+            FighterState.STICK_SWING -> 0.28f to 0.74f
+            FighterState.SWORD_SLASH -> 0.26f to 0.76f
+            FighterState.HEAVY_WEAPON_SWING -> 0.36f to 0.78f
+            else -> return null
+        }
+        if (actionProgress !in activeStart..activeEnd) return null
+        val stats = def.getStatsForLevel(weaponLevel.coerceAtLeast(1))
+        val phase = ((actionProgress - activeStart) / (activeEnd - activeStart)).coerceIn(0f, 1f)
+        val extension = kotlin.math.sin(phase * kotlin.math.PI.toFloat()).coerceIn(0.35f, 1f)
+        val armReach = 74f
+        val weaponSpan = (68f + stats.rangeBonus * 2.0f) * extension
+        return 30f to (armReach + weaponSpan)
+    }
+
+    fun isWeaponAttackState(state: FighterState): Boolean =
+        state == FighterState.KNIFE_SLASH ||
+            state == FighterState.STICK_SWING ||
+            state == FighterState.SWORD_SLASH ||
+            state == FighterState.HEAVY_WEAPON_SWING
 }

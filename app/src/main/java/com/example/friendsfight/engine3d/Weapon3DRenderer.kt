@@ -24,7 +24,9 @@ class Weapon3DRenderer {
         weaponId: String?,
         weaponLevel: Int,
         animTime: Float = 0f,
-        isSwinging: Boolean = false
+        isSwinging: Boolean = false,
+        attackStateName: String = "IDLE",
+        actionProgress: Float = 0.5f
     ) {
         val def = WeaponCatalog.findById(weaponId) ?: return
         val lv = weaponLevel.coerceIn(1, 5)
@@ -36,12 +38,39 @@ class Weapon3DRenderer {
             lv == 3 -> 0.38f
             else -> 0f
         }
-        val swingBoost = if (isSwinging) 0.35f else 0f
+        val swingBoost = if (isSwinging) 0.45f else 0f
 
         stack.push()
-        // Orient forward from grip in right hand (+Z forward, slightly angled up)
-        stack.translate(0f, -0.02f, 0.03f)
-        stack.rotate(68f, 1f, 0f, 0f)
+        // Dynamic wrist grip & weapon orientation matched to each attack trajectory
+        stack.translate(0f, -0.02f, 0.035f)
+        when (attackStateName) {
+            "KNIFE_SLASH" -> {
+                val pSwing = actionProgress.coerceIn(0f, 1f)
+                stack.rotate(102f - pSwing * 38f, 1f, 0f, 0f)
+                stack.rotate(-28f + pSwing * 68f, 0f, 0f, 1f)
+            }
+            "STICK_SWING" -> {
+                val pSwing = actionProgress.coerceIn(0f, 1f)
+                stack.rotate(42f + pSwing * 88f, 1f, 0f, 0f)
+                stack.rotate(-18f + pSwing * 36f, 0f, 1f, 0f)
+            }
+            "SWORD_SLASH" -> {
+                val pSwing = actionProgress.coerceIn(0f, 1f)
+                stack.rotate(34f + pSwing * 96f, 1f, 0f, 0f)
+                stack.rotate(-24f + pSwing * 52f, 0f, 0f, 1f)
+            }
+            "HEAVY_WEAPON_SWING" -> {
+                val pSwing = actionProgress.coerceIn(0f, 1f)
+                // Big overhead windup -> crushing forward slam
+                val pitch = if (pSwing < 0.35f) -24f else -24f + ((pSwing - 0.35f) / 0.65f) * 144f
+                stack.rotate(pitch, 1f, 0f, 0f)
+            }
+            else -> {
+                // Natural ready combat grip tilted upward & forward so weapon silhouette is unmistakably clear
+                stack.rotate(54f, 1f, 0f, 0f)
+                stack.rotate(-8f, 0f, 0f, 1f)
+            }
+        }
 
         when (def.id) {
             "wooden_stick" -> {
@@ -153,6 +182,27 @@ class Weapon3DRenderer {
                     emissiveR = p.red * (0.95f + swingBoost), emissiveG = p.green * (0.95f + swingBoost), emissiveB = p.blue * 1.0f)
                 drawCyl(shader, stack, vpMatrix, 0f, 0.60f, 0f, 0.048f * pulse, 0.96f, 0.048f * pulse)
             }
+        }
+
+        // Active Weapon Slash Trail Ribbon (visibly highlights weapon arc during swings!)
+        if (isSwinging && actionProgress in 0.22f..0.80f) {
+            val trailLen = when (def.id) {
+                "combat_knife" -> 0.42f
+                "wooden_stick", "metal_stick", "tactical_baton" -> 0.85f
+                "training_sword", "padma_steel_blade", "plasma_saber" -> 0.96f
+                else -> 1.15f
+            }
+            val trailAlpha = (0.58f * sin(((actionProgress - 0.22f) / 0.58f) * 3.14159f)).coerceIn(0f, 0.65f)
+            shader.setMaterial(
+                a.red, a.green, a.blue, a = trailAlpha, roughness = 0.08f,
+                emissiveR = a.red * 0.95f, emissiveG = a.green * 0.95f, emissiveB = a.blue * 0.95f
+            )
+            stack.push()
+            stack.translate(0f, trailLen * 0.55f, -0.10f)
+            stack.rotate(-12f, 1f, 0f, 0f)
+            stack.scale(0.028f, trailLen * 0.72f, 0.24f)
+            sphere.draw(shader, stack, vpMatrix)
+            stack.pop()
         }
 
         // Upgrade Level 3+ Emissive Trail / Aura & Level 5 Orbiting Energy Sparks
