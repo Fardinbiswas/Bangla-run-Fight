@@ -456,7 +456,8 @@ private class CityRunRenderer(
     }
 
     private fun drawEnvironmentAndRoad(sh: LitShaderProgram, pr: WorldProps3DRenderer, city: CityType) {
-        val roadTex = if (city == CityType.BANGLADESHI_VILLAGE) {
+        val kind = engine.currentEnvironmentKind
+        val roadTex = if (city == CityType.BANGLADESHI_VILLAGE && kind == RunEnvironmentKind.VILLAGE_ROAD) {
             textures?.getVillageDirtRoadTexture() ?: 0
         } else {
             textures?.getRoadTexture() ?: 0
@@ -465,39 +466,59 @@ private class CityRunRenderer(
         val waterTex = textures?.getWaterTexture() ?: 0
         val scrollOffset = (engine.distanceMeters * 0.85f) % 12f
 
-        // Terrain or Flowing River under Bridge (with gliding Bangladeshi river boats)
-        if (engine.bridgeSectionActive) {
-            val waterScroll = (engine.distanceMeters * 0.45f) % 12f
-            sh.setMaterial(0.85f, 0.95f, 1.0f, roughness = 0.12f, metallic = 0.45f, textureId = waterTex)
-            stack.push()
-            stack.translate(0f, -1.6f, -35f + waterScroll)
-            groundMesh?.draw(sh, stack, vpMatrix)
-            stack.pop()
-            val boatSlide = ((elapsedTime * 1.4f) % 24f) - 12f
-            pr.drawRiverBoat(sh, stack, vpMatrix, -8.5f + boatSlide * 0.4f, -24f, elapsedTime)
-            pr.drawRiverBoat(sh, stack, vpMatrix, 9.0f - boatSlide * 0.35f, -34f, elapsedTime + 1.5f)
-        } else if (city == CityType.BANGLADESHI_VILLAGE) {
-            // Wide lush Bangladeshi green paddy fields & open agricultural horizon
-            sh.setMaterial(0.95f, 1.0f, 0.92f, roughness = 0.90f, textureId = paddyTex)
-            stack.push()
-            stack.translate(0f, -0.06f, -35f + scrollOffset)
-            groundMesh?.draw(sh, stack, vpMatrix)
-            stack.pop()
-        } else {
-            val (gr, gg, gb) = when (city) {
-                CityType.DHAKA -> Triple(0.18f, 0.19f, 0.23f)
-                CityType.RAJBARI -> Triple(0.18f, 0.46f, 0.18f)
-                CityType.GAZIPUR -> Triple(0.32f, 0.26f, 0.20f)
-                CityType.BANGLADESHI_VILLAGE -> Triple(0.24f, 0.56f, 0.18f)
+        // Terrain / Flowing River / Elevated Flyover City Below
+        when {
+            kind.isRiverZone -> {
+                val waterScroll = (engine.distanceMeters * 0.45f) % 12f
+                sh.setMaterial(0.85f, 0.95f, 1.0f, roughness = 0.12f, metallic = 0.45f, textureId = waterTex)
+                stack.push()
+                stack.translate(0f, -1.6f, -35f + waterScroll)
+                groundMesh?.draw(sh, stack, vpMatrix)
+                stack.pop()
+                val boatSlide = ((elapsedTime * 1.4f) % 24f) - 12f
+                pr.drawRiverBoat(sh, stack, vpMatrix, -8.5f + boatSlide * 0.4f, -24f, elapsedTime)
+                pr.drawRiverBoat(sh, stack, vpMatrix, 9.0f - boatSlide * 0.35f, -34f, elapsedTime + 1.5f)
             }
-            sh.setMaterial(gr, gg, gb, roughness = 0.92f)
-            stack.push()
-            stack.translate(0f, -0.06f, -35f)
-            groundMesh?.draw(sh, stack, vpMatrix)
-            stack.pop()
+            kind == RunEnvironmentKind.FLYOVER -> {
+                // Dark asphalt ground far BELOW the elevated Dhaka flyover
+                sh.setMaterial(0.14f, 0.15f, 0.19f, roughness = 0.94f)
+                stack.push()
+                stack.translate(0f, -6.0f, -35f + scrollOffset)
+                groundMesh?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+            kind == RunEnvironmentKind.HILLS -> {
+                // Lush Bandarban hillside ground
+                sh.setMaterial(0.16f, 0.42f, 0.18f, roughness = 0.94f, textureId = paddyTex)
+                stack.push()
+                stack.translate(0f, -0.06f, -35f + scrollOffset)
+                groundMesh?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+            city == CityType.BANGLADESHI_VILLAGE -> {
+                // Wide lush Bangladeshi green paddy fields & open agricultural horizon
+                sh.setMaterial(0.95f, 1.0f, 0.92f, roughness = 0.90f, textureId = paddyTex)
+                stack.push()
+                stack.translate(0f, -0.06f, -35f + scrollOffset)
+                groundMesh?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+            else -> {
+                val (gr, gg, gb) = when (city) {
+                    CityType.DHAKA -> Triple(0.18f, 0.19f, 0.23f)
+                    CityType.RAJBARI -> Triple(0.18f, 0.46f, 0.18f)
+                    CityType.GAZIPUR -> Triple(0.32f, 0.26f, 0.20f)
+                    CityType.BANGLADESHI_VILLAGE -> Triple(0.24f, 0.56f, 0.18f)
+                }
+                sh.setMaterial(gr, gg, gb, roughness = 0.92f)
+                stack.push()
+                stack.translate(0f, -0.06f, -35f)
+                groundMesh?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
         }
 
-        // Textured 3-lane asphalt road segments
+        // Textured 3-lane road / trackbed segments
         for (seg in -5..1) {
             val segZ = seg * 12f + scrollOffset
             sh.setMaterial(1f, 1f, 1f, roughness = 0.72f, metallic = 0.05f, textureId = roadTex)
@@ -506,22 +527,28 @@ private class CityRunRenderer(
             roadSegmentMesh?.draw(sh, stack, vpMatrix)
             stack.pop()
 
-            // Side curbs / sidewalks
-            val (cr, cg, cb) = when (city) {
-                CityType.DHAKA -> Triple(0.56f, 0.56f, 0.60f)
-                CityType.RAJBARI -> Triple(0.52f, 0.44f, 0.36f)
-                CityType.GAZIPUR -> Triple(0.45f, 0.48f, 0.52f)
-                CityType.BANGLADESHI_VILLAGE -> Triple(0.28f, 0.56f, 0.20f) // grassy dirt road edge
+            // Side curbs / sidewalks tailored to environment kind
+            val (cr, cg, cb) = when {
+                kind == RunEnvironmentKind.FLYOVER -> Triple(0.68f, 0.70f, 0.74f)
+                kind == RunEnvironmentKind.HILLS -> Triple(0.42f, 0.36f, 0.26f)
+                kind == RunEnvironmentKind.RAJBARI_TRAIN -> Triple(0.46f, 0.42f, 0.36f)
+                city == CityType.DHAKA -> Triple(0.56f, 0.56f, 0.60f)
+                city == CityType.RAJBARI -> Triple(0.52f, 0.44f, 0.36f)
+                city == CityType.GAZIPUR -> Triple(0.45f, 0.48f, 0.52f)
+                else -> Triple(0.28f, 0.56f, 0.20f)
             }
             sh.setMaterial(cr, cg, cb, roughness = 0.85f)
             drawBox(sh, -ROAD_WIDTH * 0.5f - 0.55f, 0.08f, segZ, 1.1f, 0.22f, 12f)
             drawBox(sh, ROAD_WIDTH * 0.5f + 0.55f, 0.08f, segZ, 1.1f, 0.22f, 12f)
 
-            if (engine.railwaySectionActive || engine.trains.isNotEmpty()) {
+            if (engine.railwaySectionActive || engine.trains.isNotEmpty() || kind.isTrainZone) {
                 pr.drawRailwayTracks(sh, stack, vpMatrix, segZ, LANE_SPACING)
             }
 
-            if (engine.bridgeSectionActive) {
+            if (kind == RunEnvironmentKind.FLYOVER) {
+                val segIdx = abs((engine.distanceMeters * 0.85f / 12f).toInt() - seg + 100)
+                pr.drawFlyoverSegmentDecor(sh, stack, vpMatrix, segZ, ROAD_WIDTH, segIdx)
+            } else if (kind.isRiverZone) {
                 // Steel bridge side railings & truss uprights
                 sh.setMaterial(0.42f, 0.50f, 0.58f, roughness = 0.35f, metallic = 0.78f)
                 drawBox(sh, -ROAD_WIDTH * 0.5f - 0.15f, 1.05f, segZ, 0.16f, 0.16f, 12f)
@@ -533,8 +560,8 @@ private class CityRunRenderer(
             }
         }
 
-        // Scrolling 3D roadside props (buildings, shops, trees, factories, village scenery)
-        if (!engine.bridgeSectionActive) {
+        // Scrolling 3D roadside props matched strictly to the active environment kind
+        if (!kind.isRiverZone && kind != RunEnvironmentKind.FLYOVER) {
             val propSpacing = if (city == CityType.BANGLADESHI_VILLAGE && engine.datePalmRoadActive) 8.5f else 12f
             val baseIndex = (engine.distanceMeters * 0.85f / propSpacing).toInt()
             val propOffset = (engine.distanceMeters * 0.85f) % propSpacing
@@ -542,19 +569,31 @@ private class CityRunRenderer(
             for (i in 0..count) {
                 val pz = -54f + i * propSpacing + propOffset
                 val idx = abs(baseIndex - i + 100)
-                if (city == CityType.BANGLADESHI_VILLAGE) {
-                    stack.push(); stack.translate(0f, 0f, pz)
-                    pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.9f, idx, elapsedTime, engine.datePalmRoadActive, engine.paddyFieldSectionActive)
-                    pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.9f, idx + 1, elapsedTime, engine.datePalmRoadActive, engine.paddyFieldSectionActive)
-                    stack.pop()
-                } else {
-                    pr.drawRoadsideProp(sh, stack, vpMatrix, city, -5.2f, pz, idx, elapsedTime)
-                    pr.drawRoadsideProp(sh, stack, vpMatrix, city, 5.2f, pz, idx + 1, elapsedTime)
+                when {
+                    kind == RunEnvironmentKind.HILLS -> {
+                        pr.drawHillSideProp(sh, stack, vpMatrix, -5.0f, pz, idx, elapsedTime)
+                        pr.drawHillSideProp(sh, stack, vpMatrix, 5.0f, pz, idx + 1, elapsedTime)
+                    }
+                    kind.isTrainZone -> {
+                        val isUrban = kind == RunEnvironmentKind.CITY_METRO_TRAIN
+                        pr.drawRailwaySceneryProp(sh, stack, vpMatrix, -5.1f, pz, idx, isUrban)
+                        pr.drawRailwaySceneryProp(sh, stack, vpMatrix, 5.1f, pz, idx + 1, isUrban)
+                    }
+                    city == CityType.BANGLADESHI_VILLAGE -> {
+                        stack.push(); stack.translate(0f, 0f, pz)
+                        pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.9f, idx, elapsedTime, engine.datePalmRoadActive, engine.paddyFieldSectionActive)
+                        pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.9f, idx + 1, elapsedTime, engine.datePalmRoadActive, engine.paddyFieldSectionActive)
+                        stack.pop()
+                    }
+                    else -> {
+                        pr.drawRoadsideProp(sh, stack, vpMatrix, city, -5.2f, pz, idx, elapsedTime)
+                        pr.drawRoadsideProp(sh, stack, vpMatrix, city, 5.2f, pz, idx + 1, elapsedTime)
+                    }
                 }
             }
         }
 
-        // Distant Dhaka flyover arch / horizon skyline landmarks
+        // Distant Dhaka skyline landmarks
         if (city == CityType.DHAKA) {
             sh.setMaterial(0.16f, 0.18f, 0.28f, roughness = 0.65f)
             for (i in -3..3) {

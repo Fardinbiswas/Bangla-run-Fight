@@ -416,4 +416,91 @@ class AdvancedUpgradeAndMultiplayerTest {
             assertEquals("Cycle $cycle must reset vy", 0f, vy, 0.001f)
         }
     }
+
+    @Test
+    fun testMapSpecificEnvironmentRotationAndFiniteTrainExit() {
+        // 1. Rajbari MUST remain strictly train-focused
+        val rajbari = RunEnvironmentManager(CityType.RAJBARI)
+        assertTrue(rajbari.currentKind.isTrainZone)
+        assertEquals(RunEnvironmentKind.RAJBARI_TRAIN, rajbari.currentKind)
+        for (step in 1..6) {
+            val end = rajbari.sectionEndDist
+            assertTrue(rajbari.update(end + 1f, trainsEmpty = true))
+            assertTrue("Rajbari step $step must remain train-only", rajbari.currentKind.isTrainZone)
+        }
+
+        // 2. Village rotates VILLAGE_ROAD -> RIVER -> VILLAGE_ROAD -> HILLS -> VILLAGE_ROAD
+        val village = RunEnvironmentManager(CityType.BANGLADESHI_VILLAGE)
+        val expectedVillage = listOf(
+            RunEnvironmentKind.VILLAGE_ROAD,
+            RunEnvironmentKind.RIVER,
+            RunEnvironmentKind.VILLAGE_ROAD,
+            RunEnvironmentKind.HILLS,
+            RunEnvironmentKind.VILLAGE_ROAD
+        )
+        for (i in expectedVillage.indices) {
+            assertEquals("Village sequence step $i", expectedVillage[i], village.currentKind)
+            assertTrue(village.update(village.sectionEndDist + 1f, trainsEmpty = true))
+        }
+
+        // 3. Dhaka rotates CITY_ROAD -> FLYOVER -> CITY_ROAD -> URBAN_BRIDGE -> CITY_ROAD -> CITY_METRO_TRAIN -> CITY_ROAD
+        val dhaka = RunEnvironmentManager(CityType.DHAKA)
+        val expectedDhaka = listOf(
+            RunEnvironmentKind.CITY_ROAD,
+            RunEnvironmentKind.FLYOVER,
+            RunEnvironmentKind.CITY_ROAD,
+            RunEnvironmentKind.URBAN_BRIDGE,
+            RunEnvironmentKind.CITY_ROAD,
+            RunEnvironmentKind.CITY_METRO_TRAIN
+        )
+        for (kind in expectedDhaka) {
+            assertEquals(kind, dhaka.currentKind)
+            if (kind.isTrainZone) {
+                // Before exit buffer, train spawning is allowed
+                assertTrue(dhaka.canSpawnTrains(dhaka.sectionStartDist + 10f))
+                // Inside exit buffer, spawning MUST STOP so train section ends cleanly!
+                assertFalse(dhaka.canSpawnTrains(dhaka.sectionEndDist - 5f))
+                // While trains still on screen, wait cleanly for them to clear
+                assertFalse(dhaka.update(dhaka.sectionEndDist + 2f, trainsEmpty = false))
+                assertTrue(dhaka.currentKind.isTrainZone)
+                // Once carriages clear, exit train mode back to normal road!
+                assertTrue(dhaka.update(dhaka.sectionEndDist + 12f, trainsEmpty = true))
+            } else {
+                assertFalse(dhaka.canSpawnTrains(dhaka.sectionStartDist + 10f))
+                assertTrue(dhaka.update(dhaka.sectionEndDist + 1f, trainsEmpty = true))
+            }
+        }
+        assertEquals("Dhaka must return to CITY_ROAD after train section", RunEnvironmentKind.CITY_ROAD, dhaka.currentKind)
+
+        // 4. Safety force-exit if a stray carriage somehow lingered past TRAIN_FORCE_EXIT_EXTRA_METERS
+        val stuck = RunEnvironmentManager(CityType.GAZIPUR)
+        while (!stuck.currentKind.isTrainZone) {
+            stuck.update(stuck.sectionEndDist + 1f, trainsEmpty = true)
+        }
+        assertTrue(stuck.update(stuck.sectionEndDist + RunEnvironmentManager.TRAIN_FORCE_EXIT_EXTRA_METERS + 5f, trainsEmpty = false))
+        assertFalse("Safety force-exit must leave train mode", stuck.currentKind.isTrainZone)
+    }
+
+    @Test
+    fun testMultiplayerSfxWireCodecAndCombatSoundEvents() {
+        val encoded = WireCodec.encodeSfx("p1", "knife_hit")
+        val decoded = WireCodec.decodeSfx(encoded)
+        assertNotNull(decoded)
+        assertEquals("p1", decoded!!.first)
+        assertEquals("knife_hit", decoded.second)
+        assertNull(WireCodec.decodeSfx("INVALID|x"))
+
+        val players = listOf(
+            LobbyPlayer("p1", "Fardin", "fardin", weaponId = "street_knife", weaponLevel = 2, isHost = true, isReady = true),
+            LobbyPlayer("p2", "Riya", "riya", isHost = false, isReady = true)
+        )
+        val engine = MultiplayerCombatEngine(MultiplayerMode.FRIENDS_FIGHT, ArenaTheme.CITY_ARENA, players)
+        val emitted = mutableListOf<String>()
+        engine.onSoundEvent = { emitted.add(it) }
+        engine.applyInput("p1", "JUMP", left = false, right = false, block = false)
+        engine.updatePhysics(1f / 60f)
+        engine.applyInput("p2", "PUNCH", left = false, right = false, block = false)
+        assertTrue("Jump must emit jump SFX", emitted.contains("jump"))
+        assertTrue("Punch must emit punch SFX", emitted.contains("punch"))
+    }
 }

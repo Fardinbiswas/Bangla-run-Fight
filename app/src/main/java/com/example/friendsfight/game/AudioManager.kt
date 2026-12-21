@@ -3,9 +3,12 @@ package com.example.friendsfight.game
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager as SysAudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -44,6 +47,60 @@ class AudioManager(val context: Context) {
         @Volatile private var currentBgmMode: AudioMode = AudioMode.FIGHTING
         @Volatile private var bgmDuckMultiplier = 1.0f
         @Volatile private var lastModeRef: AudioMode = AudioMode.FIGHTING
+        private var audioFocusRequest: Any? = null
+        @Volatile private var hasAudioFocus = false
+
+        private fun requestGameAudioFocus(context: Context) {
+            if (hasAudioFocus) return
+            try {
+                val sys = context.getSystemService(Context.AUDIO_SERVICE) as? SysAudioManager ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val req = AudioFocusRequest.Builder(SysAudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setAcceptsDelayedFocusGain(true)
+                        .setOnAudioFocusChangeListener { change ->
+                            bgmDuckMultiplier = when (change) {
+                                SysAudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> 0.30f
+                                SysAudioManager.AUDIOFOCUS_GAIN -> 1.0f
+                                else -> 1.0f
+                            }
+                        }
+                        .build()
+                    audioFocusRequest = req
+                    hasAudioFocus = sys.requestAudioFocus(req) == SysAudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                } else {
+                    @Suppress("DEPRECATION")
+                    hasAudioFocus = sys.requestAudioFocus(
+                        null,
+                        SysAudioManager.STREAM_MUSIC,
+                        SysAudioManager.AUDIOFOCUS_GAIN
+                    ) == SysAudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                }
+            } catch (_: Exception) {
+                hasAudioFocus = false
+            }
+        }
+
+        private fun abandonGameAudioFocus(context: Context) {
+            if (!hasAudioFocus) return
+            try {
+                val sys = context.getSystemService(Context.AUDIO_SERVICE) as? SysAudioManager ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    (audioFocusRequest as? AudioFocusRequest)?.let { sys.abandonAudioFocusRequest(it) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    sys.abandonAudioFocus(null)
+                }
+            } catch (_: Exception) {
+            } finally {
+                hasAudioFocus = false
+            }
+        }
 
         private val sfxCache = ConcurrentHashMap<String, ShortArray>()
 
@@ -368,6 +425,7 @@ class AudioManager(val context: Context) {
 
     fun startBackgroundMusic(mode: AudioMode) {
         lastModeRef = mode
+        requestGameAudioFocus(appContext)
         val myGen: Long
         synchronized(bgmLock) {
             if (isMusicMuted()) return
@@ -548,6 +606,7 @@ class AudioManager(val context: Context) {
                 bgmTrack?.stop()
             } catch (_: Exception) {}
         }
+        abandonGameAudioFocus(appContext)
     }
 
     fun startAmbientSound(themeKey: String) {

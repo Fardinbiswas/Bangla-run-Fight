@@ -54,6 +54,18 @@ fun FriendsRunRaceScreen(
     var rewardClaimed by remember { mutableStateOf(false) }
 
     LaunchedEffect(engine) {
+        var lastRemoteSfxAt = 0L
+        engine.onLocalSfxTriggered = { key ->
+            mpManager.sendSfxEvent(key)
+        }
+        mpManager.onRemoteSfxReceived = { _, key ->
+            val now = System.currentTimeMillis()
+            // Throttle remote race SFX slightly so overlapping coin pickups never crackle
+            if (now - lastRemoteSfxAt >= 90L && (key == "jump" || key == "land" || key == "coin" || key == "gap_bonus")) {
+                lastRemoteSfxAt = now
+                engine.audioManager.playSoundEffect(key)
+            }
+        }
         engine.startRun()
         var lastNs = 0L
         var syncAccum = 0f
@@ -88,7 +100,11 @@ fun FriendsRunRaceScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { engine.stopRun() }
+        onDispose {
+            engine.onLocalSfxTriggered = null
+            mpManager.onRemoteSfxReceived = null
+            engine.stopRun()
+        }
     }
 
     val rivals = snap.raceStates
@@ -205,6 +221,7 @@ fun FriendsMultiCombatScreen(
 ) {
     val context = LocalContext.current
     val statsRepo = remember { PlayerStatsRepository(context) }
+    val audio = remember { AudioManager(context) }
     val snap = mpManager.currentSnapshot ?: initialSnapshot
     val hostEngine = remember(initialSnapshot.sessionId) {
         if (mpManager.isHost) MultiplayerCombatEngine(initialSnapshot.mode, initialSnapshot.arena, initialSnapshot.players) else null
@@ -214,9 +231,34 @@ fun FriendsMultiCombatScreen(
     var holdBlock by remember { mutableStateOf(false) }
     var rewardClaimed by remember { mutableStateOf(false) }
 
-    // Wire host authoritative action handling & 60 Hz physics / 20 Hz snapshot broadcasts
+    // Start battle BGM + arena ambience on BOTH host and client devices (switches to BOSS_FIGHT on Wave 3)
+    LaunchedEffect(snap.coopWave, snap.mode, snap.arena) {
+        val bgmMode = if (snap.mode == MultiplayerMode.COOP_BATTLE && snap.coopWave >= 3) {
+            AudioManager.AudioMode.BOSS_FIGHT
+        } else {
+            AudioManager.AudioMode.FIGHTING
+        }
+        audio.startBackgroundMusic(bgmMode)
+        audio.startAmbientSound(snap.arena.name)
+    }
+
+    // Wire client remote SFX receiver so clients hear authoritative hits, weapon impacts, jumps, blocks & KO
+    LaunchedEffect(mpManager.isHost) {
+        if (!mpManager.isHost) {
+            mpManager.onRemoteSfxReceived = { _, key ->
+                audio.playSoundEffect(key)
+            }
+        }
+        audio.speakBangla("মার! আরও জোরে মার!")
+    }
+
+    // Wire host authoritative action handling, audio broadcast & 60 Hz physics / 20 Hz snapshot broadcasts
     LaunchedEffect(hostEngine) {
         if (hostEngine != null) {
+            hostEngine.onSoundEvent = { key ->
+                audio.playSoundEffect(key)
+                mpManager.sendSfxEvent(key)
+            }
             mpManager.onCombatActionReceived = { pid, act, l, r, b ->
                 hostEngine.applyInput(pid, act, l, r, b)
             }
@@ -261,7 +303,18 @@ fun FriendsMultiCombatScreen(
     LaunchedEffect(snap.matchOver) {
         if (snap.matchOver && !rewardClaimed) {
             rewardClaimed = true
+            audio.playSoundEffect("ko")
+            audio.speakBangla("জিতে গেছিস!")
             statsRepo.claimMultiplayerRewardOnce(snap.sessionId, snap.rewardCoins.coerceAtLeast(80))
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            hostEngine?.onSoundEvent = null
+            mpManager.onRemoteSfxReceived = null
+            audio.stopBackgroundMusic()
+            audio.stopAmbientSound()
         }
     }
 

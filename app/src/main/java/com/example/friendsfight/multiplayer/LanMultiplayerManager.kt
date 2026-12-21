@@ -65,6 +65,8 @@ class LanMultiplayerManager(
     var onCombatActionReceived: ((playerId: String, action: String, holdLeft: Boolean, holdRight: Boolean, holdBlock: Boolean) -> Unit)? = null
     var onHostGameStarted: ((RoomSnapshot) -> Unit)? = null
     var onClientSnapshotReceived: ((RoomSnapshot) -> Unit)? = null
+    // Lightweight SFX sync callback (excludes local sender so audio never doubles)
+    var onRemoteSfxReceived: ((senderId: String, effectKey: String) -> Unit)? = null
 
     fun hostRoom(
         hostPlayer: LobbyPlayer,
@@ -245,6 +247,19 @@ class LanMultiplayerManager(
         }
     }
 
+    /**
+     * Broadcasts a lightweight SFX cue to other connected peers (never back to sender).
+     */
+    fun sendSfxEvent(effectKey: String, senderIdOverride: String = localPlayerId) {
+        if (effectKey.isBlank()) return
+        val line = WireCodec.encodeSfx(senderIdOverride, effectKey)
+        if (isHost) {
+            broadcastLine(line, excludePlayerId = senderIdOverride)
+        } else {
+            sendToHost(line)
+        }
+    }
+
     fun startDiscovery() {
         if (isHost) return
         discoveryJob?.cancel()
@@ -353,6 +368,13 @@ class LanMultiplayerManager(
                                 statusMessage = "Host closed the room."
                                 sock.close()
                                 return@launch
+                            }
+                            line.startsWith("SFX|") -> {
+                                WireCodec.decodeSfx(line)?.let { (senderId, key) ->
+                                    if (senderId != localPlayerId) {
+                                        onRemoteSfxReceived?.invoke(senderId, key)
+                                    }
+                                }
                             }
                             line.startsWith("PONG") -> { /* alive */ }
                         }
@@ -468,6 +490,15 @@ class LanMultiplayerManager(
                                 )
                             }
                         }
+                        line.startsWith("SFX|") -> {
+                            WireCodec.decodeSfx(line)?.let { (senderId, key) ->
+                                if (senderId != localPlayerId) {
+                                    onRemoteSfxReceived?.invoke(senderId, key)
+                                }
+                                // Relay to other clients excluding the original sender
+                                broadcastLine(line, excludePlayerId = senderId)
+                            }
+                        }
                         line.startsWith("LEAVE") -> break
                     }
                 }
@@ -517,8 +548,12 @@ class LanMultiplayerManager(
     }
 
     private fun broadcastSnapshot(snap: RoomSnapshot) {
-        val line = WireCodec.encodeSnapshot(snap)
-        clientSessions.values.forEach { sess ->
+        broadcastLine(WireCodec.encodeSnapshot(snap), excludePlayerId = null)
+    }
+
+    private fun broadcastLine(line: String, excludePlayerId: String?) {
+        clientSessions.forEach { (pid, sess) ->
+            if (excludePlayerId != null && pid == excludePlayerId) return@forEach
             scope.launch {
                 try {
                     synchronized(sess.writer) {

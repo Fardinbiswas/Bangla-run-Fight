@@ -306,11 +306,22 @@ class CityRunEngine(
     var bonusPowerUpTimeRemaining by mutableFloatStateOf(0f)
     var bonusShieldHitsLeft by mutableIntStateOf(0)
 
-    // River Bridge & Village Biome Procedural Environment State
+    // River Bridge, Village Biome & Centralized Map-Specific Environment Rotation
+    val envManager = RunEnvironmentManager(city, specialChallenge)
+    var currentEnvironmentKind by mutableStateOf(envManager.currentKind)
+    var envTransitionProgress by mutableFloatStateOf(0f)
     var bridgeSectionActive by mutableStateOf(false)
     var bridgeProgress by mutableFloatStateOf(0f)
     var datePalmRoadActive by mutableStateOf(false)
     var paddyFieldSectionActive by mutableStateOf(false)
+
+    // Optional lightweight SFX hook for Hotspot / LAN multiplayer race synchronization
+    var onLocalSfxTriggered: ((String) -> Unit)? = null
+
+    private fun playSfx(effectKey: String) {
+        audioManager.playSoundEffect(effectKey)
+        onLocalSfxTriggered?.invoke(effectKey)
+    }
 
     // Core Metrics & Mission Tracking
     var distanceMeters by mutableFloatStateOf(0f)
@@ -441,7 +452,11 @@ class CityRunEngine(
         bonusPowerUpTimeRemaining = 0f
         bonusShieldHitsLeft = 0
 
-        bridgeSectionActive = false
+        envManager.reset()
+        currentEnvironmentKind = envManager.currentKind
+        envTransitionProgress = 0f
+        railwaySectionActive = envManager.currentKind.isTrainZone
+        bridgeSectionActive = envManager.currentKind.isRiverZone
         bridgeProgress = 0f
         datePalmRoadActive = false
         paddyFieldSectionActive = false
@@ -708,17 +723,20 @@ class CityRunEngine(
         val scoreMult = if (activeBonusPowerUp == PowerUpType.SCORE_MULTIPLIER) 2 else 1
         score = ((distanceMeters * 2f).toInt() + (coinsCollected * 10) + bonusScoreAccum) * scoreMult
 
-        // 7. Fair Obstacle / Train Spawning
+        // 7. Fair Obstacle / Train Spawning (respects finite train exit buffer!)
         spawnDistanceAccum += dz
         val minSpawnGapZ = (0.56f - (runSpeedZ - 0.38f) * 0.28f).coerceIn(0.42f, 0.56f)
-        if (railwaySectionActive) {
+        if (envManager.canSpawnTrains(distanceMeters)) {
             if (trainSpawnCooldown <= 0f && trains.size < 10) {
                 spawnRailwayTrainPattern()
-                trainSpawnCooldown = if (specialChallenge == SpecialChallengeType.RAILWAY_RUSH ||
-                    specialChallenge == SpecialChallengeType.ROOF_RUNNER
-                ) 2.5f else 3.6f
+                trainSpawnCooldown = when {
+                    specialChallenge == SpecialChallengeType.RAILWAY_RUSH ||
+                        specialChallenge == SpecialChallengeType.ROOF_RUNNER -> 2.5f
+                    city == CityType.RAJBARI -> if (envManager.currentVariantIndex % 2 == 0) 3.1f else 2.6f
+                    else -> 3.6f
+                }
             }
-        } else if (spawnDistanceAccum >= minSpawnGapZ) {
+        } else if (!railwaySectionActive && spawnDistanceAccum >= minSpawnGapZ) {
             spawnDistanceAccum = 0f
             spawnFairPattern()
         }
@@ -796,7 +814,7 @@ class CityRunEngine(
                 if (coin.isGolden) goldenCoinsCollected++
                 if (onMovingTrain || coin.isOnMovingTrain) movingTrainCoins += baseVal
                 rewardPathActiveTimer = 2.2f
-                audioManager.playSoundEffect("coin")
+                playSfx("coin")
                 spawnDustParticles(
                     if (magnetActive) visualLanePos else coin.laneIndex.toFloat(),
                     nextZ,
@@ -833,54 +851,43 @@ class CityRunEngine(
     }
 
     private fun updateBiomesAndRailwaySchedule() {
-        val inSpecialRail = specialChallenge == SpecialChallengeType.RAILWAY_RUSH ||
-            specialChallenge == SpecialChallengeType.ROOF_RUNNER
-        if (inSpecialRail) {
-            railwaySectionActive = true
-            datePalmRoadActive = false
-            paddyFieldSectionActive = false
-            bridgeSectionActive = false
-            return
-        }
+        val transitioned = envManager.update(distanceMeters, trains.isEmpty())
+        val kind = envManager.currentKind
+        currentEnvironmentKind = kind
+        envTransitionProgress = envManager.transitionProgress
 
-        if (distanceMeters >= railwayNextStartDist && !railwaySectionActive) {
-            railwaySectionActive = true
-            railwayEndDist = distanceMeters + 145f + (if (distanceMeters > 800f) 35f else 0f)
+        val wasRail = railwaySectionActive
+        railwaySectionActive = kind.isTrainZone
+        if (transitioned && kind.isTrainZone) {
             trainSpawnCooldown = 0.25f
-        } else if (railwaySectionActive && distanceMeters >= railwayEndDist && trains.isEmpty()) {
-            railwaySectionActive = false
-            railwayNextStartDist = distanceMeters + 120f
+        } else if (transitioned && wasRail && !kind.isTrainZone) {
+            // Smooth exit from train section back to road/river/hill: brief clean spawn pause
+            spawnDistanceAccum = 0f
+            // Clear any far-behind lingering stray carriages if safety timeout fired
+            trains = trains.filter { it.zFront >= PLAYER_Z - 0.05f }
         }
 
-        if (city == CityType.BANGLADESHI_VILLAGE && !railwaySectionActive) {
-            val vCycle = distanceMeters % 260f
-            datePalmRoadActive = vCycle in 45f..115f
-            paddyFieldSectionActive = vCycle in 115f..190f
-            if (vCycle in 190f..240f) {
-                bridgeSectionActive = true
-                bridgeProgress = (vCycle - 190f) / 50f
-            } else {
-                bridgeSectionActive = false
-                bridgeProgress = 0f
-            }
+        // Keep legacy village/bridge HUD flags synchronized with the centralized manager
+        if (city == CityType.BANGLADESHI_VILLAGE && kind == RunEnvironmentKind.VILLAGE_ROAD) {
+            val localDist = (distanceMeters - envManager.sectionStartDist).coerceAtLeast(0f)
+            val sectionLen = (envManager.sectionEndDist - envManager.sectionStartDist).coerceAtLeast(1f)
+            datePalmRoadActive = localDist < sectionLen * 0.5f
+            paddyFieldSectionActive = localDist >= sectionLen * 0.5f
             if (Random.nextFloat() < 0.22f && runnerState == RunnerState.RUNNING && playerY <= 0.02f && !onTrainRoof) {
                 spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFC4A070), 1)
             }
         } else {
             datePalmRoadActive = false
             paddyFieldSectionActive = false
-            if (!railwaySectionActive) {
-                val cycleDist = distanceMeters % 190f
-                if (cycleDist in 65f..115f) {
-                    bridgeSectionActive = true
-                    bridgeProgress = (cycleDist - 65f) / 50f
-                } else {
-                    bridgeSectionActive = false
-                    bridgeProgress = 0f
-                }
-            } else {
-                bridgeSectionActive = false
-            }
+        }
+
+        if (kind.isRiverZone || kind == RunEnvironmentKind.FLYOVER) {
+            bridgeSectionActive = kind.isRiverZone
+            val sectionLen = (envManager.sectionEndDist - envManager.sectionStartDist).coerceAtLeast(1f)
+            bridgeProgress = ((distanceMeters - envManager.sectionStartDist) / sectionLen).coerceIn(0f, 1f)
+        } else {
+            bridgeSectionActive = false
+            bridgeProgress = 0f
         }
     }
 
@@ -1444,7 +1451,7 @@ class CityRunEngine(
         fireSound: Boolean
     ) {
         if (fireSound) {
-            audioManager.playSoundEffect("land")
+            playSfx("land")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFBDBDBD), 5)
         }
         // Reward successful jump across carriage gap!
@@ -1455,7 +1462,7 @@ class CityRunEngine(
             carriageGapsJumped++
             val gapPts = if (activeBonusPowerUp == PowerUpType.RAILWAY_BONUS) 150 else 50
             bonusScoreAccum += gapPts
-            audioManager.playSoundEffect("gap_bonus")
+            playSfx("gap_bonus")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 10)
             showEventBanner("GAP JUMP +$gapPts!", 1.4f)
             wasAirborneOverGap = false
@@ -1532,7 +1539,7 @@ class CityRunEngine(
             landingStateTimer = 0f
             playerVelocityY = if (activeBonusPowerUp == PowerUpType.SUPER_JUMP) 5.15f else 3.92f
             playerY = supY + 0.015f
-            audioManager.playSoundEffect("jump")
+            playSfx("jump")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
         }
     }

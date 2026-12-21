@@ -1158,6 +1158,166 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         stack.pop()
     }
 
+    /**
+     * Bandarban-style green hills, rocky outcrops, tropical trees & mountain guardrails.
+     */
+    fun drawHillSideProp(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        sideX: Float,
+        worldZ: Float,
+        index: Int,
+        animTime: Float
+    ) {
+        val sideSign = if (sideX < 0f) -1f else 1f
+        val sway = sin(animTime * 1.4f + index * 0.9f) * 2.5f
+        stack.push()
+        stack.translate(sideX, 0f, worldZ)
+
+        // Tiered lush green hillside slope rising beside the winding mountain road
+        shader.setMaterial(0.14f, 0.44f, 0.18f, roughness = 0.92f)
+        stack.push()
+        stack.translate(sideSign * 5.6f, 2.2f + (index % 3) * 0.8f, 0f)
+        stack.scale(8.5f, 5.2f + (index % 2) * 1.8f, 13.5f)
+        sphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+
+        // Deeper mountain ridge behind
+        shader.setMaterial(0.10f, 0.34f, 0.16f, roughness = 0.95f)
+        stack.push()
+        stack.translate(sideSign * 11.5f, 5.0f + (index % 2) * 2.2f, -3.5f)
+        stack.scale(10.5f, 9.2f, 15.0f)
+        sphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+
+        // Rocky grey boulder near road shoulder
+        if (index % 2 == 0) {
+            shader.setMaterial(0.46f, 0.45f, 0.43f, roughness = 0.94f)
+            stack.push()
+            stack.translate(sideSign * 0.9f, 0.55f, 1.4f)
+            stack.scale(1.6f, 1.1f, 1.8f)
+            sphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Tall tropical hillside tree
+        shader.setMaterial(0.32f, 0.22f, 0.14f, roughness = 0.9f)
+        drawBoxPart(shader, stack, vpMatrix, sideSign * 1.8f, 1.6f, -1.2f, 0.32f, 3.2f, 0.32f)
+        shader.setMaterial(0.12f, 0.52f, 0.20f, roughness = 0.8f)
+        stack.push()
+        stack.translate(sideSign * 1.8f, 3.6f, -1.2f)
+        stack.rotate(sway, 0f, 0f, 1f)
+        stack.scale(2.4f, 1.6f, 2.4f)
+        sphere.draw(shader, stack, vpMatrix)
+        stack.pop()
+
+        // White & orange mountain road safety guardrail posts
+        shader.setMaterial(0.92f, 0.92f, 0.94f, roughness = 0.5f)
+        drawBoxPart(shader, stack, vpMatrix, -sideSign * 0.55f, 0.45f, 0f, 0.14f, 0.9f, 0.14f)
+        shader.setMaterial(0.95f, 0.52f, 0.10f, roughness = 0.4f)
+        drawBoxPart(shader, stack, vpMatrix, -sideSign * 0.55f, 0.72f, 0f, 0.12f, 0.16f, 11.8f)
+
+        stack.pop()
+    }
+
+    /**
+     * Elevated Dhaka Flyover concrete deck barriers, street lamps & tall urban skyline below.
+     */
+    fun drawFlyoverSegmentDecor(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        segZ: Float,
+        roadWidth: Float,
+        index: Int
+    ) {
+        val halfW = roadWidth * 0.5f
+        // Concrete Jersey side barriers
+        shader.setMaterial(0.68f, 0.70f, 0.74f, roughness = 0.78f)
+        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 0.58f, segZ, 0.34f, 1.15f, 12.0f)
+        drawBoxPart(shader, stack, vpMatrix, halfW + 0.22f, 0.58f, segZ, 0.34f, 1.15f, 12.0f)
+
+        // Yellow reflective safety stripe on barrier top
+        shader.setMaterial(1.0f, 0.80f, 0.10f, roughness = 0.35f, emissiveR = 0.18f, emissiveG = 0.14f)
+        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 1.18f, segZ, 0.36f, 0.10f, 12.0f)
+        drawBoxPart(shader, stack, vpMatrix, halfW + 0.22f, 1.18f, segZ, 0.36f, 0.10f, 12.0f)
+
+        // Flyover LED street lamp posts
+        shader.setMaterial(0.32f, 0.36f, 0.42f, roughness = 0.35f, metallic = 0.8f)
+        for (sx in floatArrayOf(-halfW - 0.32f, halfW + 0.32f)) {
+            drawBoxPart(shader, stack, vpMatrix, sx, 2.8f, segZ, 0.12f, 3.8f, 0.12f)
+            val armIn = if (sx < 0f) 0.55f else -0.55f
+            drawBoxPart(shader, stack, vpMatrix, sx + armIn, 4.65f, segZ, 1.1f, 0.10f, 0.12f)
+            shader.setMaterial(1.0f, 0.96f, 0.82f, roughness = 0.1f, emissiveR = 0.9f, emissiveG = 0.82f, emissiveB = 0.5f)
+            drawBoxPart(shader, stack, vpMatrix, sx + armIn * 1.45f, 4.56f, segZ, 0.34f, 0.10f, 0.22f)
+            shader.setMaterial(0.32f, 0.36f, 0.42f, roughness = 0.35f, metallic = 0.8f)
+        }
+
+        // Massive concrete support piers & surrounding Dhaka towers visible BELOW deck level
+        shader.setMaterial(0.56f, 0.58f, 0.62f, roughness = 0.86f)
+        drawBoxPart(shader, stack, vpMatrix, -2.4f, -3.5f, segZ, 0.9f, 6.8f, 1.1f)
+        drawBoxPart(shader, stack, vpMatrix, 2.4f, -3.5f, segZ, 0.9f, 6.8f, 1.1f)
+        val bH = 6.5f + (index % 3) * 3.2f
+        shader.setMaterial(0.24f + (index % 2) * 0.08f, 0.28f, 0.36f, roughness = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, -10.5f, bH * 0.5f - 6.0f, segZ, 5.2f, bH, 6.0f)
+        drawBoxPart(shader, stack, vpMatrix, 10.5f, (bH + 2f) * 0.5f - 6.0f, segZ, 5.2f, bH + 2f, 6.0f)
+    }
+
+    /**
+     * Bangladesh Railway trackside scenery (signal masts, green/white mileposts, platform canopy).
+     */
+    fun drawRailwaySceneryProp(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        sideX: Float,
+        worldZ: Float,
+        index: Int,
+        isUrbanMetro: Boolean
+    ) {
+        val sideSign = if (sideX < 0f) -1f else 1f
+        stack.push()
+        stack.translate(sideX, 0f, worldZ)
+
+        if (isUrbanMetro) {
+            // Modern Dhaka Metro/Urban rail concrete viaduct pillar & glass railing
+            shader.setMaterial(0.72f, 0.74f, 0.78f, roughness = 0.65f)
+            drawBoxPart(shader, stack, vpMatrix, sideSign * 0.6f, 1.4f, 0f, 0.45f, 2.8f, 0.65f)
+            shader.setMaterial(0.18f, 0.56f, 0.48f, roughness = 0.45f)
+            drawBoxPart(shader, stack, vpMatrix, sideSign * 0.3f, 2.95f, 0f, 1.4f, 0.24f, 6.0f)
+        } else {
+            // Classic Rajbari / rural Bangladesh Railway scenery
+            when (index % 3) {
+                0 -> {
+                    // Red/Green Railway Signal Pole
+                    shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.4f, metallic = 0.75f)
+                    drawBoxPart(shader, stack, vpMatrix, 0f, 2.1f, 0f, 0.16f, 4.2f, 0.16f)
+                    drawBoxPart(shader, stack, vpMatrix, 0f, 3.9f, 0.12f, 0.42f, 0.86f, 0.24f)
+                    shader.setMaterial(0.95f, 0.18f, 0.16f, roughness = 0.1f, emissiveR = 0.9f, emissiveG = 0.1f)
+                    stack.push(); stack.translate(0f, 4.10f, 0.26f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                    shader.setMaterial(0.16f, 0.92f, 0.32f, roughness = 0.1f, emissiveR = 0.1f, emissiveG = 0.85f, emissiveB = 0.2f)
+                    stack.push(); stack.translate(0f, 3.72f, 0.26f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                }
+                1 -> {
+                    // Yellow & Black Railway Platform Shelter
+                    shader.setMaterial(0.92f, 0.86f, 0.68f, roughness = 0.75f)
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 0.32f, 0f, 2.8f, 0.64f, 6.2f)
+                    shader.setMaterial(0.10f, 0.46f, 0.24f, roughness = 0.45f, metallic = 0.5f)
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 2.65f, 0f, 3.1f, 0.18f, 6.4f)
+                    shader.setMaterial(0.32f, 0.34f, 0.38f, roughness = 0.45f, metallic = 0.7f)
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 1.5f, -2.4f, 0.18f, 2.2f, 0.18f)
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 1.5f, 2.4f, 0.18f, 2.2f, 0.18f)
+                }
+                else -> {
+                    // Lush roadside trees along Rajbari tracks
+                    drawCoconutTree(shader, stack, vpMatrix, sideSign * 1.1f, 0f, sideSign, sin(worldZ * 0.2f) * 2f)
+                }
+            }
+        }
+        stack.pop()
+    }
+
     fun release() {
         cube.release()
         sphere.release()

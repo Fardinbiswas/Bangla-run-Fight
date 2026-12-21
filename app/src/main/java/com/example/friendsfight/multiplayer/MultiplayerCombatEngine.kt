@@ -50,6 +50,7 @@ class MultiplayerCombatEngine(
     var rewardCoins: Int = 0
         private set
     private val playerCount = lobbyPlayers.size.coerceIn(1, MultiplayerConstants.MAX_PLAYERS)
+    var onSoundEvent: ((String) -> Unit)? = null
 
     init {
         val spacing = if (mode == MultiplayerMode.COOP_BATTLE) 120f else 185f
@@ -136,6 +137,7 @@ class MultiplayerCombatEngine(
         when (action) {
             "JUMP" -> if (f.y <= 0f && !isAttacking(f.state)) {
                 fighters[idx] = f.copy(y = 1f, velocityY = 17.5f * skills.jumpBoostMult, state = FighterState.JUMPING)
+                onSoundEvent?.invoke("jump")
             }
             "PUNCH" -> if ((cooldowns[playerId] ?: 0f) <= 0f && !isAttacking(f.state)) {
                 val mv = if (!f.equippedWeaponId.isNullOrBlank()) {
@@ -169,6 +171,7 @@ class MultiplayerCombatEngine(
                 val away = if (f.facingRight) -1f else 1f
                 fighters[idx] = f.copy(state = FighterState.DODGING, actionTimer = 14, velocityX = away * 11.5f * skills.moveSpeedMult)
                 dodgeCooldowns[playerId] = skills.dodgeCooldownSec
+                onSoundEvent?.invoke("dodge")
             }
             "SPECIAL" -> if ((specialCooldowns[playerId] ?: 0f) <= 0f && !isAttacking(f.state) && f.energy >= skills.specialSkill.energyCost) {
                 isUltActive[playerId] = false
@@ -210,6 +213,14 @@ class MultiplayerCombatEngine(
             velocityX = dir * if (move == FighterState.SPECIAL) 6.0f else 4.2f
         )
         cooldowns[f.id] = (6f / wSpd).coerceIn(3f, 8f)
+        val swingSfx = when {
+            move == FighterState.SPECIAL -> "special"
+            WeaponCatalog.isWeaponAttackState(move) -> WeaponCatalog.swingSfxFor(f.equippedWeaponId)
+            move == FighterState.STRONG_PUNCH || move == FighterState.HEAVY_KICK || move == FighterState.UPPERCUT -> "heavy"
+            move == FighterState.KICKING || move == FighterState.FRONT_KICK || move == FighterState.ROUNDHOUSE_KICK -> "kick"
+            else -> "punch"
+        }
+        onSoundEvent?.invoke(swingSfx)
     }
 
     fun updatePhysics(dtSec: Float) {
@@ -254,7 +265,13 @@ class MultiplayerCombatEngine(
             if (y > 0f || vy > 0f) {
                 vy -= 0.92f * dt60
                 y += vy * dt60
-                if (y <= 0f) { y = 0f; vy = 0f; if (st == FighterState.JUMPING) st = FighterState.IDLE }
+                if (y <= 0f) {
+                    y = 0f; vy = 0f
+                    if (st == FighterState.JUMPING) {
+                        st = FighterState.IDLE
+                        onSoundEvent?.invoke("land")
+                    }
+                }
             }
             x = (x + vx * dt60).coerceIn(75f, 925f)
             vx *= 0.80f.pow(dt60)
@@ -433,6 +450,14 @@ class MultiplayerCombatEngine(
                         actionTimer = if (newHp <= 0f) 0 else 12,
                         velocityX = push
                     )
+                    val impactSfx = when {
+                        newHp <= 0f -> "ko"
+                        def.state == FighterState.BLOCKING -> "block"
+                        isWeaponMove -> WeaponCatalog.impactSfxFor(atk.equippedWeaponId)
+                        atk.state == FighterState.STRONG_PUNCH || atk.state == FighterState.HEAVY_KICK || atk.state == FighterState.SPECIAL -> "heavy"
+                        else -> "hit"
+                    }
+                    onSoundEvent?.invoke(impactSfx)
                     break
                 }
             }

@@ -716,12 +716,10 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val biomeText = buildString {
-                    append(engine.city.cityName)
+                    append(engine.currentEnvironmentKind.displayName)
                     if (engine.onTrainRoof) append(" • TRAIN ROOF")
-                    else if (engine.railwaySectionActive) append(" • RAILWAY")
                     else if (engine.datePalmRoadActive) append(" • Date Palms")
                     else if (engine.paddyFieldSectionActive) append(" • Paddy Fields")
-                    else if (engine.bridgeSectionActive) append(" • Bridge")
                 }
                 Text(
                     text = biomeText,

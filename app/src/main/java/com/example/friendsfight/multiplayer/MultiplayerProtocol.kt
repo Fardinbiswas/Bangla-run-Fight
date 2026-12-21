@@ -389,4 +389,20 @@ object WireCodec {
             null
         }
     }
+
+    /**
+     * Lightweight SFX event packet so Hotspot / LAN multiplayer devices hear
+     * combat and race sound effects without streaming raw audio.
+     */
+    fun encodeSfx(senderId: String, effectKey: String): String =
+        listOf("SFX", esc(senderId), esc(effectKey)).joinToString("|")
+
+    fun decodeSfx(line: String): Pair<String, String>? {
+        val p = line.trim().split('|')
+        if (p.size < 3 || p[0] != "SFX") return null
+        val sender = unesc(p[1])
+        val key = unesc(p[2])
+        if (sender.isEmpty() || key.isEmpty()) return null
+        return sender to key
+    }
 }
