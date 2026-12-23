@@ -15,6 +15,92 @@ import com.example.friendsfight.game.Fighter
 class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context) {
     private val cache = HashMap<String, Int>()
     private val createdIds = ArrayList<Int>()
+    private var anisoChecked = false
+    private var maxAnisoValue = 0f
+
+    /**
+     * Prewarms all Run Mode environment textures during GL surface initialization so biome
+     * transitions (Dhaka Metro, Flyover, Rajbari Railway, River, Village) NEVER stall a frame.
+     */
+    fun prewarmRunTextures(city: com.example.friendsfight.game.CityType? = null) {
+        getRoadTexture()
+        getVillageDirtRoadTexture()
+        getCurbStripeTexture()
+        getConcreteTexture()
+        getPaddyFieldTexture()
+        getWaterTexture()
+        getCoinTexture()
+        getTrainRoofTexture()
+        getRailBallastTexture()
+        getTinRoofTexture()
+        getMetroBillboardTexture()
+        getDhakaHighwaySignTexture()
+        getRajbariStationSignTexture()
+        for (v in 0..3) getBuildingFacadeVariantTexture(v)
+        if (city != null) prewarmLocationBoards(city)
+    }
+
+    /**
+     * Prewarms all Bengali location signboard textures for the active map during surface load
+     * so entering কাটাখালি বাজার, বিশ্বাস বাড়ি, ছব্দার ভিলা, আব্দুল ভিলা, or Rajbari stations
+     * NEVER triggers a bitmap allocation or upload mid-frame.
+     */
+    fun prewarmLocationBoards(city: com.example.friendsfight.game.CityType) {
+        val locs = com.example.friendsfight.game.BanglaLocationCatalog.locationsFor(city)
+        for (loc in locs) {
+            val (bg, border, fg) = when (loc.style) {
+                com.example.friendsfight.game.LocationStyle.RAILWAY_STATION ->
+                    Triple(Color.rgb(248, 248, 244), Color.rgb(24, 30, 36), Color.rgb(18, 24, 30))
+                com.example.friendsfight.game.LocationStyle.MARKET_BAZAR ->
+                    Triple(Color.rgb(252, 214, 72), Color.rgb(122, 46, 16), Color.rgb(58, 22, 6))
+                com.example.friendsfight.game.LocationStyle.DUAL_VILLA,
+                com.example.friendsfight.game.LocationStyle.RESIDENTIAL_BARI ->
+                    Triple(Color.rgb(242, 246, 240), Color.rgb(14, 108, 56), Color.rgb(12, 74, 40))
+                com.example.friendsfight.game.LocationStyle.RIVER_SWIM_WIDE,
+                com.example.friendsfight.game.LocationStyle.RIVER_SWIM_SMALL,
+                com.example.friendsfight.game.LocationStyle.RIVER_TOWN ->
+                    Triple(Color.rgb(20, 104, 162), Color.rgb(236, 248, 255), Color.WHITE)
+                else ->
+                    Triple(Color.rgb(6, 128, 64), Color.WHITE, Color.WHITE)
+            }
+            getBengaliBoardTexture("loc_${loc.id}", loc.banglaName, loc.subtitle, bg, border, fg)
+            loc.isTwinHouseSecondBoard?.let { secondName ->
+                getBengaliBoardTexture("loc_${loc.id}_b2", secondName, "পাশাপাশি ভিলা", Color.rgb(246, 242, 232), Color.rgb(146, 74, 24), Color.rgb(92, 42, 12))
+            }
+        }
+    }
+
+    fun getBengaliBoardTexture(
+        key: String,
+        line1: String,
+        line2: String,
+        bgColor: Int = Color.rgb(248, 248, 244),
+        borderColor: Int = Color.rgb(28, 32, 36),
+        textColor: Int = Color.rgb(18, 22, 28)
+    ): Int {
+        cache[key]?.let { return it }
+        val w = 512; val h = 256
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(bgColor)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 16f; p.color = borderColor
+        c.drawRoundRect(RectF(10f, 10f, w - 10f, h - 10f), 14f, 14f, p)
+        p.style = Paint.Style.FILL; p.color = textColor
+        p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = when {
+            line1.length > 18 -> 40f
+            line1.length > 12 -> 50f
+            else -> 64f
+        }
+        c.drawText(line1, w * 0.5f, 118f, p)
+        p.textSize = if (line2.length > 22) 28f else 34f
+        p.color = Color.argb(215, Color.red(textColor), Color.green(textColor), Color.blue(textColor))
+        c.drawText(line2, w * 0.5f, 186f, p)
+        val tex = uploadBitmap(bmp, repeat = false)
+        cache[key] = tex
+        return tex
+    }
 
     fun getFaceTexture(fighter: Fighter): Int {
         val key = "face_${fighter.id}"
@@ -1248,21 +1334,21 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-        // Enable anisotropic filtering safely on supporting Android GPUs for sharp horizon roads/rails
-        try {
-            val exts = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
-            if (exts.contains("GL_EXT_texture_filter_anisotropic")) {
-                val maxAniso = FloatArray(1)
-                GLES30.glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT */, maxAniso, 0)
-                if (maxAniso[0] >= 2f) {
-                    GLES30.glTexParameterf(
-                        GLES30.GL_TEXTURE_2D,
-                        0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */,
-                        maxAniso[0].coerceAtMost(8f)
-                    )
+        // Cache anisotropic filtering support once per GL context (avoids glGetString stalls!)
+        if (!anisoChecked) {
+            anisoChecked = true
+            try {
+                val exts = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+                if (exts.contains("GL_EXT_texture_filter_anisotropic")) {
+                    val maxAniso = FloatArray(1)
+                    GLES30.glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT */, maxAniso, 0)
+                    maxAnisoValue = maxAniso[0].coerceAtMost(8f)
                 }
-            }
-        } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        }
+        if (maxAnisoValue >= 2f) {
+            GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */, maxAnisoValue)
+        }
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         bmp.recycle()
         createdIds.add(id)

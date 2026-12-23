@@ -26,7 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.friendsfight.engine3d.CharacterAnimState
 import com.example.friendsfight.engine3d.CharacterPreviewGLView
+import com.example.friendsfight.game.CharacterOutfit
 import com.example.friendsfight.game.CityType
+import com.example.friendsfight.game.CustomizationRepository
 import com.example.friendsfight.game.EnemyRoster300
 import com.example.friendsfight.game.Fighter
 import com.example.friendsfight.game.LevelRepository
@@ -42,6 +44,8 @@ fun CityRunCharacterSelectScreen(
     val context = LocalContext.current
     val repository = remember { PlayerStatsRepository(context) }
     val levelRepo = remember { LevelRepository(context) }
+    val customRepo = remember { CustomizationRepository(context) }
+    val outfit = remember { customRepo.getOutfit() }
     val characters = remember {
         val unlockedIds = levelRepo.getUnlockedBonusCharacterIds()
         val unlockedBonus = EnemyRoster300.bonusUnlockableHeroes.filter { it.id in unlockedIds }
@@ -120,9 +124,10 @@ fun CityRunCharacterSelectScreen(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     CharacterPreviewGLView(
-                        character = selectedChar,
+                        character = CustomizationRepository.applyOutfitToFighter(selectedChar, outfit),
                         rotationDegrees = rotationAngle,
                         animState = CharacterAnimState.RUNNING,
+                        outfit = outfit,
                         modifier = Modifier.fillMaxSize()
                     )
                     Surface(
@@ -171,7 +176,7 @@ fun CityRunCharacterSelectScreen(
             Button(
                 onClick = {
                     repository.setSelectedCharacterId(selectedChar.id)
-                    onSelectCharacter(selectedChar)
+                    onSelectCharacter(CustomizationRepository.applyOutfitToFighter(selectedChar, outfit))
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
                 shape = RoundedCornerShape(16.dp),

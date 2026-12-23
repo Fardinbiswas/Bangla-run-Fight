@@ -110,6 +110,22 @@ private class CityRunRenderer(
     private var prevPlayerY = 0f
     private var landingTimer = 0f
     private var aspectRatio = 0.56f
+    private var cachedAsphaltTex = 0
+    private var cachedDirtTex = 0
+    private var cachedCurbTex = 0
+    private var cachedConcreteTex = 0
+    private var cachedPaddyTex = 0
+    private var cachedWaterTex = 0
+    private var cachedFacadeTex1 = 0
+    private val blendedMood = EnvMood(0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0.004f, 0.7f)
+    private val tempObsSnap = ArrayList<RunObstacle>(24)
+    private val tempTrainSnap = ArrayList<TrainCarriage>(16)
+    private val tempCoinSnap = ArrayList<RunCoin>(64)
+    private val tempPupSnap = ArrayList<RunPowerUp>(8)
+    private val tempPartSnap = ArrayList<RunnerParticle>(40)
+    private val tempRescueSnap = ArrayList<RescueMarker>(8)
+    private val locationBoardTexMap = HashMap<String, Int>()
+    private val locationRoute = BanglaLocationCatalog.locationsFor(engine.city)
 
     fun initContext(ctx: Context) {
         appContext = ctx
@@ -122,11 +138,28 @@ private class CityRunRenderer(
 
         shader = LitShaderProgram()
         skyShader = SkyDomeShader()
-        textures = TextureManager(appContext)
-        humanRenderer = HumanCharacter3DRenderer(textures!!)
-        alienRenderer = AlienCharacter3DRenderer(textures!!)
-        creatureRenderer = CreatureCharacter3DRenderer(textures!!)
-        propsRenderer = WorldProps3DRenderer(textures!!)
+        val texMgr = TextureManager(appContext)
+        // Prewarm ALL Run Mode GPU textures & Bengali location signboards upfront — ZERO mid-run stalls!
+        texMgr.prewarmRunTextures(engine.city)
+        locationBoardTexMap.clear()
+        for (loc in locationRoute) {
+            locationBoardTexMap["loc_${loc.id}"] = texMgr.getBengaliBoardTexture("loc_${loc.id}", loc.banglaName, loc.subtitle)
+            loc.isTwinHouseSecondBoard?.let { b2 ->
+                locationBoardTexMap["loc_${loc.id}_b2"] = texMgr.getBengaliBoardTexture("loc_${loc.id}_b2", b2, "পাশাপাশি ভিলা")
+            }
+        }
+        textures = texMgr
+        cachedAsphaltTex = texMgr.getRoadTexture()
+        cachedDirtTex = texMgr.getVillageDirtRoadTexture()
+        cachedCurbTex = texMgr.getCurbStripeTexture()
+        cachedConcreteTex = texMgr.getConcreteTexture()
+        cachedPaddyTex = texMgr.getPaddyFieldTexture()
+        cachedWaterTex = texMgr.getWaterTexture()
+        cachedFacadeTex1 = texMgr.getBuildingFacadeVariantTexture(1)
+        humanRenderer = HumanCharacter3DRenderer(texMgr)
+        alienRenderer = AlienCharacter3DRenderer(texMgr)
+        creatureRenderer = CreatureCharacter3DRenderer(texMgr)
+        propsRenderer = WorldProps3DRenderer(texMgr)
 
         roadSegmentMesh = MeshPrimitives.createGroundPlane(ROAD_WIDTH, 12.1f, repeatU = 1f, repeatV = 2f)
         groundMesh = MeshPrimitives.createGroundPlane(150f, 150f, repeatU = 14f, repeatV = 14f)
@@ -143,102 +176,46 @@ private class CityRunRenderer(
     }
 
     private data class EnvMood(
-        val zenithR: Float, val zenithG: Float, val zenithB: Float,
-        val horizonR: Float, val horizonG: Float, val horizonB: Float,
-        val sunR: Float, val sunG: Float, val sunB: Float,
-        val lightR: Float, val lightG: Float, val lightB: Float,
-        val skyAmbR: Float, val skyAmbG: Float, val skyAmbB: Float,
-        val gndAmbR: Float, val gndAmbG: Float, val gndAmbB: Float,
-        val fogR: Float, val fogG: Float, val fogB: Float,
-        val fogDensity: Float,
-        val cloudAmount: Float
+        var zenithR: Float, var zenithG: Float, var zenithB: Float,
+        var horizonR: Float, var horizonG: Float, var horizonB: Float,
+        var sunR: Float, var sunG: Float, var sunB: Float,
+        var lightR: Float, var lightG: Float, var lightB: Float,
+        var skyAmbR: Float, var skyAmbG: Float, var skyAmbB: Float,
+        var gndAmbR: Float, var gndAmbG: Float, var gndAmbB: Float,
+        var fogR: Float, var fogG: Float, var fogB: Float,
+        var fogDensity: Float,
+        var cloudAmount: Float
     )
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
 
-    private fun lerpMood(a: EnvMood, b: EnvMood, t: Float): EnvMood = EnvMood(
-        lerp(a.zenithR, b.zenithR, t), lerp(a.zenithG, b.zenithG, t), lerp(a.zenithB, b.zenithB, t),
-        lerp(a.horizonR, b.horizonR, t), lerp(a.horizonG, b.horizonG, t), lerp(a.horizonB, b.horizonB, t),
-        lerp(a.sunR, b.sunR, t), lerp(a.sunG, b.sunG, t), lerp(a.sunB, b.sunB, t),
-        lerp(a.lightR, b.lightR, t), lerp(a.lightG, b.lightG, t), lerp(a.lightB, b.lightB, t),
-        lerp(a.skyAmbR, b.skyAmbR, t), lerp(a.skyAmbG, b.skyAmbG, t), lerp(a.skyAmbB, b.skyAmbB, t),
-        lerp(a.gndAmbR, b.gndAmbR, t), lerp(a.gndAmbG, b.gndAmbG, t), lerp(a.gndAmbB, b.gndAmbB, t),
-        lerp(a.fogR, b.fogR, t), lerp(a.fogG, b.fogG, t), lerp(a.fogB, b.fogB, t),
-        lerp(a.fogDensity, b.fogDensity, t),
-        lerp(a.cloudAmount, b.cloudAmount, t)
-    )
+    private fun blendMoodInto(out: EnvMood, a: EnvMood, b: EnvMood, t: Float) {
+        out.zenithR = lerp(a.zenithR, b.zenithR, t); out.zenithG = lerp(a.zenithG, b.zenithG, t); out.zenithB = lerp(a.zenithB, b.zenithB, t)
+        out.horizonR = lerp(a.horizonR, b.horizonR, t); out.horizonG = lerp(a.horizonG, b.horizonG, t); out.horizonB = lerp(a.horizonB, b.horizonB, t)
+        out.sunR = lerp(a.sunR, b.sunR, t); out.sunG = lerp(a.sunG, b.sunG, t); out.sunB = lerp(a.sunB, b.sunB, t)
+        out.lightR = lerp(a.lightR, b.lightR, t); out.lightG = lerp(a.lightG, b.lightG, t); out.lightB = lerp(a.lightB, b.lightB, t)
+        out.skyAmbR = lerp(a.skyAmbR, b.skyAmbR, t); out.skyAmbG = lerp(a.skyAmbG, b.skyAmbG, t); out.skyAmbB = lerp(a.skyAmbB, b.skyAmbB, t)
+        out.gndAmbR = lerp(a.gndAmbR, b.gndAmbR, t); out.gndAmbG = lerp(a.gndAmbG, b.gndAmbG, t); out.gndAmbB = lerp(a.gndAmbB, b.gndAmbB, t)
+        out.fogR = lerp(a.fogR, b.fogR, t); out.fogG = lerp(a.fogG, b.fogG, t); out.fogB = lerp(a.fogB, b.fogB, t)
+        out.fogDensity = lerp(a.fogDensity, b.fogDensity, t)
+        out.cloudAmount = lerp(a.cloudAmount, b.cloudAmount, t)
+    }
+
+    private val moodDhaka = EnvMood(0.14f, 0.50f, 0.90f, 0.62f, 0.82f, 0.98f, 1.0f, 0.95f, 0.80f, 1.28f, 1.22f, 1.12f, 0.50f, 0.72f, 0.96f, 0.24f, 0.24f, 0.26f, 0.60f, 0.78f, 0.95f, 0.0046f, 0.68f)
+    private val moodRajbari = EnvMood(0.12f, 0.52f, 0.92f, 0.64f, 0.86f, 0.98f, 1.0f, 0.96f, 0.82f, 1.30f, 1.26f, 1.12f, 0.52f, 0.78f, 0.98f, 0.24f, 0.36f, 0.20f, 0.62f, 0.84f, 0.96f, 0.0044f, 0.74f)
+    private val moodRiver = EnvMood(0.10f, 0.50f, 0.90f, 0.62f, 0.88f, 0.98f, 1.0f, 0.96f, 0.84f, 1.28f, 1.25f, 1.15f, 0.52f, 0.82f, 0.98f, 0.18f, 0.38f, 0.44f, 0.60f, 0.86f, 0.96f, 0.0042f, 0.70f)
+    private val moodHills = EnvMood(0.14f, 0.50f, 0.86f, 0.58f, 0.84f, 0.88f, 1.0f, 0.94f, 0.74f, 1.28f, 1.24f, 1.04f, 0.48f, 0.78f, 0.88f, 0.18f, 0.42f, 0.18f, 0.56f, 0.82f, 0.86f, 0.0048f, 0.78f)
+    private val moodGazipur = EnvMood(0.24f, 0.52f, 0.82f, 0.76f, 0.80f, 0.86f, 1.0f, 0.88f, 0.64f, 1.24f, 1.14f, 0.98f, 0.54f, 0.66f, 0.80f, 0.26f, 0.24f, 0.20f, 0.72f, 0.78f, 0.84f, 0.0052f, 0.56f)
+    private val moodVillage = EnvMood(0.14f, 0.54f, 0.94f, 0.66f, 0.88f, 0.98f, 1.0f, 0.95f, 0.76f, 1.32f, 1.26f, 1.06f, 0.52f, 0.82f, 0.96f, 0.26f, 0.44f, 0.18f, 0.64f, 0.86f, 0.94f, 0.0040f, 0.72f)
+    private val tempEntryMood = EnvMood(0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0.004f, 0.7f)
 
     private fun moodForKind(kind: RunEnvironmentKind, city: CityType): EnvMood = when {
-        // Bright sunny Dhaka daylight (matching Ref Images 1 & 2 top!)
-        kind == RunEnvironmentKind.CITY_ROAD || kind == RunEnvironmentKind.CITY_METRO_TRAIN || kind == RunEnvironmentKind.FLYOVER -> EnvMood(
-            zenithR = 0.14f, zenithG = 0.50f, zenithB = 0.90f,
-            horizonR = 0.62f, horizonG = 0.82f, horizonB = 0.98f,
-            sunR = 1.0f, sunG = 0.95f, sunB = 0.80f,
-            lightR = 1.28f, lightG = 1.22f, lightB = 1.12f,
-            skyAmbR = 0.50f, skyAmbG = 0.72f, skyAmbB = 0.96f,
-            gndAmbR = 0.24f, gndAmbG = 0.24f, gndAmbB = 0.26f,
-            fogR = 0.60f, fogG = 0.78f, fogB = 0.95f,
-            fogDensity = 0.0046f,
-            cloudAmount = 0.68f
-        )
-        // Bright sunny Rajbari railway & countryside
-        kind == RunEnvironmentKind.RAJBARI_TRAIN || kind == RunEnvironmentKind.RAJBARI_ROAD -> EnvMood(
-            zenithR = 0.12f, zenithG = 0.52f, zenithB = 0.92f,
-            horizonR = 0.64f, horizonG = 0.86f, horizonB = 0.98f,
-            sunR = 1.0f, sunG = 0.96f, sunB = 0.82f,
-            lightR = 1.30f, lightG = 1.26f, lightB = 1.12f,
-            skyAmbR = 0.52f, skyAmbG = 0.78f, skyAmbB = 0.98f,
-            gndAmbR = 0.24f, gndAmbG = 0.36f, gndAmbB = 0.20f,
-            fogR = 0.62f, fogG = 0.84f, fogB = 0.96f,
-            fogDensity = 0.0044f,
-            cloudAmount = 0.74f
-        )
-        // Lush sunlit River & Mountain hills
-        kind.isRiverZone -> EnvMood(
-            zenithR = 0.10f, zenithG = 0.50f, zenithB = 0.90f,
-            horizonR = 0.62f, horizonG = 0.88f, horizonB = 0.98f,
-            sunR = 1.0f, sunG = 0.96f, sunB = 0.84f,
-            lightR = 1.28f, lightG = 1.25f, lightB = 1.15f,
-            skyAmbR = 0.52f, skyAmbG = 0.82f, skyAmbB = 0.98f,
-            gndAmbR = 0.18f, gndAmbG = 0.38f, gndAmbB = 0.44f,
-            fogR = 0.60f, fogG = 0.86f, fogB = 0.96f,
-            fogDensity = 0.0042f,
-            cloudAmount = 0.70f
-        )
-        kind == RunEnvironmentKind.HILLS -> EnvMood(
-            zenithR = 0.14f, zenithG = 0.50f, zenithB = 0.86f,
-            horizonR = 0.58f, horizonG = 0.84f, horizonB = 0.88f,
-            sunR = 1.0f, sunG = 0.94f, sunB = 0.74f,
-            lightR = 1.28f, lightG = 1.24f, lightB = 1.04f,
-            skyAmbR = 0.48f, skyAmbG = 0.78f, skyAmbB = 0.88f,
-            gndAmbR = 0.18f, gndAmbG = 0.42f, gndAmbB = 0.18f,
-            fogR = 0.56f, fogG = 0.82f, fogB = 0.86f,
-            fogDensity = 0.0048f,
-            cloudAmount = 0.78f
-        )
-        city == CityType.GAZIPUR -> EnvMood(
-            zenithR = 0.24f, zenithG = 0.52f, zenithB = 0.82f,
-            horizonR = 0.76f, horizonG = 0.80f, horizonB = 0.86f,
-            sunR = 1.0f, sunG = 0.88f, sunB = 0.64f,
-            lightR = 1.24f, lightG = 1.14f, lightB = 0.98f,
-            skyAmbR = 0.54f, skyAmbG = 0.66f, skyAmbB = 0.80f,
-            gndAmbR = 0.26f, gndAmbG = 0.24f, gndAmbB = 0.20f,
-            fogR = 0.72f, fogG = 0.78f, fogB = 0.84f,
-            fogDensity = 0.0052f,
-            cloudAmount = 0.56f
-        )
-        else -> EnvMood(
-            // Lush sunny Bangladeshi Village (matching Ref Image 2 bottom!)
-            zenithR = 0.14f, zenithG = 0.54f, zenithB = 0.94f,
-            horizonR = 0.66f, horizonG = 0.88f, horizonB = 0.98f,
-            sunR = 1.0f, sunG = 0.95f, sunB = 0.76f,
-            lightR = 1.32f, lightG = 1.26f, lightB = 1.06f,
-            skyAmbR = 0.52f, skyAmbG = 0.82f, skyAmbB = 0.96f,
-            gndAmbR = 0.26f, gndAmbG = 0.44f, gndAmbB = 0.18f,
-            fogR = 0.64f, fogG = 0.86f, fogB = 0.94f,
-            fogDensity = 0.0040f,
-            cloudAmount = 0.72f
-        )
+        kind == RunEnvironmentKind.CITY_ROAD || kind == RunEnvironmentKind.CITY_METRO_TRAIN || kind == RunEnvironmentKind.FLYOVER -> moodDhaka
+        kind == RunEnvironmentKind.RAJBARI_TRAIN || kind == RunEnvironmentKind.RAJBARI_ROAD -> moodRajbari
+        kind.isRiverZone -> moodRiver
+        kind == RunEnvironmentKind.HILLS -> moodHills
+        city == CityType.GAZIPUR -> moodGazipur
+        else -> moodVillage
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -249,12 +226,13 @@ private class CityRunRenderer(
 
         val city = engine.city
         val em = engine.envManager
-        // Smooth seamless crossfade between previous -> current -> next environment moods!
+        // Smooth seamless crossfade between previous -> current -> next environment moods (ZERO GC!)
         val currMood = moodForKind(em.currentKind, city)
         val entryT = em.computeEntrySettleBlend(engine.distanceMeters)
         val exitT = em.computeUpcomingBlend(engine.distanceMeters)
-        val moodAfterEntry = lerpMood(moodForKind(em.previousKind, city), currMood, entryT)
-        val mood = lerpMood(moodAfterEntry, moodForKind(em.nextKind, city), exitT * 0.65f)
+        blendMoodInto(tempEntryMood, moodForKind(em.previousKind, city), currMood, entryT)
+        blendMoodInto(blendedMood, tempEntryMood, moodForKind(em.nextKind, city), exitT * 0.65f)
+        val mood = blendedMood
 
         GLES30.glClearColor(mood.horizonR, mood.horizonG, mood.horizonB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
@@ -321,10 +299,18 @@ private class CityRunRenderer(
         stack.reset()
         drawEnvironmentAndRoad(sh, pr, city, exitT)
 
-        // Draw Obstacles (snapshot list safely)
-        val obsList = engine.obstacles
-        for (i in obsList.indices) {
-            val obs = obsList[i]
+        // Draw Obstacles, Trains, Coins, Power-Ups & Particles from zero-GC thread-safe snapshots
+        synchronized(engine.entityLock) {
+            tempObsSnap.clear(); tempObsSnap.addAll(engine.obstacleList)
+            tempTrainSnap.clear(); tempTrainSnap.addAll(engine.trainList)
+            tempCoinSnap.clear(); tempCoinSnap.addAll(engine.coinList)
+            tempPupSnap.clear(); tempPupSnap.addAll(engine.powerUpList)
+            tempPartSnap.clear(); tempPartSnap.addAll(engine.particleList)
+            tempRescueSnap.clear(); tempRescueSnap.addAll(engine.rescueMarkerList)
+        }
+
+        for (i in 0 until tempObsSnap.size) {
+            val obs = tempObsSnap[i]
             if (obs.z in -0.15f..1.14f) {
                 val wx = (obs.laneIndex - 1f) * LANE_SPACING
                 val wz = (obs.z - CityRunEngine.PLAYER_Z) * Z_SCALE
@@ -332,12 +318,10 @@ private class CityRunRenderer(
             }
         }
 
-        // Draw 3D Bangladeshi Trains, Access Ramps & Roof Obstacles
-        val trainList = engine.trains
         val roofWorldY = CityRunEngine.TRAIN_ROOF_Y * 2.2f
         val rampWorldLen = CityRunEngine.TRAIN_RAMP_LENGTH * Z_SCALE
-        for (i in trainList.indices) {
-            val car = trainList[i]
+        for (i in 0 until tempTrainSnap.size) {
+            val car = tempTrainSnap[i]
             if (car.zBack <= 1.25f && car.zFront >= -0.20f) {
                 val wx = (car.laneIndex - 1f) * LANE_SPACING
                 val wzFront = (car.zFront - CityRunEngine.PLAYER_Z) * Z_SCALE
@@ -346,10 +330,8 @@ private class CityRunRenderer(
             }
         }
 
-        // Draw Coins (including Golden Star Coins & Elevated Train-Roof Coins)
-        val coinList = engine.coins
-        for (i in coinList.indices) {
-            val coin = coinList[i]
+        for (i in 0 until tempCoinSnap.size) {
+            val coin = tempCoinSnap[i]
             if (!coin.collected && coin.z in -0.15f..1.12f) {
                 val wx = (coin.laneIndex - 1f) * LANE_SPACING
                 val wz = (coin.z - CityRunEngine.PLAYER_Z) * Z_SCALE
@@ -357,14 +339,22 @@ private class CityRunRenderer(
             }
         }
 
-        // Draw Power-Up Orbs (Ground or Train-Roof!)
-        val pupList = engine.powerUps
-        for (i in pupList.indices) {
-            val pup = pupList[i]
+        for (i in 0 until tempPupSnap.size) {
+            val pup = tempPupSnap[i]
             if (!pup.collected && pup.z in -0.15f..1.12f) {
                 val wx = (pup.laneIndex - 1f) * LANE_SPACING
                 val wz = (pup.z - CityRunEngine.PLAYER_Z) * Z_SCALE
                 pr.drawPowerUpOrb(sh, stack, vpMatrix, pup.type, wx, wz, elapsedTime, worldY = pup.heightOffset * 2.2f)
+            }
+        }
+
+        // Draw Rajbari Station Rescue Markers (glowing golden-green gift beacon!)
+        for (i in 0 until tempRescueSnap.size) {
+            val rm = tempRescueSnap[i]
+            if (!rm.collected && rm.z in -0.15f..1.12f) {
+                val wx = (rm.laneIndex - 1f) * LANE_SPACING
+                val wz = (rm.z - CityRunEngine.PLAYER_Z) * Z_SCALE
+                pr.drawRescueMarker(sh, stack, vpMatrix, wx, wz, elapsedTime)
             }
         }
 
@@ -438,7 +428,8 @@ private class CityRunRenderer(
                 worldZ = 0f,
                 yawDeg = runnerYaw,
                 scale = 1.0f,
-                animTime = elapsedTime
+                animTime = elapsedTime,
+                outfit = engine.playerOutfit
             )
         }
 
@@ -490,10 +481,9 @@ private class CityRunRenderer(
             }
         }
 
-        // Draw Dust / Coin Sparkle 3D Particles
-        val parts = engine.particles
-        for (i in parts.indices) {
-            val pt = parts[i]
+        // Draw Dust / Coin Sparkle 3D Particles (zero-GC snapshot!)
+        for (i in 0 until tempPartSnap.size) {
+            val pt = tempPartSnap[i]
             if (pt.life > 0f && pt.z in 0f..1.1f) {
                 val px = (pt.lanePos - 1f) * LANE_SPACING
                 val pz = (pt.z - CityRunEngine.PLAYER_Z) * Z_SCALE
@@ -518,12 +508,12 @@ private class CityRunRenderer(
 
     private fun drawEnvironmentAndRoad(sh: LitShaderProgram, pr: WorldProps3DRenderer, city: CityType, exitBlend: Float) {
         val em = engine.envManager
-        val asphaltTex = textures?.getRoadTexture() ?: 0
-        val dirtTex = textures?.getVillageDirtRoadTexture() ?: 0
-        val curbTex = textures?.getCurbStripeTexture() ?: 0
-        val concreteTex = textures?.getConcreteTexture() ?: 0
-        val paddyTex = textures?.getPaddyFieldTexture() ?: 0
-        val waterTex = textures?.getWaterTexture() ?: 0
+        val asphaltTex = cachedAsphaltTex
+        val dirtTex = cachedDirtTex
+        val curbTex = cachedCurbTex
+        val concreteTex = cachedConcreteTex
+        val paddyTex = cachedPaddyTex
+        val waterTex = cachedWaterTex
         val scrollOffset = (engine.distanceMeters * WORLD_UNITS_PER_METER) % 12f
         val baseSegIdx = (engine.distanceMeters * WORLD_UNITS_PER_METER / 12f).toInt()
 
@@ -565,9 +555,31 @@ private class CityRunRenderer(
             val segKind = em.kindAtDistance(dAtSeg)
             val nextSegKind = em.kindAtDistance(dAtSeg + (12f / WORLD_UNITS_PER_METER))
             val isDhakaUrban = city == CityType.DHAKA && !segKind.isRiverZone
+            // Match active Bengali location definition for this segment's true track distance
+            var locAtSeg: BanglaLocationDef? = null
+            if (locationRoute.isNotEmpty()) {
+                val cycleLen = (locationRoute.last().endDistMeters + 160f).coerceAtLeast(600f)
+                val localDist = ((dAtSeg % cycleLen) + cycleLen) % cycleLen
+                for (li in locationRoute.indices) {
+                    val l = locationRoute[li]
+                    if (localDist in l.startDistMeters..l.endDistMeters) {
+                        locAtSeg = l
+                        break
+                    }
+                }
+            }
+            val isSwimSeg = locAtSeg?.isSwimmingZone == true
 
             // Per-segment ground wings (left & right of road deck) at each segment's true height!
             when {
+                isSwimSeg -> {
+                    // Wide Padma / Jula River crossing: sandy outer riverbanks + shimmering deep water across ALL 3 lanes!
+                    sh.setMaterial(0.84f, 0.72f, 0.50f, roughness = 0.90f)
+                    drawBox(sh, -18.5f, -0.10f, segZ, 26f, 0.16f, 12.25f)
+                    drawBox(sh, 18.5f, -0.10f, segZ, 26f, 0.16f, 12.25f)
+                    sh.setMaterial(0.82f, 0.96f, 1.0f, roughness = 0.08f, metallic = 0.52f, textureId = waterTex)
+                    drawBox(sh, 0f, -0.02f, segZ, 12.8f, 0.06f, 12.25f)
+                }
                 segKind.isRiverZone -> {
                     sh.setMaterial(0.86f, 0.96f, 1.0f, roughness = 0.10f, metallic = 0.48f, textureId = waterTex)
                     drawBox(sh, 0f, -1.35f, segZ, 110f, 0.08f, 12.25f)
@@ -598,15 +610,17 @@ private class CityRunRenderer(
                 }
             }
 
-            val segRoadTex = when {
-                segKind == RunEnvironmentKind.VILLAGE_ROAD -> dirtTex
-                else -> asphaltTex
+            if (!isSwimSeg) {
+                val segRoadTex = when {
+                    segKind == RunEnvironmentKind.VILLAGE_ROAD -> dirtTex
+                    else -> asphaltTex
+                }
+                sh.setMaterial(1f, 1f, 1f, roughness = 0.70f, metallic = 0.06f, textureId = segRoadTex)
+                stack.push()
+                stack.translate(0f, 0f, segZ)
+                roadSegmentMesh?.draw(sh, stack, vpMatrix)
+                stack.pop()
             }
-            sh.setMaterial(1f, 1f, 1f, roughness = 0.70f, metallic = 0.06f, textureId = segRoadTex)
-            stack.push()
-            stack.translate(0f, 0f, segZ)
-            roadSegmentMesh?.draw(sh, stack, vpMatrix)
-            stack.pop()
 
             // Curbs: iconic black-and-white striped Dhaka curbs + tactile paving strip (Ref Images 1, 2 & 3!)
             if (isDhakaUrban && segKind != RunEnvironmentKind.FLYOVER) {
@@ -638,11 +652,18 @@ private class CityRunRenderer(
                 drawBox(sh, ROAD_WIDTH * 0.5f + 0.55f, 0.08f, segZ, 1.1f, 0.22f, 12.1f)
             }
 
-            // Ground-level ballast + rails ONLY on true ground train zones (or under a trailing coach exiting) — NEVER on Dhaka Metro!
-            val hasTrainOnSeg = segKind != RunEnvironmentKind.CITY_METRO_TRAIN && engine.trains.any { car ->
-                val wf = (car.zFront - CityRunEngine.PLAYER_Z) * Z_SCALE
-                val wb = (car.zBack - CityRunEngine.PLAYER_Z) * Z_SCALE
-                wb <= segZ + 6.5f && wf >= segZ - 6.5f
+            // Ground-level ballast + rails ONLY on true ground train zones (plain zero-GC loop!)
+            var hasTrainOnSeg = false
+            if (segKind != RunEnvironmentKind.CITY_METRO_TRAIN) {
+                for (ti in 0 until tempTrainSnap.size) {
+                    val car = tempTrainSnap[ti]
+                    val wf = (car.zFront - CityRunEngine.PLAYER_Z) * Z_SCALE
+                    val wb = (car.zBack - CityRunEngine.PLAYER_Z) * Z_SCALE
+                    if (wb <= segZ + 6.5f && wf >= segZ - 6.5f) {
+                        hasTrainOnSeg = true
+                        break
+                    }
+                }
             }
             if (segKind.isTrainZone || hasTrainOnSeg) {
                 pr.drawRailwayTracks(sh, stack, vpMatrix, segZ, LANE_SPACING)
@@ -681,8 +702,9 @@ private class CityRunRenderer(
                     pr.drawHillSideProp(sh, stack, vpMatrix, 5.0f, segZ, segIdx + 1, elapsedTime)
                 }
                 segKind.isTrainZone -> {
-                    pr.drawRailwaySceneryProp(sh, stack, vpMatrix, -5.0f, segZ, segIdx, isUrbanMetro = false)
-                    pr.drawRailwaySceneryProp(sh, stack, vpMatrix, 5.2f, segZ, segIdx + 1, isUrbanMetro = false)
+                    val boardTex = if (locAtSeg != null) locationBoardTexMap["loc_${locAtSeg.id}"] ?: 0 else 0
+                    pr.drawRailwaySceneryProp(sh, stack, vpMatrix, -5.0f, segZ, segIdx, isUrbanMetro = false, customBoardTexId = boardTex)
+                    pr.drawRailwaySceneryProp(sh, stack, vpMatrix, 5.2f, segZ, segIdx + 1, isUrbanMetro = false, customBoardTexId = boardTex)
                     if (segIdx % 4 == 0 && segZ < -20f) {
                         pr.drawOverheadFootbridge(sh, stack, vpMatrix, segZ, isRailwayStyle = true)
                     }
@@ -711,6 +733,13 @@ private class CityRunRenderer(
                     }
                 }
             }
+
+            // Render Bengali Location-Specific Landmarks & Dual-Villa / Bazar / Bari Signboards
+            if (locAtSeg != null && segZ > -62f && !segKind.isTrainZone) {
+                val b1 = locationBoardTexMap["loc_${locAtSeg.id}"] ?: 0
+                val b2 = locationBoardTexMap["loc_${locAtSeg.id}_b2"] ?: 0
+                pr.drawLocationThemedScenery(sh, stack, vpMatrix, locAtSeg, segZ, segIdx, elapsedTime, b1, b2)
+            }
         }
 
         // Animated sleek white/green/red Dhaka MRT Line-6 metro train clipped cleanly to viaduct concrete span!
@@ -723,8 +752,7 @@ private class CityRunRenderer(
         // Distant horizon landmarks (Dhaka skyline OR lush Bandarban hills for Village/Rajbari!)
         when (city) {
             CityType.DHAKA -> {
-                val fTex = textures?.getBuildingFacadeVariantTexture(1) ?: 0
-                sh.setMaterial(0.62f, 0.72f, 0.84f, roughness = 0.68f, textureId = fTex)
+                sh.setMaterial(0.62f, 0.72f, 0.84f, roughness = 0.68f, textureId = cachedFacadeTex1)
                 for (i in -4..4) {
                     val h = 11f + (abs(i * 3) % 4) * 4.5f
                     drawBox(sh, i * 7.2f, h * 0.5f, -76f, 5.2f, h, 4.2f)
@@ -754,6 +782,20 @@ private class CityRunRenderer(
                 }
             }
             CityType.GAZIPUR -> {}
+            CityType.CHATTOGRAM -> {
+                sh.setMaterial(0.18f, 0.50f, 0.44f, roughness = 0.90f)
+                for (i in -3..3) {
+                    val mh = 9f + (abs(i * 3) % 3) * 4.5f
+                    stack.push(); stack.translate(i * 14f, mh * 0.34f, -86f); stack.scale(22f, mh, 14f); sphere?.draw(sh, stack, vpMatrix); stack.pop()
+                }
+            }
+            CityType.RANGPUR -> {
+                sh.setMaterial(0.22f, 0.48f, 0.24f, roughness = 0.92f)
+                for (i in -3..3) {
+                    val mh = 6f + (abs(i) % 2) * 3.0f
+                    stack.push(); stack.translate(i * 14f, mh * 0.30f, -86f); stack.scale(18f, mh, 10f); sphere?.draw(sh, stack, vpMatrix); stack.pop()
+                }
+            }
         }
     }
 
@@ -774,6 +816,7 @@ private class CityRunRenderer(
                 PowerUpType.BICYCLE -> CharacterAnimState.BICYCLE_RIDING
                 PowerUpType.JETPACK -> CharacterAnimState.FLYING
                 else -> when (engine.runnerState) {
+                    RunnerState.SWIMMING -> CharacterAnimState.SWIMMING
                     RunnerState.JUMPING, RunnerState.FALLING -> CharacterAnimState.JUMPING
                     RunnerState.DUCKING -> CharacterAnimState.SLIDING
                     RunnerState.LANDING -> CharacterAnimState.LANDING

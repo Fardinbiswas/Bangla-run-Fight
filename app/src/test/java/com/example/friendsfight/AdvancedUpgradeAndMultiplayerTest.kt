@@ -64,10 +64,14 @@ class AdvancedUpgradeAndMultiplayerTest {
     @Test
     fun testBangladeshiVillageAndObstacles() {
         assertTrue(CityType.entries.contains(CityType.BANGLADESHI_VILLAGE))
-        assertEquals(4, CityType.entries.size)
+        assertTrue(CityType.entries.contains(CityType.CHATTOGRAM))
+        assertTrue(CityType.entries.contains(CityType.RANGPUR))
+        assertEquals(6, CityType.entries.size)
         assertTrue(ObstacleType.BICYCLE.requiresJump)
         assertTrue(ObstacleType.MOTORCYCLE.requiresJump)
         assertFalse(ObstacleType.TRACTOR.requiresJump)
+        assertTrue(ObstacleType.FLOATING_LOG.requiresJump)
+        assertFalse(ObstacleType.RIVER_BOAT.requiresJump)
     }
 
     @Test
@@ -537,7 +541,14 @@ class AdvancedUpgradeAndMultiplayerTest {
     fun testMultiCycleSeamlessTransitionsAcrossAllMaps() {
         // Test 18 consecutive transitions per city (3+ full loops each) ensuring
         // zero stuck segments, valid history bounds, and finite exit for train sections.
-        for (city in listOf(CityType.DHAKA, CityType.RAJBARI, CityType.BANGLADESHI_VILLAGE, CityType.GAZIPUR)) {
+        for (city in listOf(
+            CityType.DHAKA,
+            CityType.RAJBARI,
+            CityType.BANGLADESHI_VILLAGE,
+            CityType.GAZIPUR,
+            CityType.CHATTOGRAM,
+            CityType.RANGPUR
+        )) {
             val mgr = RunEnvironmentManager(city)
             val seen = mutableSetOf<RunEnvironmentKind>()
             var dist = 0f
@@ -581,5 +592,99 @@ class AdvancedUpgradeAndMultiplayerTest {
         engine.applyInput("p2", "PUNCH", left = false, right = false, block = false)
         assertTrue("Jump must emit jump SFX", emitted.contains("jump"))
         assertTrue("Punch must emit punch SFX", emitted.contains("punch"))
+    }
+
+    @Test
+    fun testBanglaLocationCatalogAndProgressionAllMaps() {
+        // Rajbari railway 10 stations with rescue missions
+        val rb = BanglaLocationCatalog.locationsFor(CityType.RAJBARI)
+        assertEquals(10, rb.size)
+        assertTrue(rb.any { it.banglaName.contains("খানখানাপুর") && it.hasStationMission })
+        assertTrue(rb.any { it.banglaName.contains("পাংশা") && it.hasStationMission })
+
+        // Village MUST start with কাটাখালি বাজার -> বিশ্বাস বাড়ি -> ছব্দার ভিলা + আব্দুল ভিলা
+        val vg = BanglaLocationCatalog.locationsFor(CityType.BANGLADESHI_VILLAGE)
+        assertEquals("কাটাখালি বাজার", vg[0].banglaName)
+        assertEquals("বিশ্বাস বাড়ি", vg[1].banglaName)
+        assertEquals("ছব্দার ভিলা", vg[2].banglaName)
+        assertEquals("আব্দুল ভিলা", vg[2].isTwinHouseSecondBoard)
+        assertEquals(LocationStyle.DUAL_VILLA, vg[2].style)
+
+        // Padma & Jula swimming crossings must NOT appear immediately at run start
+        val padma = vg.first { it.banglaName.contains("পদ্মা নদী") }
+        val jula = vg.first { it.banglaName.contains("জুলা নদী") }
+        assertTrue("Padma must be well past start", padma.startDistMeters >= 1000f)
+        assertTrue("Jula must be well past Padma", jula.startDistMeters > padma.endDistMeters + 400f)
+        assertTrue(padma.isSwimmingZone && jula.isSwimmingZone)
+
+        // Dhaka, Gazipur, Chattogram, Rangpur counts
+        assertEquals(12, BanglaLocationCatalog.locationsFor(CityType.DHAKA).size)
+        assertEquals(5, BanglaLocationCatalog.locationsFor(CityType.GAZIPUR).size)
+        assertEquals(5, BanglaLocationCatalog.locationsFor(CityType.CHATTOGRAM).size)
+        assertEquals(4, BanglaLocationCatalog.locationsFor(CityType.RANGPUR).size)
+
+        // Fight Mode early level Bengali locations
+        assertEquals("কাটাখালি বাজার", BanglaLocationCatalog.fightLocationForLevel(1))
+        assertEquals("বিশ্বাস বাড়ি", BanglaLocationCatalog.fightLocationForLevel(2))
+        assertEquals("গোয়ালন্দ", BanglaLocationCatalog.fightLocationForLevel(3))
+        assertEquals("রাজবাড়ী স্টেশন", BanglaLocationCatalog.fightLocationForLevel(4))
+        assertEquals("খানখানাপুর", BanglaLocationCatalog.fightLocationForLevel(5))
+
+        // Tracker emits entered events once per zone and loops cleanly
+        val tracker = LocationProgressionTracker(CityType.BANGLADESHI_VILLAGE)
+        assertNull(tracker.update(20f))
+        assertEquals("কাটাখালি বাজার", tracker.update(90f)?.banglaName)
+        assertNull("Repeated tick inside same zone must not re-fire banner", tracker.update(120f))
+        assertEquals("বিশ্বাস বাড়ি", tracker.update(380f)?.banglaName)
+    }
+
+    @Test
+    fun testCustomizationCatalogAndIdentityPreservation() {
+        val labels = CustomCategory.entries.map { it.labelBn }.toSet()
+        assertTrue(labels.contains("পোশাক"))
+        assertTrue(labels.contains("প্যান্ট"))
+        assertTrue(labels.contains("জুতা"))
+        assertTrue(labels.contains("টুপি"))
+        assertTrue(labels.contains("ঘড়ি"))
+        assertTrue(labels.contains("অন্যান্য Accessories"))
+
+        val fardin = createFardin(0f)
+        val outfit = CharacterOutfit(
+            shirtId = "shirt_tiger_jersey",
+            pantsId = "pants_navy_jeans",
+            shoesId = "shoe_gold_boots",
+            capId = "cap_bd_green",
+            watchId = "watch_gold_chrono",
+            accessoryId = "acc_red_bandana"
+        )
+        val dressed = CustomizationRepository.applyOutfitToFighter(fardin, outfit)
+        assertEquals(fardin.id, dressed.id)
+        assertEquals(fardin.name, dressed.name)
+        assertEquals(fardin.skinTone, dressed.skinTone)
+        assertEquals(fardin.hairColor, dressed.hairColor)
+        assertEquals(fardin.hairStyle, dressed.hairStyle)
+        assertNotEquals(fardin.shirtColor, dressed.shirtColor)
+        assertNotEquals(fardin.pantsColor, dressed.pantsColor)
+    }
+
+    @Test
+    fun testSwimmingSkeletalPoseFiniteValues() {
+        val pose = com.example.friendsfight.engine3d.SkeletalPose3D()
+        com.example.friendsfight.engine3d.SkeletalAnimator3D.evaluateTargetPose(
+            out = pose,
+            state = com.example.friendsfight.engine3d.CharacterAnimState.SWIMMING,
+            animTime = 1.25f,
+            stateTime = 0.5f,
+            actionProgress = 0.5f,
+            isCombatStance = false,
+            isFardin = true,
+            laneTilt = 0.3f
+        )
+        assertFalse(pose.pelvisY.isNaN())
+        assertFalse(pose.lShoulderRx.isNaN())
+        assertFalse(pose.rShoulderRx.isNaN())
+        assertFalse(pose.lHipRx.isNaN())
+        assertFalse(pose.rHipRx.isNaN())
+        assertTrue("Swimming pose should lean horizontally", pose.pelvisRx > 40f)
     }
 }

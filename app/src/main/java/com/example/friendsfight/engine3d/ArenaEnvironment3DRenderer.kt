@@ -106,8 +106,31 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
         stack: MatrixStack,
         vpMatrix: FloatArray,
         theme: ArenaTheme,
-        elapsedTime: Float
+        elapsedTime: Float,
+        crowdExcitement: Float = 0.15f,
+        locationNameBn: String = ""
     ) {
+        // Early Fight Mode Bengali Village / Bazar / Bari / Station locations use the rich sunlit
+        // crowd courtyard arena inspired by the uploaded village fighting reference!
+        val isVillageCrowdArena = theme == ArenaTheme.CITY_ARENA &&
+            (locationNameBn.contains("বাজার") ||
+                locationNameBn.contains("বাড়ি") ||
+                locationNameBn.contains("ভিলা") ||
+                locationNameBn.contains("গোয়ালন্দ") ||
+                locationNameBn.contains("স্টেশন") ||
+                locationNameBn.contains("খানখানাপুর") ||
+                locationNameBn.contains("বসন্তপুর") ||
+                locationNameBn.contains("অন্তরমোড়") ||
+                locationNameBn.contains("ছোটভাকলা") ||
+                locationNameBn.contains("বরাট") ||
+                locationNameBn.contains("রতনদিয়া") ||
+                locationNameBn.contains("শান্তিনগর") ||
+                locationNameBn.isEmpty())
+        if (isVillageCrowdArena) {
+            drawBanglaVillageCrowdArena(sh, stack, vpMatrix, elapsedTime, crowdExcitement)
+            return
+        }
+
         val matTex = textures.getArenaFloorTexture(theme)
 
         // Outer ambient ground / ocean / lava / swamp / void floor
@@ -156,15 +179,27 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
 
         when (theme) {
             // World 1
-            ArenaTheme.CITY_ARENA -> drawCityArenaProps(sh, stack, vpMatrix)
-            ArenaTheme.DHAKA_STREET -> drawSunsetHarborProps(sh, stack, vpMatrix, elapsedTime)
+            ArenaTheme.CITY_ARENA -> {
+                drawCityArenaProps(sh, stack, vpMatrix)
+                drawAnimatedSpectators(sh, stack, vpMatrix, elapsedTime, crowdExcitement, countPerRow = 10)
+            }
+            ArenaTheme.DHAKA_STREET -> {
+                drawSunsetHarborProps(sh, stack, vpMatrix, elapsedTime)
+                drawAnimatedSpectators(sh, stack, vpMatrix, elapsedTime, crowdExcitement, countPerRow = 6)
+            }
             ArenaTheme.ROOFTOP -> drawRooftopProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.WAREHOUSE -> drawWarehouseProps(sh, stack, vpMatrix, elapsedTime)
-            ArenaTheme.UNDERGROUND -> drawUndergroundProps(sh, stack, vpMatrix)
+            ArenaTheme.UNDERGROUND -> {
+                drawUndergroundProps(sh, stack, vpMatrix)
+                drawAnimatedSpectators(sh, stack, vpMatrix, elapsedTime, crowdExcitement, countPerRow = 8)
+            }
             // World 2
             ArenaTheme.DOJO_FACILITY -> drawDojoProps(sh, stack, vpMatrix)
             ArenaTheme.WARRIOR_HQ -> drawWarriorHqProps(sh, stack, vpMatrix, elapsedTime)
-            ArenaTheme.MODERN_STADIUM -> drawStadiumProps(sh, stack, vpMatrix, elapsedTime)
+            ArenaTheme.MODERN_STADIUM -> {
+                drawStadiumProps(sh, stack, vpMatrix, elapsedTime)
+                drawAnimatedSpectators(sh, stack, vpMatrix, elapsedTime, crowdExcitement, countPerRow = 12)
+            }
             ArenaTheme.MILITARY_COMPOUND -> drawMilitaryProps(sh, stack, vpMatrix)
             ArenaTheme.FACTORY -> drawFactoryProps(sh, stack, vpMatrix, elapsedTime)
             // World 3
@@ -191,6 +226,250 @@ class ArenaEnvironment3DRenderer(private val textures: TextureManager) {
             ArenaTheme.DIMENSIONAL_RIFT -> drawDimensionalRiftProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.FROZEN_BATTLEFIELD -> drawFrozenProps(sh, stack, vpMatrix, elapsedTime)
             ArenaTheme.FINAL_BOSS_ARENA -> drawFinalBossProps(sh, stack, vpMatrix, elapsedTime)
+        }
+    }
+
+    /**
+     * Sunlit Bangladeshi Village Fighting Courtyard Arena (modeled directly on reference photo):
+     * - Warm packed dirt combat field with grassy border patches
+     * - Bamboo crowd barricades draped with red/yellow/green triangular festival buntings
+     * - 2-storey raw concrete village building behind-left with balcony spectators
+     * - Waving Bangladesh national flag (deep green + crimson red circle)
+     * - Elevated wooden tin-roof pavilion (machan) behind-right with red cloth canopy & spectators
+     * - Blue market tarp & colorful umbrellas
+     * - Large leafy village tree on left mounting a loudspeaker horn (mike)
+     * - Swaying coconut palms & tin-roof shops lining background
+     * - Dense animated 3D crowd cheering, clapping, waving & reacting to hits/specials!
+     */
+    private fun drawBanglaVillageCrowdArena(
+        sh: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        t: Float,
+        excitement: Float
+    ) {
+        val dirtTex = textures.getVillageDirtRoadTexture()
+        val tinTex = textures.getTinRoofTexture()
+        val concreteTex = textures.getConcreteTexture()
+
+        // Lush outer grass & sunlit dirt field
+        sh.setMaterial(0.28f, 0.56f, 0.22f, roughness = 0.94f)
+        stack.push(); stack.translate(0f, -0.06f, -3f); outerFloorMesh.draw(sh, stack, vpMatrix); stack.pop()
+        sh.setMaterial(0.98f, 0.90f, 0.78f, roughness = 0.88f, textureId = dirtTex)
+        stack.push(); stack.translate(0f, 0.002f, 0f); ringMatMesh.draw(sh, stack, vpMatrix); stack.pop()
+        // Soft sandy grass tufts along dirt arena corners
+        sh.setMaterial(0.32f, 0.62f, 0.22f, roughness = 0.92f)
+        for (gx in floatArrayOf(-5.2f, -3.4f, 3.8f, 5.4f)) {
+            drawSphere(sh, stack, vpMatrix, gx, 0.06f, -2.8f, 1.4f, 0.14f, 0.9f)
+        }
+
+        // Bamboo crowd barricades wrapping left, back, and right perimeter
+        sh.setMaterial(0.68f, 0.54f, 0.30f, roughness = 0.84f)
+        for (i in -6..6) {
+            drawCylinder(sh, stack, vpMatrix, i * 1.1f, 0.48f, -3.55f, 0.10f, 0.96f, 0.10f)
+        }
+        drawBox(sh, stack, vpMatrix, 0f, 0.78f, -3.55f, 13.8f, 0.08f, 0.08f)
+        drawBox(sh, stack, vpMatrix, 0f, 0.38f, -3.55f, 13.8f, 0.07f, 0.07f)
+
+        // Festive red / yellow / green triangular bunting flags strung across the courtyard!
+        val flagCols = arrayOf(
+            floatArrayOf(0.88f, 0.16f, 0.16f),
+            floatArrayOf(0.98f, 0.82f, 0.12f),
+            floatArrayOf(0.10f, 0.62f, 0.28f)
+        )
+        for (fi in -11..11) {
+            val fx = fi * 0.62f
+            val sag = 3.25f - (1f - (abs(fi) / 12f)) * 0.48f + sin(t * 2.5f + fi * 0.6f) * 0.03f
+            val fc = flagCols[abs(fi + 15) % flagCols.size]
+            sh.setMaterial(fc[0], fc[1], fc[2], roughness = 0.7f)
+            stack.push()
+            stack.translate(fx, sag, -4.1f)
+            stack.rotate(180f, 1f, 0f, 0f)
+            stack.rotate(sin(t * 3.0f + fi) * 8f, 1f, 0f, 0f)
+            stack.scale(0.28f, 0.38f, 0.06f)
+            cone.draw(sh, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // 2-Storey raw concrete village building behind-left with balcony & spectators
+        sh.setMaterial(0.70f, 0.68f, 0.64f, roughness = 0.88f, textureId = concreteTex)
+        drawBox(sh, stack, vpMatrix, -4.6f, 2.7f, -9.2f, 4.2f, 5.4f, 3.0f)
+        drawBox(sh, stack, vpMatrix, -3.5f, 1.9f, -7.4f, 2.0f, 0.22f, 1.1f) // 1st floor balcony slab
+        drawBox(sh, stack, vpMatrix, -3.5f, 3.8f, -7.4f, 2.0f, 0.22f, 1.1f) // 2nd floor balcony slab
+        // Balcony concrete railings
+        drawBox(sh, stack, vpMatrix, -3.5f, 2.38f, -6.92f, 2.0f, 0.72f, 0.14f)
+        drawBox(sh, stack, vpMatrix, -3.5f, 4.28f, -6.92f, 2.0f, 0.72f, 0.14f)
+        // Dark windows
+        sh.setMaterial(0.16f, 0.16f, 0.18f, roughness = 0.6f)
+        drawBox(sh, stack, vpMatrix, -5.4f, 4.1f, -7.68f, 0.75f, 0.9f, 0.08f)
+        drawBox(sh, stack, vpMatrix, -5.4f, 2.1f, -7.68f, 0.75f, 0.9f, 0.08f)
+        // Balcony spectators watching the fight!
+        for (bi in 0..2) {
+            sh.setMaterial(if (bi == 1) 0.18f else 0.82f, 0.42f, if (bi == 0) 0.22f else 0.74f, roughness = 0.75f)
+            drawBox(sh, stack, vpMatrix, -4.1f + bi * 0.55f, 4.35f, -7.25f, 0.30f, 0.52f, 0.22f)
+            sh.setMaterial(0.66f, 0.48f, 0.34f, roughness = 0.7f)
+            drawSphere(sh, stack, vpMatrix, -4.1f + bi * 0.55f, 4.78f, -7.25f, 0.22f, 0.24f, 0.22f)
+        }
+
+        // Tall flagpole + waving Bangladesh National Flag (green with crimson red disc!)
+        sh.setMaterial(0.76f, 0.76f, 0.78f, roughness = 0.35f, metallic = 0.75f)
+        drawCylinder(sh, stack, vpMatrix, -0.35f, 3.6f, -8.8f, 0.10f, 7.2f, 0.10f)
+        val wave = sin(t * 4.2f) * 6f
+        stack.push()
+        stack.translate(-0.35f + 0.76f, 6.45f, -8.8f)
+        stack.rotate(wave, 0f, 1f, 0f)
+        sh.setMaterial(0.0f, 0.42f, 0.31f, roughness = 0.72f)
+        drawBox(sh, stack, vpMatrix, 0f, 0f, 0f, 1.48f, 0.90f, 0.06f)
+        sh.setMaterial(0.96f, 0.16f, 0.25f, roughness = 0.65f)
+        drawSphere(sh, stack, vpMatrix, -0.10f, 0f, 0.04f, 0.52f, 0.52f, 0.06f)
+        stack.pop()
+
+        // Background tin-roof village market shops row
+        sh.setMaterial(0.46f, 0.34f, 0.24f, roughness = 0.90f)
+        drawBox(sh, stack, vpMatrix, 0.8f, 1.25f, -8.8f, 6.2f, 2.5f, 2.4f)
+        sh.setMaterial(0.96f, 0.94f, 0.90f, roughness = 0.44f, metallic = 0.64f, textureId = tinTex)
+        stack.push(); stack.translate(0.8f, 2.95f, -8.8f); stack.rotate(12f, 1f, 0f, 0f); drawBox(sh, stack, vpMatrix, 0f, 0f, 0f, 6.8f, 0.18f, 3.2f); stack.pop()
+
+        // Elevated wooden tin-roof pavilion (machan) behind-right with red cloth canopy
+        sh.setMaterial(0.48f, 0.34f, 0.20f, roughness = 0.85f)
+        for (mx in floatArrayOf(4.2f, 6.8f)) {
+            for (mz in floatArrayOf(-5.6f, -7.8f)) {
+                drawBox(sh, stack, vpMatrix, mx, 2.3f, mz, 0.22f, 4.6f, 0.22f)
+            }
+        }
+        drawBox(sh, stack, vpMatrix, 5.5f, 2.0f, -6.7f, 3.0f, 0.24f, 2.6f) // wooden deck
+        drawBox(sh, stack, vpMatrix, 5.5f, 2.62f, -5.5f, 3.0f, 0.14f, 0.14f) // front rail
+        // Red festive valance & corrugated tin pitched roof
+        sh.setMaterial(0.82f, 0.18f, 0.16f, roughness = 0.72f)
+        drawBox(sh, stack, vpMatrix, 5.5f, 4.05f, -5.5f, 3.1f, 0.45f, 0.12f)
+        sh.setMaterial(0.92f, 0.88f, 0.84f, roughness = 0.45f, metallic = 0.62f, textureId = tinTex)
+        stack.push(); stack.translate(5.5f, 4.68f, -6.7f); stack.scale(4.2f, 1.05f, 3.8f); cone.draw(sh, stack, vpMatrix); stack.pop()
+        // Spectators inside the elevated machan!
+        for (mi in 0..3) {
+            sh.setMaterial(if (mi % 2 == 0) 0.16f else 0.78f, if (mi == 1) 0.52f else 0.32f, 0.62f, roughness = 0.75f)
+            val jump = if (excitement > 0.4f) abs(sin(t * 9f + mi)) * 0.12f * excitement else 0f
+            drawBox(sh, stack, vpMatrix, 4.55f + mi * 0.62f, 2.65f + jump, -6.4f, 0.34f, 0.74f, 0.24f)
+            sh.setMaterial(0.68f, 0.50f, 0.36f, roughness = 0.7f)
+            drawSphere(sh, stack, vpMatrix, 4.55f + mi * 0.62f, 3.20f + jump, -6.4f, 0.24f, 0.26f, 0.24f)
+        }
+
+        // Blue tarpaulin awning & colorful market umbrellas
+        sh.setMaterial(0.10f, 0.36f, 0.78f, roughness = 0.68f)
+        drawBox(sh, stack, vpMatrix, -6.2f, 2.45f, -5.2f, 3.4f, 0.12f, 2.4f)
+        sh.setMaterial(0.46f, 0.34f, 0.22f, roughness = 0.85f)
+        drawBox(sh, stack, vpMatrix, -4.8f, 1.2f, -4.6f, 0.12f, 2.4f, 0.12f)
+        drawBox(sh, stack, vpMatrix, -7.4f, 1.2f, -4.6f, 0.12f, 2.4f, 0.12f)
+        for (ux in floatArrayOf(-3.2f, 2.9f)) {
+            sh.setMaterial(if (ux < 0) 0.92f else 0.14f, if (ux < 0) 0.52f else 0.66f, 0.16f, roughness = 0.65f)
+            stack.push(); stack.translate(ux, 2.38f, -5.8f); stack.scale(1.9f, 0.58f, 1.9f); cone.draw(sh, stack, vpMatrix); stack.pop()
+            sh.setMaterial(0.32f, 0.30f, 0.28f, roughness = 0.6f)
+            drawCylinder(sh, stack, vpMatrix, ux, 1.15f, -5.8f, 0.08f, 2.3f, 0.08f)
+        }
+
+        // Left leafy village tree + mounted loudspeaker horn (mike!)
+        sh.setMaterial(0.34f, 0.24f, 0.16f, roughness = 0.90f)
+        drawCylinder(sh, stack, vpMatrix, -5.9f, 2.4f, -6.0f, 0.68f, 4.8f, 0.68f)
+        sh.setMaterial(0.14f, 0.48f, 0.16f, roughness = 0.82f)
+        drawSphere(sh, stack, vpMatrix, -5.9f, 5.2f, -6.0f, 4.4f, 2.8f, 3.8f)
+        drawSphere(sh, stack, vpMatrix, -4.2f, 4.9f, -5.6f, 3.0f, 2.2f, 2.8f)
+        // Iconic white-silver loudspeaker horn mounted facing arena
+        sh.setMaterial(0.84f, 0.82f, 0.78f, roughness = 0.32f, metallic = 0.68f)
+        stack.push(); stack.translate(-4.9f, 3.75f, -5.2f); stack.rotate(-72f, 0f, 0f, 1f); stack.scale(0.58f, 0.85f, 0.58f); cone.draw(sh, stack, vpMatrix); stack.pop()
+
+        // Background swaying coconut palm behind the machan
+        val sway = sin(t * 1.4f) * 3.0f
+        sh.setMaterial(0.42f, 0.30f, 0.20f, roughness = 0.9f)
+        stack.push(); stack.translate(6.6f, 3.2f, -9.8f); stack.rotate(8f, 0f, 0f, 1f); stack.scale(0.32f, 6.4f, 0.32f); cylinder.draw(sh, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(6.1f, 6.2f, -9.8f); stack.rotate(sway, 0f, 0f, 1f)
+        for (f in 0..6) {
+            sh.setMaterial(0.14f, 0.52f, 0.16f, roughness = 0.8f)
+            stack.push(); stack.rotate(f * 51.4f, 0f, 1f, 0f); stack.rotate(26f, 1f, 0f, 0f); stack.translate(0f, 0f, 1.35f); stack.scale(0.42f, 0.10f, 2.7f); sphere.draw(sh, stack, vpMatrix); stack.pop()
+        }
+        stack.pop()
+
+        // Dense animated cheering 3D village crowd ringing the arena!
+        drawAnimatedSpectators(sh, stack, vpMatrix, t, excitement, countPerRow = 14)
+    }
+
+    /**
+     * Renders seated front row + standing back row animated 3D crowd NPCs wearing varied
+     * shirts, panjabis, lungis & sarees, waving hands, clapping & jumping excitedly on hits!
+     */
+    fun drawAnimatedSpectators(
+        sh: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        t: Float,
+        excitement: Float,
+        countPerRow: Int = 12
+    ) {
+        val shirts = arrayOf(
+            floatArrayOf(0.16f, 0.38f, 0.68f),
+            floatArrayOf(0.86f, 0.20f, 0.26f),
+            floatArrayOf(0.92f, 0.88f, 0.82f),
+            floatArrayOf(0.12f, 0.54f, 0.32f),
+            floatArrayOf(0.88f, 0.42f, 0.58f),
+            floatArrayOf(0.94f, 0.72f, 0.14f),
+            floatArrayOf(0.42f, 0.32f, 0.56f),
+            floatArrayOf(0.24f, 0.62f, 0.76f)
+        )
+        val n = countPerRow.coerceIn(4, 16)
+        val ex = excitement.coerceIn(0.1f, 1.0f)
+
+        // Front row (seated right behind bamboo railing)
+        for (i in 0 until n) {
+            val frac = if (n > 1) i.toFloat() / (n - 1) else 0.5f
+            val sx = -6.2f + frac * 12.4f
+            val sz = -4.02f - (i % 2) * 0.16f
+            val sc = shirts[i % shirts.size]
+            val bob = abs(sin(t * (3.2f + ex * 5.2f) + i * 0.8f)) * (0.04f + ex * 0.08f)
+            val wave = sin(t * (4.0f + ex * 6.5f) + i * 1.1f) * (16f + ex * 34f)
+            sh.setMaterial(sc[0], sc[1], sc[2], roughness = 0.82f)
+            drawBox(sh, stack, vpMatrix, sx, 0.56f + bob, sz, 0.34f, 0.56f, 0.24f)
+            sh.setMaterial(0.66f, 0.48f, 0.34f, roughness = 0.72f)
+            drawSphere(sh, stack, vpMatrix, sx, 0.98f + bob, sz, 0.23f, 0.25f, 0.23f)
+            sh.setMaterial(0.08f, 0.07f, 0.07f, roughness = 0.85f)
+            drawSphere(sh, stack, vpMatrix, sx, 1.06f + bob, sz - 0.02f, 0.24f, 0.15f, 0.24f)
+            if (i % 2 == 0 || ex > 0.55f) {
+                sh.setMaterial(sc[0], sc[1], sc[2], roughness = 0.82f)
+                stack.push()
+                stack.translate(sx + 0.20f, 0.78f + bob, sz)
+                stack.rotate(-140f + wave, 1f, 0f, 0f)
+                stack.translate(0f, -0.18f, 0f)
+                stack.scale(0.09f, 0.36f, 0.09f)
+                cube.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+        }
+
+        // Back standing row (cheering enthusiastically!)
+        for (i in 0 until n) {
+            val frac = if (n > 1) i.toFloat() / (n - 1) else 0.5f
+            val sx = -5.9f + frac * 11.8f
+            val sz = -4.85f - (i % 3) * 0.24f
+            val sc = shirts[(i + 3) % shirts.size]
+            val jump = abs(sin(t * (3.8f + ex * 6.0f) + i * 0.95f)) * (0.04f + ex * 0.16f)
+            val wave = sin(t * (5.0f + ex * 7.5f) + i * 1.3f) * (20f + ex * 38f)
+            // Lower lungi/trousers
+            sh.setMaterial(0.18f, 0.26f, 0.38f, roughness = 0.88f)
+            drawBox(sh, stack, vpMatrix, sx, 0.36f + jump, sz, 0.32f, 0.72f, 0.22f)
+            sh.setMaterial(sc[0], sc[1], sc[2], roughness = 0.80f)
+            drawBox(sh, stack, vpMatrix, sx, 0.98f + jump, sz, 0.36f, 0.60f, 0.24f)
+            sh.setMaterial(0.68f, 0.50f, 0.36f, roughness = 0.72f)
+            drawSphere(sh, stack, vpMatrix, sx, 1.44f + jump, sz, 0.24f, 0.26f, 0.24f)
+            sh.setMaterial(0.08f, 0.07f, 0.07f, roughness = 0.85f)
+            drawSphere(sh, stack, vpMatrix, sx, 1.52f + jump, sz - 0.02f, 0.25f, 0.16f, 0.25f)
+            // Raised cheering arms
+            if (i % 3 != 0 || ex > 0.45f) {
+                sh.setMaterial(sc[0], sc[1], sc[2], roughness = 0.80f)
+                stack.push()
+                stack.translate(sx - 0.21f, 1.18f + jump, sz)
+                stack.rotate(-152f + wave, 1f, 0f, 0f)
+                stack.translate(0f, -0.19f, 0f)
+                stack.scale(0.09f, 0.38f, 0.09f)
+                cube.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
         }
     }
 

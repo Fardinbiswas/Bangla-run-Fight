@@ -89,7 +89,8 @@ data class LevelConfig(
     val challenge: LevelChallenge = LevelChallenge.STANDARD,
     val isBossLevel: Boolean = false,
     val isChapterBoss: Boolean = false,
-    val unlockCharacterId: String? = null
+    val unlockCharacterId: String? = null,
+    val locationNameBn: String = BanglaLocationCatalog.fightLocationForLevel(levelNumber)
 )
 
 class LevelRepository(context: Context) {

@@ -54,7 +54,8 @@ fun CombatArenaScreen(
 ) {
     val context = LocalContext.current
     val arenaTheme = levelConfig?.arenaTheme ?: ArenaTheme.CITY_ARENA
-    val engine = remember(selectedVillain, arenaTheme) { GameEngine(selectedVillain, context, arenaTheme) }
+    val fightLocationBn = levelConfig?.locationNameBn ?: BanglaLocationCatalog.fightLocationForLevel(1)
+    val engine = remember(selectedVillain, arenaTheme, fightLocationBn) { GameEngine(selectedVillain, context, arenaTheme, fightLocationBn) }
     val levelRepository = remember { LevelRepository(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -134,7 +135,7 @@ fun CombatArenaScreen(
                 bossPhase = engine.bossPhase,
                 difficultyLabel = levelConfig?.let { "CH.${it.chapter.chapterNumber} • ${it.difficultyTier.label}" },
                 arenaLabel = buildString {
-                    append(levelConfig?.arenaTheme?.displayName ?: "Modern City Arena")
+                    append(fightLocationBn)
                     append(" • ")
                     append(engine.playerSkillSet.fightingStyleName)
                     engine.player.equippedWeaponId?.let { wId ->

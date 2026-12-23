@@ -2,6 +2,8 @@ package com.example.friendsfight.engine3d
 
 import androidx.compose.ui.graphics.Color
 import com.example.friendsfight.game.BodyBuild
+import com.example.friendsfight.game.CharacterOutfit
+import com.example.friendsfight.game.CustomizationCatalog
 import com.example.friendsfight.game.EnemyArchetype
 import com.example.friendsfight.game.Fighter
 
@@ -58,7 +60,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         showFardinAura: Boolean = false,
         animTime: Float = 0f,
         attackStateName: String = "IDLE",
-        actionProgress: Float = 0.5f
+        actionProgress: Float = 0.5f,
+        outfit: CharacterOutfit? = null
     ) {
         val isFardin = fighter.id == "fardin"
         val isRiya = fighter.id == "riya"
@@ -69,6 +72,10 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         val pants = fighter.pantsColor
         val accent = fighter.accentColor
         val hair = fighter.hairColor
+        val capItem = CustomizationCatalog.findById(outfit?.capId)
+        val shoeItem = CustomizationCatalog.findById(outfit?.shoesId)
+        val watchItem = CustomizationCatalog.findById(outfit?.watchId)
+        val accItem = CustomizationCatalog.findById(outfit?.accessoryId)
 
         val faceTex = textures.getFaceTexture(fighter)
         val torsoTex = textures.getTorsoTexture(fighter)
@@ -130,7 +137,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             hipRx = pose.lHipRx, hipRy = pose.lHipRy, hipRz = pose.lHipRz,
             kneeRx = pose.lKneeRx, ankleRx = pose.lAnkleRx,
             thighMesh = thighMesh, shinMesh = shinMesh, footMesh = footMesh,
-            pantsColor = pants, isFardin = isFardin, isRiya = isRiya
+            pantsColor = pants, isFardin = isFardin, isRiya = isRiya,
+            customShoeColor = shoeItem?.let { Color(it.colorArgb) }
         )
         drawLeg(
             shader, stack, vpMatrix,
@@ -138,7 +146,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             hipRx = pose.rHipRx, hipRy = pose.rHipRy, hipRz = pose.rHipRz,
             kneeRx = pose.rKneeRx, ankleRx = pose.rAnkleRx,
             thighMesh = thighMesh, shinMesh = shinMesh, footMesh = footMesh,
-            pantsColor = pants, isFardin = isFardin, isRiya = isRiya
+            pantsColor = pants, isFardin = isFardin, isRiya = isRiya,
+            customShoeColor = shoeItem?.let { Color(it.colorArgb) }
         )
 
         // --- SPINE / TORSO / HEAD / ARMS ---
@@ -236,8 +245,34 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(hair.red, hair.green, hair.blue, roughness = 0.65f, metallic = 0.05f)
         getHairMesh(fighter.hairStyle).draw(shader, stack, vpMatrix)
 
-        // Fardin's black rectangular sunglasses with subtle silver temple rivets (Image 1)
-        if (isFardin) {
+        // Optional equipped 3D Cap / Beanie / Tupi / Crown (never alters face/identity!)
+        if (capItem != null) {
+            val cc = Color(capItem.colorArgb)
+            val ca = Color(capItem.accentArgb)
+            shader.setMaterial(cc.red, cc.green, cc.blue, roughness = if (capItem.isRare) 0.25f else 0.62f, metallic = if (capItem.isRare) 0.72f else 0.05f)
+            stack.push()
+            stack.translate(0f, 0.215f, -0.005f)
+            stack.scale(0.118f, 0.072f, 0.124f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+            if (capItem.id != "cap_black_beanie" && capItem.id != "cap_white_tupi") {
+                stack.push()
+                stack.translate(0f, 0.188f, 0.095f)
+                stack.rotate(10f, 1f, 0f, 0f)
+                stack.scale(0.155f, 0.016f, 0.105f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+            shader.setMaterial(ca.red, ca.green, ca.blue, roughness = 0.35f, metallic = 0.5f)
+            stack.push()
+            stack.translate(0f, 0.194f, 0f)
+            stack.scale(0.120f, 0.014f, 0.126f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Fardin's black rectangular sunglasses OR equipped sport sunglasses
+        if (isFardin || accItem?.id == "acc_sport_shades") {
             shader.setMaterial(0.04f, 0.05f, 0.07f, a = 0.94f, roughness = 0.10f, metallic = 0.48f)
             sunglassesMesh.draw(shader, stack, vpMatrix)
             shader.setMaterial(0.84f, 0.86f, 0.90f, roughness = 0.20f, metallic = 0.92f)
@@ -251,6 +286,24 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         }
         stack.pop() // end head
 
+        // Optional neck bandana scarf or golden shoulder badge accessory
+        if (accItem?.id == "acc_red_bandana") {
+            val ac = Color(accItem.colorArgb)
+            shader.setMaterial(ac.red, ac.green, ac.blue, roughness = 0.7f)
+            stack.push()
+            stack.translate(0f, shoulderHeight - 0.02f, 0.04f)
+            stack.scale(0.175f, 0.055f, 0.145f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        } else if (accItem?.id == "acc_gold_chain") {
+            shader.setMaterial(1.0f, 0.82f, 0.18f, roughness = 0.22f, metallic = 0.88f, emissiveR = 0.25f, emissiveG = 0.20f)
+            stack.push()
+            stack.translate(0.12f, shoulderHeight - 0.05f, 0.11f)
+            stack.scale(0.055f, 0.055f, 0.025f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
+
         // --- ARMS ---
         val shoulderX = if (isFemale) 0.185f else 0.215f
         val armY = shoulderHeight - 0.04f
@@ -261,7 +314,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             elbowRx = pose.lElbowRx,
             topColor = top, skinColor = skin, accentColor = accent,
             isFardin = isFardin, isRiya = isRiya,
-            weaponId = null, weaponLevel = 0, animTime = animTime, isSwinging = false
+            weaponId = null, weaponLevel = 0, animTime = animTime, isSwinging = false,
+            customWatchColor = watchItem?.let { Color(it.colorArgb) },
+            hasNeonBand = accItem?.id == "acc_neon_band"
         )
         drawArm(
             shader, stack, vpMatrix,
@@ -279,7 +334,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
                 fighter.state != com.example.friendsfight.game.FighterState.KO &&
                 fighter.state != com.example.friendsfight.game.FighterState.VICTORY,
             attackStateName = attackStateName,
-            actionProgress = actionProgress
+            actionProgress = actionProgress,
+            hasNeonBand = accItem?.id == "acc_neon_band"
         )
 
         stack.pop() // end spine
@@ -440,7 +496,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         animTime: Float = 0f,
         isSwinging: Boolean = false,
         attackStateName: String = "IDLE",
-        actionProgress: Float = 0.5f
+        actionProgress: Float = 0.5f,
+        customShoeColor: Color? = null
     ) {
         val hipX = if (isLeft) 0.095f else -0.095f
         val sideSign = if (isLeft) 1f else -1f
@@ -494,7 +551,16 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         // Foot / Shoe
         stack.translate(0f, -0.39f, 0f)
         stack.rotateEulerZYX(ankleRx, 0f, 0f)
-        if (isRiya) {
+        if (customShoeColor != null) {
+            shader.setMaterial(customShoeColor.red, customShoeColor.green, customShoeColor.blue, roughness = 0.36f, metallic = 0.18f)
+            footMesh.draw(shader, stack, vpMatrix)
+            shader.setMaterial(0.92f, 0.92f, 0.94f, roughness = 0.55f)
+            stack.push()
+            stack.translate(0f, -0.052f, 0.045f)
+            stack.scale(0.090f, 0.014f, 0.224f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        } else if (isRiya) {
             // Riya's feet skin + white sandals
             shader.setMaterial(0.92f, 0.92f, 0.94f, roughness = 0.38f)
             footMesh.draw(shader, stack, vpMatrix)
@@ -541,7 +607,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         animTime: Float = 0f,
         isSwinging: Boolean = false,
         attackStateName: String = "IDLE",
-        actionProgress: Float = 0.5f
+        actionProgress: Float = 0.5f,
+        customWatchColor: Color? = null,
+        hasNeonBand: Boolean = false
     ) {
         val sideSign = if (isLeft) 1f else -1f
         val isShortSleeve = isRiya || !isFardin // Riya wears short-sleeve jersey; Fardin wears long track jacket
@@ -599,17 +667,19 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             forearmMesh.draw(shader, stack, vpMatrix)
         }
 
-        // Wrist accessories: Smartwatch on left wrist for Fardin & Riya; Yellow wristband on Riya's right wrist
-        if (isLeft && (isFardin || isRiya)) {
+        // Wrist accessories: Smartwatch (default or custom color) & optional neon wristband
+        if (isLeft && (isFardin || isRiya || customWatchColor != null)) {
+            val wc = customWatchColor ?: Color(0xFF1A1A20)
             stack.push()
             stack.translate(0f, -0.21f, 0f)
-            shader.setMaterial(0.10f, 0.10f, 0.12f, roughness = 0.25f, metallic = 0.6f)
+            shader.setMaterial(wc.red, wc.green, wc.blue, roughness = 0.22f, metallic = 0.72f)
             watchMesh.draw(shader, stack, vpMatrix)
             stack.pop()
-        } else if (!isLeft && isRiya) {
+        } else if (!isLeft && (isRiya || hasNeonBand)) {
+            val bc = if (hasNeonBand) Color(0xFF00E5FF) else Color(0xFFFAD114)
             stack.push()
             stack.translate(0f, -0.21f, 0f)
-            shader.setMaterial(0.98f, 0.82f, 0.08f, roughness = 0.45f)
+            shader.setMaterial(bc.red, bc.green, bc.blue, roughness = 0.35f, emissiveG = if (hasNeonBand) 0.55f else 0f, emissiveB = if (hasNeonBand) 0.65f else 0f)
             stack.scale(0.072f, 0.022f, 0.072f)
             unitSphere.draw(shader, stack, vpMatrix)
             stack.pop()

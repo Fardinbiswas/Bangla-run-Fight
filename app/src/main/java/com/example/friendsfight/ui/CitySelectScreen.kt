@@ -149,6 +149,12 @@ fun CitySelectScreen(
                         CityCard(CityType.GAZIPUR, Icons.Rounded.Factory, Color(0xFFFF9800), Modifier.fillMaxWidth().height(138.dp)) {
                             onSelectCity(CityType.GAZIPUR, SpecialChallengeType.NONE)
                         }
+                        CityCard(CityType.CHATTOGRAM, Icons.Rounded.Waves, Color(0xFF00ACC1), Modifier.fillMaxWidth().height(138.dp)) {
+                            onSelectCity(CityType.CHATTOGRAM, SpecialChallengeType.NONE)
+                        }
+                        CityCard(CityType.RANGPUR, Icons.Rounded.LocationCity, Color(0xFF8E24AA), Modifier.fillMaxWidth().height(138.dp)) {
+                            onSelectCity(CityType.RANGPUR, SpecialChallengeType.NONE)
+                        }
                     }
                     1 -> {
                         Text(

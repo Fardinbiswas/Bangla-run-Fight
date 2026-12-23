@@ -180,7 +180,15 @@ private class FightingArenaRenderer(
         ar.applyLighting(sh, arenaTheme, camX, camY, camZ)
 
         stack.reset()
-        ar.drawArena(sh, stack, vpMatrix, arenaTheme, elapsedTime)
+        ar.drawArena(
+            sh = sh,
+            stack = stack,
+            vpMatrix = vpMatrix,
+            theme = arenaTheme,
+            elapsedTime = elapsedTime,
+            crowdExcitement = engine.crowdExcitement,
+            locationNameBn = engine.locationNameBn
+        )
 
         // Draw Player Fighter
         val pState = mapFighterState(p)
@@ -235,7 +243,8 @@ private class FightingArenaRenderer(
                 showFardinAura = f.id == "fardin" && f.state != FighterState.KO,
                 animTime = elapsedTime,
                 attackStateName = attackStateName,
-                actionProgress = actionProgress
+                actionProgress = actionProgress,
+                outfit = if (f.isPlayer) engine.playerOutfit else null
             )
             EnemySpecies.ALIEN -> alienRenderer?.drawAlien(
                 shader = sh, stack = stack, vpMatrix = vpMatrix,

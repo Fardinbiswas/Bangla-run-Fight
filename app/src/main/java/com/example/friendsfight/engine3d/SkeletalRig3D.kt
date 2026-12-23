@@ -40,7 +40,8 @@ enum class CharacterAnimState {
     DEFEAT,
     BICYCLE_RIDING,
     MOTORCYCLE_RIDING,
-    FLYING
+    FLYING,
+    SWIMMING
 }
 
 /**
@@ -731,6 +732,26 @@ class SkeletalAnimator3D {
                     out.rShoulderRx = -18f; out.rShoulderRz = -28f; out.rElbowRx = -24f
                     out.lHipRx = 14f + sway * 5f; out.lKneeRx = 22f
                     out.rHipRx = 8f - sway * 5f; out.rKneeRx = 16f
+                }
+                CharacterAnimState.SWIMMING -> {
+                    // Temple Run-style freestyle river crawl: alternating overhead strokes + flutter kick!
+                    val stroke = animTime * 8.2f
+                    val kick = sin(animTime * 19.0f)
+                    val lArm = sin(stroke)
+                    val rArm = sin(stroke + PI.toFloat())
+                    out.pelvisY = -0.34f + sin(animTime * 4.5f) * 0.035f
+                    out.pelvisRx = 62f // buoyant horizontal swimming lean forward
+                    out.pelvisRz = -laneTilt * 24f + cos(stroke) * 8f
+                    out.spineRx = 8f
+                    out.spineRy = cos(stroke) * 18f
+                    out.headRx = -52f // keep face above Padma/Jula water line
+                    out.headRy = -cos(stroke) * 10f
+                    // Alternating freestyle arm reach & pull
+                    out.lShoulderRx = -120f + lArm * 75f; out.lShoulderRz = 22f + maxOf(0f, lArm) * 18f; out.lElbowRx = -28f - maxOf(0f, -lArm) * 44f
+                    out.rShoulderRx = -120f + rArm * 75f; out.rShoulderRz = -22f - maxOf(0f, rArm) * 18f; out.rElbowRx = -28f - maxOf(0f, -rArm) * 44f
+                    // Rapid flutter kick
+                    out.lHipRx = 12f + kick * 24f; out.lKneeRx = 16f + maxOf(0f, -kick) * 20f
+                    out.rHipRx = 12f - kick * 24f; out.rKneeRx = 16f + maxOf(0f, kick) * 20f
                 }
             }
         }

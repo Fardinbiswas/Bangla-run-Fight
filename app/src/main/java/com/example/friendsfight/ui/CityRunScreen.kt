@@ -62,7 +62,7 @@ fun CityRunScreen(
     val tutorialComplete = didSwipeLane && didSwipeUp && didSwipeDown
 
     // Android Back pauses Run Mode instead of immediately quitting
-    BackHandler(enabled = engine.runnerState != RunnerState.GAME_OVER) {
+    BackHandler(enabled = engine.hudRunnerState != RunnerState.GAME_OVER) {
         val next = !showPauseMenu
         showPauseMenu = next
         engine.setPaused(next)
@@ -87,7 +87,7 @@ fun CityRunScreen(
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
                     engine.setPaused(true)
-                    if (engine.runnerState != RunnerState.GAME_OVER) {
+                    if (engine.hudRunnerState != RunnerState.GAME_OVER) {
                         showPauseMenu = true
                     }
                 }
@@ -215,9 +215,98 @@ fun CityRunScreen(
                 }
             )
 
+            // Authentic Bengali Location Banner (e.g., "আপনি এখন কাটাখালি বাজার" / "পরবর্তী গন্তব্য: বিশ্বাস বাড়ি")
+            AnimatedVisibility(
+                visible = engine.locationBannerTitleBn.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xEE0B3D2E),
+                    border = BorderStroke(2.dp, Color(0xFFFFD700))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = engine.locationBannerTitleBn,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color(0xFFFFEB3B),
+                            fontWeight = FontWeight.Black,
+                            textAlign = TextAlign.Center
+                        )
+                        if (engine.locationBannerSubtitleBn.isNotEmpty()) {
+                            Text(
+                                text = engine.locationBannerSubtitleBn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Rajbari Station Rescue Mission Strip (active during station rescue!)
+            AnimatedVisibility(
+                visible = engine.stationMissionActive && engine.hudRunnerState != RunnerState.GAME_OVER,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xDD1A237E),
+                    border = BorderStroke(1.5.dp, Color(0xFF69F0AE))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "মিশন: ${engine.stationMissionTitleBn}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFEB3B),
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${engine.stationMissionProgress}/${engine.stationMissionTarget}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF69F0AE),
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+            }
+
+            // Alive Village NPC Bengali speech bubble (rare, non-repetitive!)
+            AnimatedVisibility(
+                visible = engine.npcDialogueText.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xEEFFF8E1),
+                    border = BorderStroke(1.5.dp, Color(0xFF795548))
+                ) {
+                    Text(
+                        text = "গ্রামবাসী: \"${engine.npcDialogueText}\"",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF3E2723),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
             // Compact Bengali announcement notification bar BELOW top HUD (never covers runner!)
             AnimatedVisibility(
-                visible = engine.banglaAnnouncementText.isNotEmpty() && engine.runnerState != RunnerState.GAME_OVER,
+                visible = engine.banglaAnnouncementText.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -250,7 +339,7 @@ fun CityRunScreen(
             }
 
             // Persistent Power-Up / Flight Descent / Landing Shield / Bonus Power-Up Timers
-            val showPowerUpTimer = engine.runnerState != RunnerState.GAME_OVER &&
+            val showPowerUpTimer = engine.hudRunnerState != RunnerState.GAME_OVER &&
                 (engine.activePowerUp != null || engine.isLandingFromFlight || engine.landingProtectionActive || engine.activeBonusPowerUp != null)
             if (showPowerUpTimer) {
                 Row(
@@ -261,9 +350,9 @@ fun CityRunScreen(
                         val isShieldMode = engine.activePowerUp == null
                         val pType = engine.activePowerUp
                         val pTime = if (!isShieldMode) {
-                            engine.powerUpTimeRemaining.coerceIn(0f, pType?.maxDuration ?: CityRunEngine.MAX_POWERUP_DURATION)
+                            engine.hudPowerUpTime.coerceIn(0f, pType?.maxDuration ?: CityRunEngine.MAX_POWERUP_DURATION)
                         } else {
-                            engine.landingProtectionTimer.coerceIn(0f, CityRunEngine.LANDING_PROTECTION_DURATION)
+                            engine.hudLandingProtTime.coerceIn(0f, CityRunEngine.LANDING_PROTECTION_DURATION)
                         }
                         val maxT = if (!isShieldMode) (pType?.maxDuration ?: CityRunEngine.MAX_POWERUP_DURATION) else CityRunEngine.LANDING_PROTECTION_DURATION
                         val progress = (pTime / maxT).coerceIn(0f, 1f)
@@ -302,7 +391,7 @@ fun CityRunScreen(
                     }
 
                     engine.activeBonusPowerUp?.let { bp ->
-                        val bpTime = engine.bonusPowerUpTimeRemaining.coerceIn(0f, bp.maxDuration)
+                        val bpTime = engine.hudBonusTime.coerceIn(0f, bp.maxDuration)
                         val bpCol = Color(0xFF69F0AE)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -325,7 +414,7 @@ fun CityRunScreen(
 
             // Incoming Train Warning Alert Strip (clear fair reaction cue!)
             AnimatedVisibility(
-                visible = engine.incomingTrainWarningLane >= 0 && engine.runnerState != RunnerState.GAME_OVER,
+                visible = engine.incomingTrainWarningLane >= 0 && engine.hudRunnerState != RunnerState.GAME_OVER,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -351,7 +440,7 @@ fun CityRunScreen(
 
             // Compact Mission Complete / Gap Bonus Popup Banner
             AnimatedVisibility(
-                visible = engine.eventBannerText.isNotEmpty() && engine.runnerState != RunnerState.GAME_OVER,
+                visible = engine.eventBannerText.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -373,7 +462,7 @@ fun CityRunScreen(
 
         // 3. Temporary non-clickable swipe instructions (auto-hides after 5s OR once gestures performed)
         AnimatedVisibility(
-            visible = !tutorialComplete && engine.animTime < 5.0f && engine.runnerState != RunnerState.GAME_OVER && !showPauseMenu,
+            visible = !tutorialComplete && engine.tutorialActive && engine.hudRunnerState != RunnerState.GAME_OVER && !showPauseMenu,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -415,7 +504,7 @@ fun CityRunScreen(
         }
 
         // 4. Pause Modal (triggered by Android Back or tiny top-right Pause icon)
-        if (showPauseMenu && engine.runnerState != RunnerState.GAME_OVER) {
+        if (showPauseMenu && engine.hudRunnerState != RunnerState.GAME_OVER) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -492,7 +581,7 @@ fun CityRunScreen(
         }
 
         // 5. Game Over Overlay
-        if (engine.runnerState == RunnerState.GAME_OVER) {
+        if (engine.hudRunnerState == RunnerState.GAME_OVER) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -645,7 +734,7 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
                     Text(
-                        text = "${engine.distanceMeters.toInt()} m",
+                        text = "${engine.hudDistanceMeters} m",
                         style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold
@@ -660,7 +749,7 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                 border = BorderStroke(1.2.dp, Color(0xFF69F0AE).copy(alpha = 0.85f))
             ) {
                 Text(
-                    text = "${engine.score}",
+                    text = "${engine.hudScore}",
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.titleSmall,
                     color = Color(0xFFFFD700),
@@ -685,7 +774,7 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                     ) {
                         Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
                         Text(
-                            text = "${engine.coinsCollected}",
+                            text = "${engine.hudCoins}",
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold
@@ -716,7 +805,13 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val biomeText = buildString {
-                    append(engine.currentEnvironmentKind.displayName)
+                    if (engine.isSwimming) {
+                        append("সাঁতার • ${engine.activeLocationBn}")
+                    } else if (engine.activeLocationBn.isNotEmpty()) {
+                        append(engine.activeLocationBn)
+                    } else {
+                        append(engine.currentEnvironmentKind.displayName)
+                    }
                     if (engine.onTrainRoof) append(" • TRAIN ROOF")
                     else if (engine.datePalmRoadActive) append(" • Date Palms")
                     else if (engine.paddyFieldSectionActive) append(" • Paddy Fields")

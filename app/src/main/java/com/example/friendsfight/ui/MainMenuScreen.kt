@@ -100,6 +100,7 @@ fun MainMenuScreen(
     onOpenCharacterSelect: () -> Unit,
     onOpenShop: () -> Unit,
     onOpenWeaponShop: () -> Unit = onOpenShop,
+    onOpenCustomization: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenFriendsPlay: () -> Unit = {},
 ) {
@@ -266,6 +267,7 @@ fun MainMenuScreen(
                 QuickDockPill(Icons.Rounded.EmojiEvents, "Campaign", Color(0xFFFFCA28), Modifier.weight(1f), onPlayCampaign)
                 QuickDockPill(Icons.Rounded.FlashOn, "Quick 1v1", Color(0xFFFF7043), Modifier.weight(1f), onQuickFight)
                 QuickDockPill(Icons.Rounded.Store, "Weapons", Color(0xFF69F0AE), Modifier.weight(1f), onOpenWeaponShop)
+                QuickDockPill(Icons.Rounded.Checkroom, "পোশাক", Color(0xFFFF80AB), Modifier.weight(1f), onOpenCustomization)
                 QuickDockPill(Icons.Rounded.Person, "3D Heroes", Color(0xFF40C4FF), Modifier.weight(1f), onOpenCharacterSelect)
             }
 

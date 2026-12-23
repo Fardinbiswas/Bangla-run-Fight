@@ -138,13 +138,15 @@ class PlayerStatsRepository(private val context: Context) {
         val weaponRepo = WeaponRepository(context)
         val equippedWeaponId = weaponRepo.getEquippedWeaponId()
         val equippedWeaponLevel = if (equippedWeaponId != null) weaponRepo.getWeaponLevel(equippedWeaponId) else 0
+        val outfit = CustomizationRepository(context).getOutfit()
+        val dressedTemplate = CustomizationRepository.applyOutfitToFighter(template, outfit)
 
-        val attackPower = template.attackPower + (attackLvl * 0.7f)
-        val defense = template.defense + (defenseLvl * 0.55f)
-        val maxHealth = template.maxHealth + (defenseLvl * 12f) + (healthCapLvl * 20f)
-        val maxEnergy = template.maxEnergy + (energyCapLvl * 10f)
+        val attackPower = dressedTemplate.attackPower + (attackLvl * 0.7f)
+        val defense = dressedTemplate.defense + (defenseLvl * 0.55f)
+        val maxHealth = dressedTemplate.maxHealth + (defenseLvl * 12f) + (healthCapLvl * 20f)
+        val maxEnergy = dressedTemplate.maxEnergy + (energyCapLvl * 10f)
 
-        return template.copy(
+        return dressedTemplate.copy(
             name = if (displayName == "Player") template.name else displayName,
             isPlayer = true,
             x = startX,

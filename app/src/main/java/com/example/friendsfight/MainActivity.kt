@@ -31,6 +31,7 @@ sealed class AppScreen {
     data class CityRunCharacterSelect(val city: CityType, val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE) : AppScreen()
     data class CityRun(val city: CityType, val character: Fighter, val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE) : AppScreen()
     data class Shop(val initialTab: Int = 0) : AppScreen()
+    object Customization : AppScreen()
     object Settings : AppScreen()
     object FriendsPlay : AppScreen()
     data class MultiplayerRunRace(val snapshot: RoomSnapshot) : AppScreen()
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.NameSetup,
                         is AppScreen.MainMenu,
                         is AppScreen.Shop,
+                        is AppScreen.Customization,
                         is AppScreen.Settings,
                         is AppScreen.FriendsPlay,
                         is AppScreen.MultiplayerRunRace -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -100,6 +102,7 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.CityRunCharacterSelect -> AppScreen.CitySelect
                         is AppScreen.CityRun -> AppScreen.MainMenu
                         is AppScreen.Shop -> AppScreen.MainMenu
+                        is AppScreen.Customization -> AppScreen.MainMenu
                         is AppScreen.Settings -> AppScreen.MainMenu
                         is AppScreen.FriendsPlay -> { mpManager.stopAll(); AppScreen.MainMenu }
                         is AppScreen.MultiplayerRunRace -> { mpManager.leaveRoom(); AppScreen.MainMenu }
@@ -124,6 +127,7 @@ class MainActivity : ComponentActivity() {
                             onOpenCharacterSelect = { currentScreen = AppScreen.CharacterSelect },
                             onOpenShop = { currentScreen = AppScreen.Shop(0) },
                             onOpenWeaponShop = { currentScreen = AppScreen.Shop(1) },
+                            onOpenCustomization = { currentScreen = AppScreen.Customization },
                             onOpenSettings = { currentScreen = AppScreen.Settings },
                             onOpenFriendsPlay = { currentScreen = AppScreen.FriendsPlay }
                         )
@@ -189,6 +193,11 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.Shop -> {
                         ShopScreen(
                             initialTab = screen.initialTab,
+                            onBack = { currentScreen = AppScreen.MainMenu }
+                        )
+                    }
+                    is AppScreen.Customization -> {
+                        CustomizationScreen(
                             onBack = { currentScreen = AppScreen.MainMenu }
                         )
                     }

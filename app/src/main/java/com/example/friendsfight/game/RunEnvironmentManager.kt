@@ -99,6 +99,18 @@ class RunEnvironmentManager(
                 RunEnvironmentKind.INDUSTRIAL_ROAD,
                 RunEnvironmentKind.CITY_METRO_TRAIN
             )
+            CityType.CHATTOGRAM -> listOf(
+                RunEnvironmentKind.CITY_ROAD,
+                RunEnvironmentKind.URBAN_BRIDGE,
+                RunEnvironmentKind.HILLS,
+                RunEnvironmentKind.CITY_ROAD
+            )
+            CityType.RANGPUR -> listOf(
+                RunEnvironmentKind.INDUSTRIAL_ROAD,
+                RunEnvironmentKind.RIVER,
+                RunEnvironmentKind.VILLAGE_ROAD,
+                RunEnvironmentKind.INDUSTRIAL_ROAD
+            )
         }
 
         private fun baseLengthFor(kind: RunEnvironmentKind, cycleIndex: Int): Float {

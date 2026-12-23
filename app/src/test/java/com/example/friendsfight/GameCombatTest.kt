@@ -158,7 +158,7 @@ class GameCombatTest {
         assertEquals(0, CityRunEngine.LANE_LEFT)
         assertEquals(1, CityRunEngine.LANE_CENTER)
         assertEquals(2, CityRunEngine.LANE_RIGHT)
-        assertEquals(4, CityType.entries.size)
+        assertEquals(6, CityType.entries.size)
         assertEquals(25.0f, CityRunEngine.MAX_POWERUP_DURATION, 0.001f)
         assertEquals(9, PowerUpType.entries.size)
 

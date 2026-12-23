@@ -12,6 +12,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.friendsfight.game.CharacterOutfit
 import com.example.friendsfight.game.EnemySpecies
 import com.example.friendsfight.game.Fighter
 import javax.microedition.khronos.egl.EGLConfig
@@ -23,6 +24,7 @@ fun CharacterPreviewGLView(
     rotationDegrees: Float,
     animState: CharacterAnimState = CharacterAnimState.IDLE,
     isCombatStance: Boolean = false,
+    outfit: CharacterOutfit? = null,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -32,6 +34,7 @@ fun CharacterPreviewGLView(
     renderer.rotationDeg = rotationDegrees
     renderer.animState = animState
     renderer.isCombatStance = isCombatStance
+    renderer.outfit = outfit
 
     var glViewRef: GLSurfaceView? = null
 
@@ -74,6 +77,7 @@ private class CharacterPreviewRenderer : GLSurfaceView.Renderer {
     @Volatile var rotationDeg: Float = 0f
     @Volatile var animState: CharacterAnimState = CharacterAnimState.IDLE
     @Volatile var isCombatStance: Boolean = false
+    @Volatile var outfit: CharacterOutfit? = null
 
     private lateinit var appContext: Context
     private var shader: LitShaderProgram? = null
@@ -189,7 +193,8 @@ private class CharacterPreviewRenderer : GLSurfaceView.Renderer {
                 worldX = 0f, worldY = 0f, worldZ = 0f,
                 yawDeg = rotationDeg, scale = 1.0f,
                 showFardinAura = currentFighter.id == "fardin",
-                animTime = elapsedTime
+                animTime = elapsedTime,
+                outfit = outfit
             )
             EnemySpecies.ALIEN -> alienRenderer?.drawAlien(
                 shader = sh, stack = stack, vpMatrix = vpMatrix,

@@ -21,13 +21,23 @@ enum class CityType(val cityName: String, val description: String, val primaryCo
     GAZIPUR("GAZIPUR", "Green industrial outskirts, wide highways, trucks, factories & brick kilns", Color(0xFFFF9800)),
     BANGLADESHI_VILLAGE(
         "BANGLADESHI VILLAGE",
-        "Dirt roads, green paddy fields, Date Palm Road, mud & tin houses, ponds & railway crossings",
+        "কাটাখালি বাজার, বিশ্বাস বাড়ি, ছব্দার/আব্দুল ভিলা, পদ্মা ও জুলা নদী",
         Color(0xFF43A047)
+    ),
+    CHATTOGRAM(
+        "CHATTOGRAM",
+        "আগ্রাবাদ, জিইসি মোড়, চকবাজার, পতেঙ্গা সমুদ্রসৈকত ও ফয়েজ লেক",
+        Color(0xFF00ACC1)
+    ),
+    RANGPUR(
+        "RANGPUR",
+        "জাহাজ কোম্পানি মোড়, সিটি বাজার, ধাপ ও মেডিকেল মোড়",
+        Color(0xFF8E24AA)
     )
 }
 
 enum class RunnerState {
-    RUNNING, JUMPING, FALLING, LANDING, DUCKING, TRIPPED, CAUGHT_BY_DOG, GAME_OVER
+    RUNNING, JUMPING, FALLING, LANDING, DUCKING, SWIMMING, TRIPPED, CAUGHT_BY_DOG, GAME_OVER
 }
 
 enum class PowerUpType(
@@ -65,8 +75,18 @@ enum class ObstacleType(
     // New railway ground & overhead obstacles
     RAILWAY_BARRIER(requiresJump = true, requiresDuck = false, jumpClearance = 0.19f, halfDepthZ = 0.020f),
     TRACK_CRATE(requiresJump = true, requiresDuck = false, jumpClearance = 0.21f, halfDepthZ = 0.024f),
-    STATION_OVERHEAD(requiresJump = false, requiresDuck = true, jumpClearance = 99f, halfDepthZ = 0.022f)
+    STATION_OVERHEAD(requiresJump = false, requiresDuck = true, jumpClearance = 99f, halfDepthZ = 0.022f),
+    // River swimming hazards (Padma & Jula crossings)
+    FLOATING_LOG(requiresJump = true, requiresDuck = false, jumpClearance = 0.18f, halfDepthZ = 0.024f),
+    RIVER_BOAT(requiresJump = false, requiresDuck = false, jumpClearance = 99f, halfDepthZ = 0.032f)
 }
+
+data class RescueMarker(
+    val id: Long,
+    val laneIndex: Int,
+    val z: Float,
+    val collected: Boolean = false
+)
 
 enum class TrainKind(val displayName: String) {
     PASSENGER("Passenger Train"),
@@ -255,25 +275,82 @@ class CityRunEngine(
 
     private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
     val missionRepo = RunMissionRepository(context)
+    val customRepo = CustomizationRepository(context)
     val audioManager = AudioManager(context)
+    var playerOutfit by mutableStateOf(customRepo.getOutfit())
 
-    // Strict 3-lane integer (0 = LEFT, 1 = CENTER, 2 = RIGHT)
-    var playerLane by mutableIntStateOf(LANE_CENTER)
-    var visualLanePos by mutableFloatStateOf(LANE_CENTER.toFloat())
-    var laneTilt by mutableFloatStateOf(0f)
+    // Authentic Bengali Location Progression (Katakhali Bazar -> Biswas Bari -> Chobdar/Abdul Villa -> Padma -> ...)
+    val locationTracker = LocationProgressionTracker(city)
+    var activeLocationDef by mutableStateOf<BanglaLocationDef?>(null)
+    var activeLocationBn by mutableStateOf("")
+    var nextLocationBn by mutableStateOf(locationTracker.nextLocation.banglaName)
+    var locationBannerTitleBn by mutableStateOf("")
+    var locationBannerSubtitleBn by mutableStateOf("")
+    private var locationBannerTimer = 0f
 
-    // Jump, Slide & Roof Support physics
-    // Jump, Fall, Land & Slide physics
-    var playerY by mutableFloatStateOf(0f)
-    var playerVelocityY by mutableFloatStateOf(0f)
-    var currentSupportY by mutableFloatStateOf(0f)
-    var runnerState by mutableStateOf(RunnerState.RUNNING)
-    var duckTimer by mutableFloatStateOf(0f)
-    var landingStateTimer by mutableFloatStateOf(0f)
-    var invulnerableTimer by mutableFloatStateOf(0f)
+    // Rajbari Railway Station Rescue Mission System (seamless, zero loading screens!)
+    var stationMissionActive by mutableStateOf(false)
+    var stationMissionTitleBn by mutableStateOf("")
+    var stationMissionProgress by mutableIntStateOf(0)
+    var stationMissionTarget by mutableIntStateOf(4)
+    private var stationMissionRewardCoins = 160
+    private var nextRescueId = 1L
+    val rescueMarkerList = ArrayList<RescueMarker>(8)
 
-    // Train & Railway live state
-    var trains by mutableStateOf(listOf<TrainCarriage>())
+    // Padma & Jula River Swimming state
+    var isSwimming by mutableStateOf(false)
+    private var swimSplashTimer = 0f
+
+    // Alive Village NPC random Bengali dialogue (rare, non-repetitive shuffle bag)
+    var npcDialogueText by mutableStateOf("")
+    private var npcDialogueTimer = 0f
+    private var npcDialogueCooldown = 14f
+    private val npcDialoguePool = listOf(
+        "কি রে, কই যাস?",
+        "এই! এত জোরে দৌড়াস কেন?",
+        "দাঁড়া ভাই, আমিও আসতেছি!",
+        "সাবধানে যাস!"
+    )
+    private val npcBag = ArrayDeque<String>()
+
+    // Strict 3-lane integer (0 = LEFT, 1 = CENTER, 2 = RIGHT) — volatile for smooth GL thread read
+    @Volatile var playerLane: Int = LANE_CENTER
+    @Volatile var visualLanePos: Float = LANE_CENTER.toFloat()
+    @Volatile var laneTilt: Float = 0f
+
+    // Jump, Fall, Land & Slide physics + jump buffer / coyote time for zero dropped swipes
+    @Volatile var playerY: Float = 0f
+    @Volatile var playerVelocityY: Float = 0f
+    @Volatile var currentSupportY: Float = 0f
+    @Volatile var runnerState: RunnerState = RunnerState.RUNNING
+    var duckTimer: Float = 0f
+    var landingStateTimer: Float = 0f
+    var invulnerableTimer: Float = 0f
+    private var jumpBufferTimer: Float = 0f
+    private var coyoteTimer: Float = 0f
+    var tutorialActive by mutableStateOf(true)
+    // Observable UI snapshot mirror (updated at ~12 Hz instead of 60 Hz to kill recomposition lag!)
+    var hudRunnerState by mutableStateOf(RunnerState.RUNNING)
+    var hudDistanceMeters by mutableIntStateOf(0)
+    var hudScore by mutableIntStateOf(0)
+    var hudCoins by mutableIntStateOf(0)
+    var hudPowerUpTime by mutableFloatStateOf(0f)
+    var hudBonusTime by mutableFloatStateOf(0f)
+    var hudLandingProtTime by mutableFloatStateOf(0f)
+    private var hudSyncAccum = 0f
+    // Thread-safe lock protecting zero-GC pooled entity lists read by GL thread
+    val entityLock = Any()
+
+    // Train & Railway live state (zero-GC backing list shared cleanly with GL thread)
+    val trainList = ArrayList<TrainCarriage>(16)
+    var trains: List<TrainCarriage>
+        get() = trainList
+        set(value) {
+            synchronized(entityLock) {
+                trainList.clear()
+                trainList.addAll(value)
+            }
+        }
     var railwaySectionActive by mutableStateOf(false)
     var onTrainRoof by mutableStateOf(false)
     var onMovingTrain by mutableStateOf(false)
@@ -326,24 +403,24 @@ class CityRunEngine(
         onLocalSfxTriggered?.invoke(effectKey)
     }
 
-    // Core Metrics & Mission Tracking
-    var distanceMeters by mutableFloatStateOf(0f)
-    var score by mutableIntStateOf(0)
-    var bonusScoreAccum by mutableIntStateOf(0)
-    var coinsCollected by mutableIntStateOf(0)
-    var goldenCoinsCollected by mutableIntStateOf(0)
-    var roofRunMeters by mutableFloatStateOf(0f)
-    var obstaclesJumped by mutableIntStateOf(0)
-    var laneChangeCount by mutableIntStateOf(0)
-    var rewardPathMeters by mutableFloatStateOf(0f)
+    // Core Metrics & Mission Tracking (non-Compose hot-loop fields + throttled Compose HUD mirrors)
+    @Volatile var distanceMeters: Float = 0f
+    @Volatile var score: Int = 0
+    var bonusScoreAccum: Int = 0
+    @Volatile var coinsCollected: Int = 0
+    var goldenCoinsCollected: Int = 0
+    var roofRunMeters: Float = 0f
+    var obstaclesJumped: Int = 0
+    var laneChangeCount: Int = 0
+    var rewardPathMeters: Float = 0f
     private var rewardPathActiveTimer = 0f
-    var carriageGapsJumped by mutableIntStateOf(0)
-    var trainsAvoided by mutableIntStateOf(0)
-    var movingTrainCoins by mutableIntStateOf(0)
-    var hadCollisionThisRun by mutableStateOf(false)
-    var noHitDistanceMeters by mutableFloatStateOf(0f)
-    var missionsCompletedThisRun by mutableIntStateOf(0)
-    var xpEarnedThisRun by mutableIntStateOf(0)
+    var carriageGapsJumped: Int = 0
+    var trainsAvoided: Int = 0
+    var movingTrainCoins: Int = 0
+    var hadCollisionThisRun: Boolean = false
+    var noHitDistanceMeters: Float = 0f
+    var missionsCompletedThisRun: Int = 0
+    var xpEarnedThisRun: Int = 0
     var specialChallengeCompleted by mutableStateOf(false)
     var newAchievements by mutableStateOf(listOf<RunAchievementDef>())
 
@@ -353,15 +430,28 @@ class CityRunEngine(
 
     var bestScore by mutableIntStateOf(prefs.getInt("city_run_best_score", 0))
     var missionTargetMeters by mutableIntStateOf(500)
-    val missionProgress: Float get() = (distanceMeters / missionTargetMeters.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val missionProgress: Float get() = (hudDistanceMeters.toFloat() / missionTargetMeters.coerceAtLeast(1)).coerceIn(0f, 1f)
 
-    var runSpeedZ by mutableFloatStateOf(0.38f)
-    var obstacles by mutableStateOf(listOf<RunObstacle>())
-    var coins by mutableStateOf(listOf<RunCoin>())
-    var powerUps by mutableStateOf(listOf<RunPowerUp>())
-    var particles by mutableStateOf(listOf<RunnerParticle>())
-    var animTime by mutableFloatStateOf(0f)
-    var frameTick by mutableLongStateOf(0L)
+    @Volatile var runSpeedZ: Float = 0.38f
+    // Pooled zero-GC entity backing lists (never triggers 60 Hz Compose recomposition!)
+    val obstacleList = ArrayList<RunObstacle>(24)
+    val coinList = ArrayList<RunCoin>(64)
+    val powerUpList = ArrayList<RunPowerUp>(8)
+    val particleList = ArrayList<RunnerParticle>(40)
+    var obstacles: List<RunObstacle>
+        get() = obstacleList
+        set(value) { synchronized(entityLock) { obstacleList.clear(); obstacleList.addAll(value) } }
+    var coins: List<RunCoin>
+        get() = coinList
+        set(value) { synchronized(entityLock) { coinList.clear(); coinList.addAll(value) } }
+    var powerUps: List<RunPowerUp>
+        get() = powerUpList
+        set(value) { synchronized(entityLock) { powerUpList.clear(); powerUpList.addAll(value) } }
+    var particles: List<RunnerParticle>
+        get() = particleList
+        set(value) { synchronized(entityLock) { particleList.clear(); particleList.addAll(value) } }
+    @Volatile var animTime: Float = 0f
+    @Volatile var frameTick: Long = 0L
 
     // AVI Dog System
     var dogZ by mutableFloatStateOf(PLAYER_Z + 0.11f)
@@ -422,6 +512,40 @@ class CityRunEngine(
         duckTimer = 0f
         landingStateTimer = 0f
         invulnerableTimer = 0f
+        jumpBufferTimer = 0f
+        coyoteTimer = 0f
+        tutorialActive = true
+        hudRunnerState = RunnerState.RUNNING
+        hudDistanceMeters = 0
+        hudScore = 0
+        hudCoins = 0
+        hudPowerUpTime = 0f
+        hudBonusTime = 0f
+        hudLandingProtTime = 0f
+        hudSyncAccum = 0f
+
+        playerOutfit = customRepo.getOutfit()
+        locationTracker.reset()
+        activeLocationDef = null
+        activeLocationBn = ""
+        nextLocationBn = locationTracker.nextLocation.banglaName
+        locationBannerTitleBn = ""
+        locationBannerSubtitleBn = ""
+        locationBannerTimer = 0f
+
+        stationMissionActive = false
+        stationMissionTitleBn = ""
+        stationMissionProgress = 0
+        stationMissionTarget = 4
+        stationMissionRewardCoins = 160
+        synchronized(entityLock) { rescueMarkerList.clear() }
+
+        isSwimming = false
+        swimSplashTimer = 0f
+        npcDialogueText = ""
+        npcDialogueTimer = 0f
+        npcDialogueCooldown = 12f
+        npcBag.clear()
 
         trains = emptyList()
         railwaySectionActive = specialChallenge == SpecialChallengeType.RAILWAY_RUSH || specialChallenge == SpecialChallengeType.ROOF_RUNNER
@@ -525,6 +649,9 @@ class CityRunEngine(
         val dt = deltaTimeSeconds.coerceIn(0.001f, 0.05f)
         animTime += dt
         frameTick++
+        if (tutorialActive && animTime >= 5.0f) tutorialActive = false
+        if (jumpBufferTimer > 0f) jumpBufferTimer = (jumpBufferTimer - dt).coerceAtLeast(0f)
+        if (coyoteTimer > 0f) coyoteTimer = (coyoteTimer - dt).coerceAtLeast(0f)
 
         if (banglaTextTimer > 0f) {
             banglaTextTimer -= dt
@@ -534,6 +661,18 @@ class CityRunEngine(
             eventBannerTimer -= dt
             if (eventBannerTimer <= 0f) eventBannerText = ""
         }
+        if (locationBannerTimer > 0f) {
+            locationBannerTimer -= dt
+            if (locationBannerTimer <= 0f) {
+                locationBannerTitleBn = ""
+                locationBannerSubtitleBn = ""
+            }
+        }
+        if (npcDialogueTimer > 0f) {
+            npcDialogueTimer -= dt
+            if (npcDialogueTimer <= 0f) npcDialogueText = ""
+        }
+        if (npcDialogueCooldown > 0f) npcDialogueCooldown = (npcDialogueCooldown - dt).coerceAtLeast(0f)
         if (banglaSpeechCooldown > 0f) banglaSpeechCooldown = (banglaSpeechCooldown - dt).coerceAtLeast(0f)
         if (coinSpeechCooldown > 0f) coinSpeechCooldown = (coinSpeechCooldown - dt).coerceAtLeast(0f)
         if (dangerSpeechCooldown > 0f) dangerSpeechCooldown = (dangerSpeechCooldown - dt).coerceAtLeast(0f)
@@ -583,6 +722,7 @@ class CityRunEngine(
 
         // Biomes & Railway Zone scheduler (ground <-> railway <-> bridge <-> village scenes)
         updateBiomesAndRailwaySchedule()
+        updateLocationsMissionsAndSwimming(dt)
 
         // Sparse interval reminder (never spam)
         if (runnerState == RunnerState.RUNNING || runnerState == RunnerState.JUMPING ||
@@ -671,6 +811,7 @@ class CityRunEngine(
                 val wasAirborne = isAirborneState(runnerState) || (playerY - supportY) > 0.08f
                 playerY = supportY
                 playerVelocityY = 0f
+                coyoteTimer = 0.09f
                 if (wasAirborne) {
                     handleTouchdown(prevPlayerY, supportY, activeCarriage, fireSound = (prevPlayerY - supportY) > 0.08f)
                 }
@@ -681,6 +822,7 @@ class CityRunEngine(
                 if (playerY <= supportY + GROUND_EPSILON && playerVelocityY <= 0f) {
                     playerY = supportY
                     playerVelocityY = 0f
+                    coyoteTimer = 0.09f
                     handleTouchdown(prevPlayerY, supportY, activeCarriage, fireSound = (prevPlayerY - supportY) > 0.08f)
                 } else {
                     // Authoritative airborne state split: ascending = JUMPING, descending = FALLING
@@ -696,23 +838,39 @@ class CityRunEngine(
                     playerY = supportY
                     playerVelocityY = 0f
                 }
+                coyoteTimer = 0.09f
                 // Safeguard: never stay trapped in JUMPING or FALLING while grounded!
-                if (isAirborneState(runnerState)) {
+                if (isSwimming && playerY <= 0.04f && duckTimer <= 0f) {
+                    runnerState = RunnerState.SWIMMING
+                } else if (isAirborneState(runnerState)) {
                     runnerState = resolveGroundedRecoveryState(runnerState, duckTimer, landingStateTimer)
+                    if (isSwimming && runnerState == RunnerState.RUNNING) runnerState = RunnerState.SWIMMING
                 }
+            }
+
+            // Consume buffered UP swipe immediately on touchdown so rapid jumps NEVER feel delayed/dropped!
+            if (jumpBufferTimer > 0f && playerY <= supportY + JUMP_GROUND_TOLERANCE && playerVelocityY <= 0.1f &&
+                runnerState != RunnerState.TRIPPED && runnerState != RunnerState.CAUGHT_BY_DOG && runnerState != RunnerState.GAME_OVER
+            ) {
+                jumpBufferTimer = 0f
+                executeJumpNow(supportY)
             }
 
             if (landingStateTimer > 0f) {
                 landingStateTimer = (landingStateTimer - dt).coerceAtLeast(0f)
                 if (landingStateTimer <= 0f && runnerState == RunnerState.LANDING) {
-                    runnerState = if (duckTimer > 0f) RunnerState.DUCKING else RunnerState.RUNNING
+                    runnerState = when {
+                        duckTimer > 0f -> RunnerState.DUCKING
+                        isSwimming -> RunnerState.SWIMMING
+                        else -> RunnerState.RUNNING
+                    }
                 }
             }
 
             if (duckTimer > 0f) {
                 duckTimer = (duckTimer - dt).coerceAtLeast(0f)
                 if (duckTimer <= 0f && runnerState == RunnerState.DUCKING) {
-                    runnerState = RunnerState.RUNNING
+                    runnerState = if (isSwimming) RunnerState.SWIMMING else RunnerState.RUNNING
                 }
             }
         } else {
@@ -744,113 +902,172 @@ class CityRunEngine(
             spawnFairPattern()
         }
 
-        // 8. Swept Obstacle Collision Detection
+        // 8. Swept Obstacle Collision Detection (in-place zero-GC compaction)
         var collidedThisFrame = false
-        val updatedObstacles = ArrayList<RunObstacle>(obstacles.size)
-        for (obs in obstacles) {
-            val prevZ = obs.z
-            val nextZ = prevZ + dz
-            var passed = obs.passed
+        synchronized(entityLock) {
+            var writeObs = 0
+            for (i in 0 until obstacleList.size) {
+                val obs = obstacleList[i]
+                val prevZ = obs.z
+                val nextZ = prevZ + dz
+                var passed = obs.passed
 
-            if (!passed && dangerSpeechCooldown <= 0f && obs.laneIndex == playerLane && nextZ in 0.46f..0.60f && invulnerableTimer <= 0f && !onTrainRoof) {
-                dangerSpeechCooldown = 9.0f
-                announceBangla("সামনে বাধা! সাবধান!", duration = 1.6f)
-            }
+                if (!passed && dangerSpeechCooldown <= 0f && obs.laneIndex == playerLane && nextZ in 0.46f..0.60f && invulnerableTimer <= 0f && !onTrainRoof) {
+                    dangerSpeechCooldown = 9.0f
+                    announceBangla("সামনে বাধা! সাবধান!", duration = 1.6f)
+                }
 
-            if (!collidedThisFrame && !passed) {
-                val minZ = PLAYER_Z - obs.type.halfDepthZ
-                val maxZ = PLAYER_Z + obs.type.halfDepthZ
-                val overlapsPlayerZ = (nextZ >= minZ) && (prevZ <= maxZ)
-                if (obs.laneIndex == playerLane && overlapsPlayerZ && invulnerableTimer <= 0f) {
-                    val clearedByRoof = playerY >= TRAIN_ROOF_Y - 0.15f && obs.type != ObstacleType.STATION_OVERHEAD
-                    val hit = when {
-                        clearedByRoof -> false
-                        activePowerUp == PowerUpType.JETPACK -> obs.type == ObstacleType.OVERHEAD_SIGN && playerY < 0.58f
-                        activeBonusPowerUp == PowerUpType.SPEED_BOOST -> false
-                        else -> when (obs.type) {
-                            ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK, ObstacleType.TRACTOR -> true
-                            ObstacleType.CNG, ObstacleType.RICKSHAW, ObstacleType.BICYCLE,
-                            ObstacleType.MOTORCYCLE, ObstacleType.BARRIER, ObstacleType.RAILWAY_BARRIER,
-                            ObstacleType.TRACK_CRATE -> playerY < obs.type.jumpClearance
-                            ObstacleType.OVERHEAD_SIGN, ObstacleType.STATION_OVERHEAD -> runnerState != RunnerState.DUCKING
+                if (!collidedThisFrame && !passed) {
+                    val minZ = PLAYER_Z - obs.type.halfDepthZ
+                    val maxZ = PLAYER_Z + obs.type.halfDepthZ
+                    val overlapsPlayerZ = (nextZ >= minZ) && (prevZ <= maxZ)
+                    if (obs.laneIndex == playerLane && overlapsPlayerZ && invulnerableTimer <= 0f) {
+                        val clearedByRoof = playerY >= TRAIN_ROOF_Y - 0.15f && obs.type != ObstacleType.STATION_OVERHEAD
+                        val hit = when {
+                            clearedByRoof -> false
+                            activePowerUp == PowerUpType.JETPACK -> obs.type == ObstacleType.OVERHEAD_SIGN && playerY < 0.58f
+                            activeBonusPowerUp == PowerUpType.SPEED_BOOST -> false
+                            else -> when (obs.type) {
+                                ObstacleType.BUS, ObstacleType.CAR, ObstacleType.TRUCK, ObstacleType.TRACTOR, ObstacleType.RIVER_BOAT -> true
+                                ObstacleType.CNG, ObstacleType.RICKSHAW, ObstacleType.BICYCLE,
+                                ObstacleType.MOTORCYCLE, ObstacleType.BARRIER, ObstacleType.RAILWAY_BARRIER,
+                                ObstacleType.TRACK_CRATE, ObstacleType.FLOATING_LOG -> playerY < obs.type.jumpClearance
+                                ObstacleType.OVERHEAD_SIGN, ObstacleType.STATION_OVERHEAD -> runnerState != RunnerState.DUCKING
+                            }
+                        }
+
+                        if (hit) {
+                            collidedThisFrame = true
+                            passed = true
+                            onPlayerHitObstacle()
+                        }
+                    } else if (nextZ > maxZ) {
+                        passed = true
+                        if (obs.laneIndex == playerLane && obs.type.requiresJump && playerY >= obs.type.jumpClearance) {
+                            obstaclesJumped++
                         }
                     }
-
-                    if (hit) {
-                        collidedThisFrame = true
-                        passed = true
-                        onPlayerHitObstacle()
-                    }
-                } else if (nextZ > maxZ) {
-                    passed = true
-                    if (obs.laneIndex == playerLane && obs.type.requiresJump && playerY >= obs.type.jumpClearance) {
-                        obstaclesJumped++
-                    }
+                }
+                if (nextZ <= 1.20f) {
+                    obstacleList[writeObs++] = obs.copy(z = nextZ, passed = passed)
                 }
             }
-            if (nextZ <= 1.20f) updatedObstacles.add(obs.copy(z = nextZ, passed = passed))
+            while (obstacleList.size > writeObs) obstacleList.removeAt(obstacleList.lastIndex)
         }
-        obstacles = updatedObstacles
 
-        // 9. Swept Coin Collection (with Coin Magnet pull across ALL 3 lanes + Golden Coins!)
+        // 9. Swept Coin Collection (in-place zero-GC compaction)
         val magnetActive = activeBonusPowerUp == PowerUpType.COIN_MAGNET
         val railBonusMult = if (activeBonusPowerUp == PowerUpType.RAILWAY_BONUS) 3 else 1
-        val updatedCoins = ArrayList<RunCoin>(coins.size)
-        for (coin in coins) {
-            val prevZ = coin.z
-            val nextZ = prevZ + dz
-            var collected = coin.collected
+        synchronized(entityLock) {
+            var writeCoin = 0
+            for (i in 0 until coinList.size) {
+                val coin = coinList[i]
+                val prevZ = coin.z
+                val nextZ = prevZ + dz
+                var collected = coin.collected
 
-            val nearMagnetZ = nextZ in (PLAYER_Z - 0.16f)..(PLAYER_Z + 0.08f)
-            val overlapsCoinZ = (nextZ >= PLAYER_Z - COIN_HALF_DEPTH) && (prevZ <= PLAYER_Z + COIN_HALF_DEPTH)
-            val canGrab = if (magnetActive) {
-                nearMagnetZ
-            } else {
-                coin.laneIndex == playerLane && overlapsCoinZ &&
-                    (abs(playerY - coin.heightOffset) < 0.68f || activePowerUp == PowerUpType.JETPACK)
-            }
-            if (!collected && canGrab) {
-                collected = true
-                val baseVal = if (coin.isGolden) 5 else 1
-                val gain = baseVal * if (coin.isGolden || onTrainRoof) railBonusMult else 1
-                coinsCollected += gain
-                if (coin.isGolden) goldenCoinsCollected++
-                if (onMovingTrain || coin.isOnMovingTrain) movingTrainCoins += baseVal
-                rewardPathActiveTimer = 2.2f
-                playSfx("coin")
-                spawnDustParticles(
-                    if (magnetActive) visualLanePos else coin.laneIndex.toFloat(),
-                    nextZ,
-                    if (coin.isGolden) Color(0xFFFFF176) else Color(0xFFFFD700),
-                    if (coin.isGolden) 10 else 6
-                )
-                if (coinSpeechCooldown <= 0f && coinsCollected in 20..120 && coinsCollected % 25 == 0) {
-                    coinSpeechCooldown = 14.0f
-                    announceBangla("আরও কয়েন সংগ্রহ করো!", duration = 1.6f)
+                val nearMagnetZ = nextZ in (PLAYER_Z - 0.16f)..(PLAYER_Z + 0.08f)
+                val overlapsCoinZ = (nextZ >= PLAYER_Z - COIN_HALF_DEPTH) && (prevZ <= PLAYER_Z + COIN_HALF_DEPTH)
+                val canGrab = if (magnetActive) {
+                    nearMagnetZ
+                } else {
+                    coin.laneIndex == playerLane && overlapsCoinZ &&
+                        (abs(playerY - coin.heightOffset) < 0.68f || activePowerUp == PowerUpType.JETPACK)
+                }
+                if (!collected && canGrab) {
+                    collected = true
+                    val baseVal = if (coin.isGolden) 5 else 1
+                    val gain = baseVal * if (coin.isGolden || onTrainRoof) railBonusMult else 1
+                    coinsCollected += gain
+                    if (coin.isGolden) goldenCoinsCollected++
+                    if (onMovingTrain || coin.isOnMovingTrain) movingTrainCoins += baseVal
+                    rewardPathActiveTimer = 2.2f
+                    playSfx("coin")
+                    spawnDustParticles(
+                        if (magnetActive) visualLanePos else coin.laneIndex.toFloat(),
+                        nextZ,
+                        if (coin.isGolden) Color(0xFFFFF176) else Color(0xFFFFD700),
+                        if (coin.isGolden) 10 else 6
+                    )
+                    if (coinSpeechCooldown <= 0f && coinsCollected in 20..120 && coinsCollected % 25 == 0) {
+                        coinSpeechCooldown = 14.0f
+                        announceBangla("আরও কয়েন সংগ্রহ করো!", duration = 1.6f)
+                    }
+                }
+                if (!collected && nextZ <= 1.18f) {
+                    coinList[writeCoin++] = coin.copy(z = nextZ, collected = false)
                 }
             }
-            if (!collected && nextZ <= 1.18f) updatedCoins.add(coin.copy(z = nextZ, collected = false))
+            while (coinList.size > writeCoin) coinList.removeAt(coinList.lastIndex)
         }
-        coins = updatedCoins
 
-        // 10. Swept Power-Up Pickup Collection
-        val updatedPowerUps = ArrayList<RunPowerUp>(powerUps.size)
-        for (pup in powerUps) {
-            val prevZ = pup.z
-            val nextZ = prevZ + dz
-            var collected = pup.collected
-            val overlapsPupZ = (nextZ >= PLAYER_Z - POWERUP_HALF_DEPTH) && (prevZ <= PLAYER_Z + POWERUP_HALF_DEPTH)
-            val verticalOk = abs(playerY - pup.heightOffset) < 0.72f || activePowerUp == PowerUpType.JETPACK
-            if (!collected && pup.laneIndex == playerLane && overlapsPupZ && verticalOk) {
-                collected = true
-                activatePowerUp(pup.type)
+        // 10. Swept Power-Up Pickup Collection (in-place zero-GC compaction)
+        synchronized(entityLock) {
+            var writePup = 0
+            for (i in 0 until powerUpList.size) {
+                val pup = powerUpList[i]
+                val prevZ = pup.z
+                val nextZ = prevZ + dz
+                var collected = pup.collected
+                val overlapsPupZ = (nextZ >= PLAYER_Z - POWERUP_HALF_DEPTH) && (prevZ <= PLAYER_Z + POWERUP_HALF_DEPTH)
+                val verticalOk = abs(playerY - pup.heightOffset) < 0.72f || activePowerUp == PowerUpType.JETPACK
+                if (!collected && pup.laneIndex == playerLane && overlapsPupZ && verticalOk) {
+                    collected = true
+                    activatePowerUp(pup.type)
+                }
+                if (!collected && nextZ <= 1.18f) {
+                    powerUpList[writePup++] = pup.copy(z = nextZ, collected = false)
+                }
             }
-            if (!collected && nextZ <= 1.18f) updatedPowerUps.add(pup.copy(z = nextZ, collected = false))
+            while (powerUpList.size > writePup) powerUpList.removeAt(powerUpList.lastIndex)
         }
-        powerUps = updatedPowerUps
 
-        // 11. Live Active Mission & Special Challenge evaluation
-        evaluateLiveMissions()
+        // 10.5 Rajbari Station Rescue Marker Collection (seamless rescue gameplay!)
+        if (stationMissionActive || rescueMarkerList.isNotEmpty()) {
+            var completedRescue = false
+            synchronized(entityLock) {
+                var writeRm = 0
+                for (i in 0 until rescueMarkerList.size) {
+                    val rm = rescueMarkerList[i]
+                    val prevZ = rm.z
+                    val nextZ = prevZ + dz
+                    var col = rm.collected
+                    val overlaps = (nextZ >= PLAYER_Z - POWERUP_HALF_DEPTH) && (prevZ <= PLAYER_Z + POWERUP_HALF_DEPTH)
+                    if (!col && rm.laneIndex == playerLane && overlaps) {
+                        col = true
+                        stationMissionProgress++
+                        bonusScoreAccum += 120
+                        playSfx("powerup_pickup")
+                        spawnDustParticles(visualLanePos, nextZ, Color(0xFF69F0AE), 12)
+                        showEventBanner("যাত্রী উদ্ধার: $stationMissionProgress / $stationMissionTarget", 1.6f)
+                        if (stationMissionActive && stationMissionProgress >= stationMissionTarget) {
+                            completedRescue = true
+                        }
+                    }
+                    if (!col && nextZ <= 1.18f) {
+                        rescueMarkerList[writeRm++] = rm.copy(z = nextZ, collected = false)
+                    }
+                }
+                while (rescueMarkerList.size > writeRm) rescueMarkerList.removeAt(rescueMarkerList.lastIndex)
+            }
+            if (completedRescue) {
+                completeStationRescueMission()
+            }
+        }
+
+        // 11. Live Active Mission & Special Challenge evaluation + throttled 12 Hz HUD snapshot sync
+        hudSyncAccum += dt
+        if (hudSyncAccum >= 0.08f || hudRunnerState != runnerState) {
+            hudSyncAccum = 0f
+            hudRunnerState = runnerState
+            hudDistanceMeters = distanceMeters.toInt()
+            hudScore = score
+            hudCoins = coinsCollected
+            hudPowerUpTime = powerUpTimeRemaining
+            hudBonusTime = bonusPowerUpTimeRemaining
+            hudLandingProtTime = landingProtectionTimer
+            evaluateLiveMissions()
+        }
     }
 
     private fun updateBiomesAndRailwaySchedule() {
@@ -871,7 +1088,7 @@ class CityRunEngine(
         }
 
         // Keep legacy village/bridge HUD flags synchronized with the centralized manager
-        if (city == CityType.BANGLADESHI_VILLAGE && kind == RunEnvironmentKind.VILLAGE_ROAD) {
+        if (city == CityType.BANGLADESHI_VILLAGE && kind == RunEnvironmentKind.VILLAGE_ROAD && !isSwimming) {
             val localDist = (distanceMeters - envManager.sectionStartDist).coerceAtLeast(0f)
             val sectionLen = (envManager.sectionEndDist - envManager.sectionStartDist).coerceAtLeast(1f)
             datePalmRoadActive = localDist < sectionLen * 0.5f
@@ -894,6 +1111,112 @@ class CityRunEngine(
         }
     }
 
+    private fun updateLocationsMissionsAndSwimming(dt: Float) {
+        val entered = locationTracker.update(distanceMeters)
+        val curLoc = locationTracker.activeLocation
+        activeLocationDef = curLoc
+        activeLocationBn = curLoc?.banglaName ?: ""
+        nextLocationBn = locationTracker.nextLocation.banglaName
+
+        if (entered != null) {
+            locationBannerTitleBn = entered.fullBannerBn
+            locationBannerSubtitleBn = "পরবর্তী গন্তব্য: ${locationTracker.nextLocation.banglaName}"
+            locationBannerTimer = 4.2f
+            if (entered.style == LocationStyle.MARKET_BAZAR || entered.style == LocationStyle.RAILWAY_STATION) {
+                announceBangla(entered.fullBannerBn, duration = 2.2f)
+            }
+
+            // Trigger Rajbari Station Rescue Mission seamlessly right along the corridor!
+            if (entered.hasStationMission && city == CityType.RAJBARI && !stationMissionActive) {
+                stationMissionActive = true
+                stationMissionTitleBn = entered.missionTitleBn
+                stationMissionProgress = 0
+                stationMissionTarget = 4
+                stationMissionRewardCoins = entered.missionRewardCoins
+                announceBangla("মিশন শুরু: ${entered.missionTitleBn}", duration = 2.6f, force = true)
+                showEventBanner("মিশন শুরু: ${entered.missionTitleBn}", 2.6f)
+                synchronized(entityLock) {
+                    rescueMarkerList.clear()
+                    for (k in 0 until stationMissionTarget) {
+                        val lane = (k + playerLane) % 3
+                        rescueMarkerList.add(RescueMarker(nextRescueId++, lane, -0.05f - k * 0.22f))
+                    }
+                }
+            }
+        }
+
+        // Padma River (পদ্মা নদী) & Jula River (জুলা নদী) Swimming State Transitions
+        val shouldSwim = curLoc?.isSwimmingZone == true &&
+            activePowerUp != PowerUpType.JETPACK &&
+            runnerState != RunnerState.TRIPPED &&
+            runnerState != RunnerState.CAUGHT_BY_DOG &&
+            runnerState != RunnerState.GAME_OVER
+        if (shouldSwim && !isSwimming) {
+            isSwimming = true
+            onTrainRoof = false
+            synchronized(entityLock) {
+                obstacleList.clear()
+                trainList.clear()
+            }
+            if (playerY <= currentSupportY + 0.05f) {
+                runnerState = RunnerState.SWIMMING
+            }
+            announceBangla("${curLoc?.banglaName ?: "নদী"} — সাঁতরে পার হোন!", duration = 2.4f, force = true)
+            showEventBanner("সাঁতার শুরু: ${curLoc?.banglaName ?: "নদী"}!", 2.2f)
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFF4FC3F7), 14)
+        } else if (!shouldSwim && isSwimming) {
+            isSwimming = false
+            if (runnerState == RunnerState.SWIMMING) {
+                runnerState = RunnerState.RUNNING
+            }
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFE082), 10)
+            showEventBanner("নদী পার! দৌড় চালু!", 1.8f)
+        }
+
+        if (isSwimming) {
+            swimSplashTimer -= dt
+            if (swimSplashTimer <= 0f) {
+                swimSplashTimer = 0.22f
+                spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFB3E5FC), 2)
+            }
+        }
+
+        // Alive Village NPC random Bengali dialogue (rare, non-repetitive)
+        if ((city == CityType.BANGLADESHI_VILLAGE || city == CityType.RAJBARI) &&
+            !isSwimming &&
+            npcDialogueCooldown <= 0f &&
+            npcDialogueText.isEmpty() &&
+            distanceMeters > 40f &&
+            runnerState == RunnerState.RUNNING
+        ) {
+            if (npcBag.isEmpty()) npcBag.addAll(npcDialoguePool.shuffled())
+            val line = npcBag.removeFirst()
+            npcDialogueText = line
+            npcDialogueTimer = 2.8f
+            npcDialogueCooldown = 17f + Random.nextFloat() * 7f
+            audioManager.speakBangla(line)
+        }
+    }
+
+    private fun completeStationRescueMission() {
+        stationMissionActive = false
+        val currentCoins = prefs.getInt("total_coins", 100)
+        prefs.edit { putInt("total_coins", currentCoins + stationMissionRewardCoins) }
+        coinsCollected += stationMissionRewardCoins
+        xpEarnedThisRun += 80
+        missionsCompletedThisRun++
+        val gift = customRepo.grantGiftBoxReward()
+        playerOutfit = customRepo.getOutfit()
+        val msg = if (gift != null) {
+            "মিশন সম্পন্ন! +${stationMissionRewardCoins} কয়েন ও গিফট: ${gift.nameBn}"
+        } else {
+            "মিশন সম্পন্ন! +${stationMissionRewardCoins + 150} বোনাস কয়েন!"
+        }
+        showEventBanner(msg, 3.6f)
+        announceBangla("দারুণ! যাত্রী উদ্ধার সম্পন্ন!", duration = 2.4f, force = true)
+        audioManager.playSoundEffect("mission_complete")
+    }
+
     private fun updateTrainsAndRoofPhysics(
         dt: Float,
         dz: Float,
@@ -903,61 +1226,58 @@ class CityRunEngine(
     ) {
         var warnLane = -1
         var hitTrainThisFrame = false
-        val updated = ArrayList<TrainCarriage>(trains.size)
+        synchronized(entityLock) {
+            var writeIdx = 0
+            for (i in 0 until trainList.size) {
+                val c = trainList[i]
+                val extra = c.speedDelta * dt
+                val prevFront = c.zFront
+                val nextFront = c.zFront + dz + extra
+                val nextBack = c.zBack + dz + extra
+                var countedPassed = c.countedPassed
+                var warnedHorn = c.warnedHorn
 
-        for (c in trains) {
-            val extra = c.speedDelta * dt
-            val prevFront = c.zFront
-            val nextFront = c.zFront + dz + extra
-            val nextBack = c.zBack + dz + extra
-            var countedPassed = c.countedPassed
-            var warnedHorn = c.warnedHorn
-
-            // Incoming train warning beacon & horn
-            if (c.movement == TrainMovement.INCOMING && c.isLocomotive && nextFront in -0.10f..0.46f) {
-                warnLane = c.laneIndex
-                if (!warnedHorn) {
-                    warnedHorn = true
-                    if (trainHornCooldown <= 0f) {
-                        trainHornCooldown = 3.2f
-                        audioManager.playSoundEffect("train_horn")
-                        audioManager.playSoundEffect("crossing_bell")
-                    }
-                    if (trainWarnVoiceCooldown <= 0f) {
-                        trainWarnVoiceCooldown = 7.5f
-                        announceBangla("সামনে ট্রেন! সাবধান!", duration = 1.8f)
+                if (c.movement == TrainMovement.INCOMING && c.isLocomotive && nextFront in -0.10f..0.46f) {
+                    warnLane = c.laneIndex
+                    if (!warnedHorn) {
+                        warnedHorn = true
+                        if (trainHornCooldown <= 0f) {
+                            trainHornCooldown = 3.2f
+                            audioManager.playSoundEffect("train_horn")
+                            audioManager.playSoundEffect("crossing_bell")
+                        }
+                        if (trainWarnVoiceCooldown <= 0f) {
+                            trainWarnVoiceCooldown = 7.5f
+                            announceBangla("সামনে ট্রেন! সাবধান!", duration = 1.8f)
+                        }
                     }
                 }
-            }
 
-            // Head-on collision with train front face (if NOT ramped and player below roof!)
-            if (!hitTrainThisFrame && !c.hasRamp && c.laneIndex == playerLane &&
-                prevFront < PLAYER_Z - 0.01f && nextFront >= PLAYER_Z - 0.01f &&
-                playerY < TRAIN_ROOF_Y - 0.16f && invulnerableTimer <= 0f &&
-                activePowerUp != PowerUpType.JETPACK &&
-                activeBonusPowerUp != PowerUpType.SPEED_BOOST
-            ) {
-                hitTrainThisFrame = true
-                onPlayerHitObstacle()
-            }
+                if (!hitTrainThisFrame && !c.hasRamp && c.laneIndex == playerLane &&
+                    prevFront < PLAYER_Z - 0.01f && nextFront >= PLAYER_Z - 0.01f &&
+                    playerY < TRAIN_ROOF_Y - 0.16f && invulnerableTimer <= 0f &&
+                    activePowerUp != PowerUpType.JETPACK &&
+                    activeBonusPowerUp != PowerUpType.SPEED_BOOST
+                ) {
+                    hitTrainThisFrame = true
+                    onPlayerHitObstacle()
+                }
 
-            // Train roofs are completely flat, safe, and obstacle-free (no roof vents/boxes).
+                if (!countedPassed && c.isLocomotive && nextBack > PLAYER_Z + 0.06f) {
+                    countedPassed = true
+                    trainsAvoided++
+                    if (c.movement == TrainMovement.INCOMING && trainPassSfxCooldown <= 0f) {
+                        trainPassSfxCooldown = 1.8f
+                        audioManager.playSoundEffect("train_passing")
+                    }
+                }
 
-            // Count passed/avoided train locomotives cleanly
-            if (!countedPassed && c.isLocomotive && nextBack > PLAYER_Z + 0.06f) {
-                countedPassed = true
-                trainsAvoided++
-                if (c.movement == TrainMovement.INCOMING && trainPassSfxCooldown <= 0f) {
-                    trainPassSfxCooldown = 1.8f
-                    audioManager.playSoundEffect("train_passing")
+                if (nextBack <= 1.25f) {
+                    trainList[writeIdx++] = c.copy(zFront = nextFront, zBack = nextBack, countedPassed = countedPassed, warnedHorn = warnedHorn)
                 }
             }
-
-            if (nextBack <= 1.25f) {
-                updated.add(c.copy(zFront = nextFront, zBack = nextBack, countedPassed = countedPassed, warnedHorn = warnedHorn))
-            }
+            while (trainList.size > writeIdx) trainList.removeAt(trainList.lastIndex)
         }
-        trains = updated
         incomingTrainWarningLane = warnLane
 
         // Track roof state, roof meters & carriage gap jump detection
@@ -1326,6 +1646,20 @@ class CityRunEngine(
     }
 
     private fun spawnFairPattern() {
+        if (isSwimming) {
+            // River swimming hazards: floating logs (jumpable) & small river boats (lane swipe!)
+            val safeLane = (0..2).filter { abs(it - lastSafeLane) <= 1 }.random()
+            lastSafeLane = safeLane
+            val blocked = (0..2).filter { it != safeLane }.shuffled().take(1)
+            val obsType = if (Random.nextFloat() < 0.55f) ObstacleType.FLOATING_LOG else ObstacleType.RIVER_BOAT
+            synchronized(entityLock) {
+                obstacleList.add(RunObstacle(nextObstacleId++, blocked.first(), 0.0f, obsType))
+                for (i in 0..2) {
+                    coinList.add(RunCoin(nextCoinId++, safeLane, -0.05f - i * 0.06f, isGolden = i == 1))
+                }
+            }
+            return
+        }
         val reachableSafeLanes = (0..2).filter { abs(it - lastSafeLane) <= 1 }
         val safeLane = reachableSafeLanes.random()
         lastSafeLane = safeLane
@@ -1410,33 +1744,62 @@ class CityRunEngine(
                 r < 0.90f -> ObstacleType.TRACK_CRATE
                 else -> ObstacleType.BARRIER
             }
+            CityType.CHATTOGRAM -> when {
+                r < 0.22f -> ObstacleType.CAR
+                r < 0.42f -> ObstacleType.BUS
+                r < 0.60f -> ObstacleType.CNG
+                r < 0.78f -> ObstacleType.RICKSHAW
+                r < 0.90f -> ObstacleType.OVERHEAD_SIGN
+                else -> ObstacleType.BARRIER
+            }
+            CityType.RANGPUR -> when {
+                r < 0.24f -> ObstacleType.RICKSHAW
+                r < 0.44f -> ObstacleType.BICYCLE
+                r < 0.62f -> ObstacleType.CNG
+                r < 0.78f -> ObstacleType.CAR
+                r < 0.90f -> ObstacleType.TRACTOR
+                else -> ObstacleType.BARRIER
+            }
         }
     }
 
     private fun updateParticles(dt: Float) {
-        if (particles.isEmpty()) return
-        particles = particles.mapNotNull { p ->
-            val nextLife = p.life - dt * 2.2f
-            if (nextLife > 0f) {
-                p.copy(lanePos = p.lanePos + p.vx * dt, yOffset = p.yOffset + p.vy * dt, life = nextLife)
-            } else null
+        if (particleList.isEmpty()) return
+        synchronized(entityLock) {
+            var writeIdx = 0
+            for (i in 0 until particleList.size) {
+                val p = particleList[i]
+                val nextLife = p.life - dt * 2.2f
+                if (nextLife > 0f) {
+                    particleList[writeIdx++] = p.copy(
+                        lanePos = p.lanePos + p.vx * dt,
+                        yOffset = p.yOffset + p.vy * dt,
+                        life = nextLife
+                    )
+                }
+            }
+            while (particleList.size > writeIdx) particleList.removeAt(particleList.lastIndex)
         }
     }
 
     private fun spawnDustParticles(lanePos: Float, z: Float, color: Color, count: Int) {
-        val added = (0 until count).map {
-            RunnerParticle(
-                id = nextParticleId++,
-                lanePos = lanePos + (Random.nextFloat() - 0.5f) * 0.25f,
-                z = z,
-                yOffset = Random.nextFloat() * 0.1f,
-                vx = (Random.nextFloat() - 0.5f) * 1.4f,
-                vy = 0.4f + Random.nextFloat() * 0.8f,
-                life = 1f,
-                color = color
-            )
+        synchronized(entityLock) {
+            for (i in 0 until count) {
+                if (particleList.size >= 36) particleList.removeAt(0)
+                particleList.add(
+                    RunnerParticle(
+                        id = nextParticleId++,
+                        lanePos = lanePos + (Random.nextFloat() - 0.5f) * 0.25f,
+                        z = z,
+                        yOffset = Random.nextFloat() * 0.1f,
+                        vx = (Random.nextFloat() - 0.5f) * 1.4f,
+                        vy = 0.4f + Random.nextFloat() * 0.8f,
+                        life = 1f,
+                        color = color
+                    )
+                )
+            }
         }
-        particles = (particles + added).takeLast(36)
     }
 
     private fun handleTouchdown(
@@ -1480,12 +1843,13 @@ class CityRunEngine(
             runnerState = RunnerState.LANDING
         } else {
             landingStateTimer = 0f
-            runnerState = RunnerState.RUNNING
+            runnerState = if (isSwimming) RunnerState.SWIMMING else RunnerState.RUNNING
         }
     }
 
     private fun isMovementEligibleState(): Boolean =
         runnerState == RunnerState.RUNNING ||
+            runnerState == RunnerState.SWIMMING ||
             runnerState == RunnerState.JUMPING ||
             runnerState == RunnerState.FALLING ||
             runnerState == RunnerState.LANDING ||
@@ -1518,24 +1882,35 @@ class CityRunEngine(
         laneChangeCount++
     }
 
+    private fun executeJumpNow(supY: Float) {
+        runnerState = RunnerState.JUMPING
+        hudRunnerState = RunnerState.JUMPING
+        duckTimer = 0f
+        landingStateTimer = 0f
+        coyoteTimer = 0f
+        playerVelocityY = if (activeBonusPowerUp == PowerUpType.SUPER_JUMP) 5.15f else 3.92f
+        playerY = supY + 0.015f
+        playSfx("jump")
+        spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
+    }
+
     fun jump() {
         if (activePowerUp == PowerUpType.JETPACK) return
         if (runnerState == RunnerState.TRIPPED || runnerState == RunnerState.CAUGHT_BY_DOG || runnerState == RunnerState.GAME_OVER) return
         val (supY, _) = computeTrainSupport(trains, playerLane, PLAYER_Z)
         currentSupportY = supY
-        val grounded = playerY <= supY + JUMP_GROUND_TOLERANCE && playerVelocityY <= 0.1f
+        val grounded = (playerY <= supY + JUMP_GROUND_TOLERANCE && playerVelocityY <= 0.1f) || coyoteTimer > 0f
         val eligibleState = runnerState == RunnerState.RUNNING ||
+            runnerState == RunnerState.SWIMMING ||
             runnerState == RunnerState.LANDING ||
             runnerState == RunnerState.DUCKING ||
             (runnerState == RunnerState.FALLING && grounded)
         if (eligibleState && grounded) {
-            runnerState = RunnerState.JUMPING
-            duckTimer = 0f
-            landingStateTimer = 0f
-            playerVelocityY = if (activeBonusPowerUp == PowerUpType.SUPER_JUMP) 5.15f else 3.92f
-            playerY = supY + 0.015f
-            playSfx("jump")
-            spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
+            jumpBufferTimer = 0f
+            executeJumpNow(supY)
+        } else {
+            // Buffer swipe UP for 130ms so jumping right before touchdown fires instantly on landing!
+            jumpBufferTimer = 0.13f
         }
     }
 
@@ -1563,6 +1938,10 @@ class CityRunEngine(
 
     private fun triggerGameOver() {
         runnerState = RunnerState.GAME_OVER
+        hudRunnerState = RunnerState.GAME_OVER
+        hudDistanceMeters = distanceMeters.toInt()
+        hudScore = score
+        hudCoins = coinsCollected
         announceBangla("ওভি কুত্তা পায়ে কামড় দিয়েছে", duration = 3.5f, force = true)
         if (score > bestScore) {
             bestScore = score

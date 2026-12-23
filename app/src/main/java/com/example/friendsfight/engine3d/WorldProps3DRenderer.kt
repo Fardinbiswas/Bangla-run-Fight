@@ -24,6 +24,18 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     private val cone = MeshPrimitives.createConeMesh()
     private val archedRoof = MeshPrimitives.createArchedTrainRoof(12)
 
+    // Pre-cached GPU texture IDs (zero HashMap lookups inside 60 FPS draw loops!)
+    private val texConcrete = textures.getConcreteTexture()
+    private val texRoof = textures.getTrainRoofTexture()
+    private val texBallast = textures.getRailBallastTexture()
+    private val texTinRoof = textures.getTinRoofTexture()
+    private val texWater = textures.getWaterTexture()
+    private val texCoin = textures.getCoinTexture()
+    private val texMetroBb = textures.getMetroBillboardTexture()
+    private val texDhakaSign = textures.getDhakaHighwaySignTexture()
+    private val texRajbariSign = textures.getRajbariStationSignTexture()
+    private val texFacades = IntArray(4) { textures.getBuildingFacadeVariantTexture(it) }
+
     fun drawObstacle(
         shader: LitShaderProgram,
         stack: MatrixStack,
@@ -67,6 +79,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             ObstacleType.RAILWAY_BARRIER -> draw3DRailwayBarrier(shader, stack, vpMatrix)
             ObstacleType.TRACK_CRATE -> draw3DTrackCrate(shader, stack, vpMatrix)
             ObstacleType.STATION_OVERHEAD -> draw3DStationOverhead(shader, stack, vpMatrix)
+            ObstacleType.FLOATING_LOG -> drawFloatingLog(shader, stack, vpMatrix)
+            ObstacleType.RIVER_BOAT -> drawSwimBoatHazard(shader, stack, vpMatrix)
         }
 
         stack.pop()
@@ -377,7 +391,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 emissiveR = 0.72f,
                 emissiveG = 0.58f,
                 emissiveB = 0.08f,
-                textureId = textures.getCoinTexture()
+                textureId = texCoin
             )
         } else {
             shader.setMaterial(
@@ -386,7 +400,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 metallic = 0.88f,
                 emissiveR = 0.25f,
                 emissiveG = 0.18f,
-                textureId = textures.getCoinTexture()
+                textureId = texCoin
             )
         }
         coinMesh.draw(shader, stack, vpMatrix)
@@ -545,7 +559,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 val sideSign = if (isLeft) -1f else 1f
                 val bOffset = sideSign * 3.1f
                 val h = (5.4f + (index % 4) * 1.9f) * (0.55f + 0.45f * dScale)
-                val facadeTex = textures.getBuildingFacadeVariantTexture(index)
+                val facadeTex = texFacades[kotlin.math.abs(index) % 4]
                 val buildingTint = when (index % 4) {
                     0 -> floatArrayOf(1.0f, 0.98f, 0.94f)
                     1 -> floatArrayOf(0.90f, 0.95f, 1.0f)
@@ -558,7 +572,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 drawBoxPart(shader, stack, vpMatrix, bOffset, h * 0.5f, 0f, 4.4f, h, 5.2f)
 
                 // Rooftop parapet trim + concrete water tank (classic Dhaka skyline detail)
-                val concreteTex = textures.getConcreteTexture()
+                val concreteTex = texConcrete
                 shader.setMaterial(0.76f, 0.78f, 0.82f, roughness = 0.78f, textureId = concreteTex)
                 drawBoxPart(shader, stack, vpMatrix, bOffset, h + 0.18f, 0f, 4.55f, 0.36f, 5.35f)
                 if (!isFarLod && index % 2 == 0) {
@@ -650,7 +664,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 val isLeft = worldX < 0f
                 val bx = if (isLeft) -2.8f else 2.8f
                 if (index % 2 == 0) {
-                    val cTex = textures.getConcreteTexture()
+                    val cTex = texConcrete
                     shader.setMaterial(0.58f, 0.60f, 0.62f, roughness = 0.76f, textureId = cTex)
                     drawBoxPart(shader, stack, vpMatrix, bx, 2.0f, 0f, 4.2f, 4.0f, 4.8f)
                     shader.setMaterial(0.88f, 0.52f, 0.12f, roughness = 0.48f)
@@ -668,6 +682,41 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             }
             CityType.BANGLADESHI_VILLAGE -> {
                 drawVillageRoadsideProp(shader, stack, vpMatrix, worldX, index, animTime, datePalmOnly = false, paddyMode = false, isFarLod = isFarLod)
+            }
+            CityType.CHATTOGRAM -> {
+                val isLeft = worldX < 0f
+                val sideSign = if (isLeft) -1f else 1f
+                if (index % 3 == 0) {
+                    // Coastal harbor/sea-breeze palms & colorful umbrellas
+                    drawCoconutTree(shader, stack, vpMatrix, sideSign * 1.1f, 0f, sideSign, sin(animTime * 1.9f + index) * 3.5f)
+                    if (!isFarLod) {
+                        shader.setMaterial(0.08f, 0.56f, 0.78f, roughness = 0.55f)
+                        drawBoxPart(shader, stack, vpMatrix, sideSign * 2.4f, 1.55f, 0f, 1.8f, 0.14f, 1.8f)
+                        shader.setMaterial(0.92f, 0.88f, 0.80f, roughness = 0.6f)
+                        drawBoxPart(shader, stack, vpMatrix, sideSign * 2.4f, 0.78f, 0f, 0.12f, 1.55f, 0.12f)
+                    }
+                } else {
+                    val fTex = texFacades[kotlin.math.abs(index + 1) % 4]
+                    shader.setMaterial(0.88f, 0.96f, 1.0f, roughness = 0.66f, textureId = fTex)
+                    val h = 4.8f + (index % 3) * 1.8f
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 3.2f, h * 0.5f, 0f, 4.2f, h, 4.8f)
+                    if (!isFarLod) drawUrbanShadeTree(shader, stack, vpMatrix, sideSign * 0.4f, 1.8f, sin(animTime * 1.4f + index) * 1.8f)
+                }
+            }
+            CityType.RANGPUR -> {
+                val isLeft = worldX < 0f
+                val sideSign = if (isLeft) -1f else 1f
+                if (index % 2 == 0) {
+                    val fTex = texFacades[kotlin.math.abs(index + 2) % 4]
+                    shader.setMaterial(0.98f, 0.92f, 0.86f, roughness = 0.74f, textureId = fTex)
+                    val h = 3.6f + (index % 3) * 1.4f
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 3.0f, h * 0.5f, 0f, 4.0f, h, 4.8f)
+                    shader.setMaterial(0.76f, 0.24f, 0.18f, roughness = 0.62f)
+                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.0f, 1.65f, 0f, 1.2f, 0.18f, 4.2f)
+                } else {
+                    drawUrbanShadeTree(shader, stack, vpMatrix, sideSign * 0.5f, 1.0f, sin(animTime * 1.5f + index) * 2.0f)
+                    if (!isFarLod) drawVillageNpc(shader, stack, vpMatrix, sideSign * 1.4f, 0f, animTime + index, index, sitting = false)
+                }
             }
         }
         stack.pop()
@@ -688,7 +737,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     private fun drawMetroBillboard(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
-        val bbTex = textures.getMetroBillboardTexture()
+        val bbTex = texMetroBb
         // Steel twin mounting posts
         shader.setMaterial(0.32f, 0.36f, 0.40f, roughness = 0.4f, metallic = 0.75f)
         drawBoxPart(shader, stack, vpMatrix, x - 0.8f, 1.6f, z, 0.14f, 3.2f, 0.14f)
@@ -702,7 +751,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     private fun drawDhakaHighwaySign(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
-        val signTex = textures.getDhakaHighwaySignTexture()
+        val signTex = texDhakaSign
         shader.setMaterial(0.55f, 0.58f, 0.62f, roughness = 0.32f, metallic = 0.82f)
         drawBoxPart(shader, stack, vpMatrix, x - 0.9f, 1.6f, z, 0.12f, 3.2f, 0.12f)
         drawBoxPart(shader, stack, vpMatrix, x + 0.9f, 1.6f, z, 0.12f, 3.2f, 0.12f)
@@ -745,7 +794,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         }
 
         if (paddyMode) {
-            val waterTex = textures.getWaterTexture()
+            val waterTex = texWater
             shader.setMaterial(0.65f, 0.88f, 0.94f, roughness = 0.12f, metallic = 0.35f, textureId = waterTex)
             drawBoxPart(shader, stack, vpMatrix, sideSign * 1.35f, 0.02f, 0f, 1.6f, 0.04f, 11.8f)
             if (index % 3 == 0) {
@@ -764,7 +813,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         // left: tin-roof cottage + haystack + banana trees + coconut palms
         // right: shimmering side canal/riverbank + moored Nouka boat + lush vegetation
         if (!isLeft && index % 3 == 1) {
-            val waterTex = textures.getWaterTexture()
+            val waterTex = texWater
             shader.setMaterial(0.82f, 0.94f, 1.0f, roughness = 0.10f, metallic = 0.48f, textureId = waterTex)
             drawBoxPart(shader, stack, vpMatrix, 4.8f, -0.04f, 0f, 7.6f, 0.06f, 12.2f)
             if (!isFarLod) {
@@ -974,7 +1023,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.52f else -1.52f, 1.1f, -0.7f, 0.06f, 0.62f, 0.58f)
         drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.52f else -1.52f, 1.1f, 0.7f, 0.06f, 0.62f, 0.58f)
         // Weathered corrugated steel tin roof with realistic zinc sheen & rust patches
-        shader.setMaterial(1.0f, 0.98f, 0.96f, roughness = 0.42f, metallic = 0.68f, textureId = textures.getTinRoofTexture())
+        shader.setMaterial(1.0f, 0.98f, 0.96f, roughness = 0.42f, metallic = 0.68f, textureId = texTinRoof)
         stack.push(); stack.translate(0f, 2.55f, 0f); stack.scale(3.55f, 0.98f, 3.95f); cone.draw(shader, stack, vpMatrix); stack.pop()
         stack.pop()
     }
@@ -994,7 +1043,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     private fun drawVillagePond(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
-        val waterTex = textures.getWaterTexture()
+        val waterTex = texWater
         shader.setMaterial(0.60f, 0.86f, 0.90f, roughness = 0.12f, metallic = 0.35f, textureId = waterTex)
         stack.push(); stack.translate(x, 0.02f, z); stack.scale(4.6f, 0.05f, 5.8f); sphere.draw(shader, stack, vpMatrix); stack.pop()
         // Green lily pads
@@ -1076,7 +1125,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
 
     fun drawRailwayTracks(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, segZ: Float, laneSpacing: Float) {
         // Authentic crushed-granite railway ballast bed underneath sleepers
-        shader.setMaterial(0.95f, 0.92f, 0.88f, roughness = 0.96f, textureId = textures.getRailBallastTexture())
+        shader.setMaterial(0.95f, 0.92f, 0.88f, roughness = 0.96f, textureId = texBallast)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.005f, segZ, laneSpacing * 3.25f, 0.02f, 12.1f)
         // Dark creosote wooden sleepers
         shader.setMaterial(0.32f, 0.22f, 0.14f, roughness = 0.94f)
@@ -1149,7 +1198,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
 
         // Completely FLAT-COLLISION, SMOOTH, SEAMLESS arched metallic roof deck (ZERO obstacles!)
         // Gently curved vault catches sunlight along center spine with red/green BR stripes (Ref Images 1 & 2)
-        val roofTex = textures.getTrainRoofTexture()
+        val roofTex = texRoof
         shader.setMaterial(1.0f, 1.0f, 1.0f, roughness = 0.34f, metallic = 0.56f, textureId = roofTex)
         stack.push()
         stack.translate(worldX, roofWorldY - 0.035f, bodyCenterZ)
@@ -1387,7 +1436,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     ) {
         val vX = 6.2f
         val deckY = 5.45f
-        val concreteTex = textures.getConcreteTexture()
+        val concreteTex = texConcrete
 
         // Lush flowering green median hedge under viaduct separating playable road from service lane (Ref Images 1 & 2)
         shader.setMaterial(0.14f, 0.48f, 0.16f, roughness = 0.88f)
@@ -1553,7 +1602,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         animTime: Float = 0f
     ) {
         val halfW = roadWidth * 0.5f
-        val concreteTex = textures.getConcreteTexture()
+        val concreteTex = texConcrete
         // Textured concrete Jersey side barriers
         shader.setMaterial(0.95f, 0.96f, 0.98f, roughness = 0.78f, textureId = concreteTex)
         drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 0.58f, segZ, 0.36f, 1.16f, 12.1f)
@@ -1597,8 +1646,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         }
 
         val bH = 8.2f + (index % 3) * 3.8f
-        val fTexL = textures.getBuildingFacadeVariantTexture(index)
-        val fTexR = textures.getBuildingFacadeVariantTexture(index + 1)
+        val fTexL = texFacades[kotlin.math.abs(index) % 4]
+        val fTexR = texFacades[kotlin.math.abs(index + 1) % 4]
         shader.setMaterial(0.95f, 0.94f, 0.92f, roughness = 0.72f, textureId = fTexL)
         drawBoxPart(shader, stack, vpMatrix, -10.2f, bH * 0.5f - 6.0f, segZ, 5.8f, bH, 7.2f)
         shader.setMaterial(0.92f, 0.95f, 0.98f, roughness = 0.72f, textureId = fTexR)
@@ -1617,7 +1666,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         sideX: Float,
         worldZ: Float,
         index: Int,
-        isUrbanMetro: Boolean
+        isUrbanMetro: Boolean,
+        customBoardTexId: Int = 0
     ) {
         val isLeft = sideX < 0f
         val sideSign = if (isLeft) -1f else 1f
@@ -1645,7 +1695,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     shader.setMaterial(0.88f, 0.90f, 0.90f, roughness = 0.75f)
                     drawBoxPart(shader, stack, vpMatrix, -2.65f, 1.25f, -0.4f, 0.24f, 1.2f, 0.24f)
                     drawBoxPart(shader, stack, vpMatrix, -0.65f, 1.25f, -0.4f, 0.24f, 1.2f, 0.24f)
-                    shader.setMaterial(1f, 1f, 1f, roughness = 0.40f, textureId = textures.getRajbariStationSignTexture())
+                    shader.setMaterial(1f, 1f, 1f, roughness = 0.40f, textureId = if (customBoardTexId != 0) customBoardTexId else texRajbariSign)
                     drawBoxPart(shader, stack, vpMatrix, -1.65f, 2.08f, -0.4f, 2.85f, 1.42f, 0.16f)
                     // Terracotta potted plants along platform base
                     if (!isFarLod) {
@@ -1696,7 +1746,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             }
         } else {
             // Right side of Rajbari railway: shimmering riverbank + signal pole + palms (Ref Image 2 middle!)
-            val waterTex = textures.getWaterTexture()
+            val waterTex = texWater
             shader.setMaterial(0.84f, 0.95f, 1.0f, roughness = 0.10f, metallic = 0.48f, textureId = waterTex)
             drawBoxPart(shader, stack, vpMatrix, 6.2f, -0.04f, 0f, 9.8f, 0.06f, 12.2f)
             // Grassy green riverbank slope
@@ -1727,13 +1777,221 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         worldX: Float,
         worldZ: Float
     ) {
-        val cTex = textures.getConcreteTexture()
+        val cTex = texConcrete
         shader.setMaterial(0.92f, 0.90f, 0.86f, roughness = 0.80f, textureId = cTex)
         drawBoxPart(shader, stack, vpMatrix, worldX, 0.72f, worldZ, 9.2f, 0.34f, 2.8f)
         drawBoxPart(shader, stack, vpMatrix, worldX, 1.16f, worldZ + 1.25f, 9.2f, 0.56f, 0.24f)
         drawBoxPart(shader, stack, vpMatrix, worldX, 1.16f, worldZ - 1.25f, 9.2f, 0.56f, 0.24f)
         for (px in floatArrayOf(-3.2f, 0f, 3.2f)) {
             drawBoxPart(shader, stack, vpMatrix, worldX + px, 0.20f, worldZ, 0.65f, 1.1f, 2.5f)
+        }
+    }
+
+    private fun drawFloatingLog(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        shader.setMaterial(0.38f, 0.22f, 0.10f, roughness = 0.90f)
+        stack.push()
+        stack.translate(0f, 0.16f, 0f)
+        stack.rotate(90f, 0f, 0f, 1f)
+        stack.scale(0.38f, 1.85f, 0.38f)
+        cylinder.draw(shader, stack, vpMatrix)
+        stack.pop()
+        // Subtle white foam wake around floating log
+        shader.setMaterial(0.88f, 0.96f, 1.0f, a = 0.65f, roughness = 0.3f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.04f, 0.24f, 1.92f, 0.05f, 0.22f)
+    }
+
+    private fun drawSwimBoatHazard(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
+        // Pointed wooden Bangladeshi fishing boat on water lane
+        shader.setMaterial(0.34f, 0.18f, 0.08f, roughness = 0.78f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.24f, 0f, 1.28f, 0.42f, 3.1f)
+        shader.setMaterial(0.82f, 0.66f, 0.34f, roughness = 0.84f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.64f, -0.15f, 1.12f, 0.54f, 1.4f)
+        shader.setMaterial(0.88f, 0.96f, 1.0f, a = 0.62f, roughness = 0.3f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.04f, 1.56f, 1.44f, 0.06f, 0.32f)
+    }
+
+    /**
+     * Glowing rescue marker / gift box pickup for Rajbari Railway Station Rescue Missions.
+     */
+    fun drawRescueMarker(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldX: Float,
+        worldZ: Float,
+        animTime: Float
+    ) {
+        val bob = sin(animTime * 4.5f) * 0.16f
+        val spin = (animTime * 95f) % 360f
+        drawGroundShadowAt(shader, stack, vpMatrix, worldX, worldZ, 0.85f, 0.85f)
+        stack.push()
+        stack.translate(worldX, 0.92f + bob, worldZ)
+        stack.rotate(spin, 0f, 1f, 0f)
+        // Emerald rescue beacon halo
+        shader.setMaterial(0.18f, 1.0f, 0.52f, a = 0.36f, roughness = 0.1f, emissiveG = 0.9f, emissiveB = 0.4f)
+        stack.push(); stack.scale(0.95f, 0.95f, 0.95f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        // Golden gift box core with red ribbon
+        shader.setMaterial(1.0f, 0.82f, 0.14f, roughness = 0.25f, metallic = 0.65f, emissiveR = 0.4f, emissiveG = 0.3f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.58f, 0.52f, 0.58f)
+        shader.setMaterial(0.92f, 0.16f, 0.22f, roughness = 0.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.62f, 0.55f, 0.12f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.12f, 0.55f, 0.62f)
+        stack.pop()
+    }
+
+    fun drawBengaliLocationSign(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        y: Float,
+        z: Float,
+        boardTexId: Int,
+        width: Float = 3.1f,
+        height: Float = 1.55f
+    ) {
+        if (boardTexId == 0) return
+        shader.setMaterial(0.42f, 0.44f, 0.46f, roughness = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, x - width * 0.36f, y * 0.5f, z, 0.16f, y, 0.16f)
+        drawBoxPart(shader, stack, vpMatrix, x + width * 0.36f, y * 0.5f, z, 0.16f, y, 0.16f)
+        shader.setMaterial(1f, 1f, 1f, roughness = 0.38f, emissiveR = 0.08f, emissiveG = 0.08f, emissiveB = 0.08f, textureId = boardTexId)
+        drawBoxPart(shader, stack, vpMatrix, x, y + height * 0.35f, z + 0.08f, width, height, 0.14f)
+    }
+
+    /**
+     * Lightweight articulated villager NPC (walking, waving, sitting, farmer, shopkeeper, fisherman).
+     */
+    fun drawVillageNpc(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        animTime: Float,
+        variant: Int,
+        sitting: Boolean = false
+    ) {
+        val shirts = arrayOf(
+            floatArrayOf(0.84f, 0.22f, 0.20f),
+            floatArrayOf(0.14f, 0.52f, 0.78f),
+            floatArrayOf(0.92f, 0.68f, 0.14f),
+            floatArrayOf(0.18f, 0.62f, 0.32f),
+            floatArrayOf(0.82f, 0.34f, 0.62f)
+        )
+        val sc = shirts[kotlin.math.abs(variant) % shirts.size]
+        val lungi = if (variant % 2 == 0) floatArrayOf(0.16f, 0.28f, 0.44f) else floatArrayOf(0.28f, 0.22f, 0.18f)
+        val bob = if (sitting) 0f else kotlin.math.abs(sin(animTime * 4.5f + variant)) * 0.06f
+        val armWave = sin(animTime * 6.0f + variant * 1.4f) * 24f
+
+        stack.push()
+        stack.translate(x, if (sitting) -0.22f else bob, z)
+        // Lower body (lungi/trousers)
+        shader.setMaterial(lungi[0], lungi[1], lungi[2], roughness = 0.85f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.44f, 0f, 0.34f, if (sitting) 0.42f else 0.74f, 0.26f)
+        // Shirt/panjabi torso
+        shader.setMaterial(sc[0], sc[1], sc[2], roughness = 0.75f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.06f, 0f, 0.38f, 0.62f, 0.26f)
+        // Head + hair
+        shader.setMaterial(0.68f, 0.50f, 0.36f, roughness = 0.68f)
+        stack.push(); stack.translate(0f, 1.54f, 0f); stack.scale(0.24f, 0.26f, 0.24f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        shader.setMaterial(0.08f, 0.07f, 0.07f, roughness = 0.8f)
+        stack.push(); stack.translate(0f, 1.62f, -0.02f); stack.scale(0.25f, 0.16f, 0.25f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        // Waving arm
+        shader.setMaterial(sc[0], sc[1], sc[2], roughness = 0.75f)
+        stack.push()
+        stack.translate(0.24f, 1.24f, 0f)
+        stack.rotate(-125f + armWave, 1f, 0f, 0f)
+        stack.translate(0f, -0.20f, 0f)
+        stack.scale(0.11f, 0.42f, 0.11f)
+        cube.draw(shader, stack, vpMatrix)
+        stack.pop()
+        stack.pop()
+    }
+
+    /**
+     * Renders distinct landmark architecture & signboards per Bengali location:
+     * - Katakhali Bazar / Mrigi Bazar / Antormor: busy market stalls, colorful awnings, shoppers & sign!
+     * - Biswas Bari / Malipara / Shantinagar: large traditional Bangladeshi villa compound & sign!
+     * - Chobdar Villa & Abdul Villa: TWO large side-by-side neighboring villas with INDIVIDUAL Bengali signboards!
+     */
+    fun drawLocationThemedScenery(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        loc: com.example.friendsfight.game.BanglaLocationDef,
+        segZ: Float,
+        segIdx: Int,
+        animTime: Float,
+        boardTex1: Int,
+        boardTex2: Int
+    ) {
+        when (loc.style) {
+            com.example.friendsfight.game.LocationStyle.MARKET_BAZAR -> {
+                val awningColors = arrayOf(
+                    floatArrayOf(0.08f, 0.46f, 0.78f),
+                    floatArrayOf(0.86f, 0.22f, 0.16f),
+                    floatArrayOf(0.10f, 0.56f, 0.28f),
+                    floatArrayOf(0.95f, 0.62f, 0.08f)
+                )
+                for (side in floatArrayOf(-1f, 1f)) {
+                    val sx = side * 6.8f
+                    val ac = awningColors[kotlin.math.abs(segIdx + if (side < 0) 0 else 2) % awningColors.size]
+                    shader.setMaterial(0.82f, 0.76f, 0.68f, roughness = 0.85f)
+                    drawBoxPart(shader, stack, vpMatrix, sx, 1.35f, segZ, 2.8f, 2.7f, 4.6f)
+                    shader.setMaterial(ac[0], ac[1], ac[2], roughness = 0.58f)
+                    drawBoxPart(shader, stack, vpMatrix, sx - side * 1.15f, 2.25f, segZ, 1.9f, 0.16f, 4.8f)
+                    drawVillageNpc(shader, stack, vpMatrix, side * 4.9f, segZ + 1.2f, animTime, segIdx + if (side < 0) 0 else 3)
+                    drawVillageNpc(shader, stack, vpMatrix, side * 5.2f, segZ - 1.4f, animTime, segIdx + 1, sitting = segIdx % 2 == 0)
+                }
+                if (segIdx % 3 == 0) {
+                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.2f, 1.6f, segZ + 2.2f, boardTex1, 3.2f, 1.55f)
+                }
+            }
+            com.example.friendsfight.game.LocationStyle.DUAL_VILLA -> {
+                // ছব্দার ভিলা (LEFT) & আব্দুল ভিলা (RIGHT) — two large neighboring houses side-by-side!
+                // Left house: Chobdar Villa (mint-white 2-storey concrete villa)
+                shader.setMaterial(0.86f, 0.94f, 0.88f, roughness = 0.72f)
+                drawBoxPart(shader, stack, vpMatrix, -7.8f, 2.6f, segZ, 5.4f, 5.2f, 7.6f)
+                shader.setMaterial(0.10f, 0.48f, 0.28f, roughness = 0.62f)
+                drawBoxPart(shader, stack, vpMatrix, -7.8f, 5.35f, segZ, 5.7f, 0.36f, 7.9f)
+                drawBengaliLocationSign(shader, stack, vpMatrix, -5.4f, 1.85f, segZ + 2.2f, boardTex1, 3.1f, 1.5f)
+                drawVillageNpc(shader, stack, vpMatrix, -4.6f, segZ - 1.2f, animTime, 2, sitting = true)
+
+                // Right house: Abdul Villa (warm cream-terracotta 2-storey concrete villa)
+                shader.setMaterial(0.96f, 0.90f, 0.80f, roughness = 0.72f)
+                drawBoxPart(shader, stack, vpMatrix, 7.8f, 2.7f, segZ, 5.4f, 5.4f, 7.6f)
+                shader.setMaterial(0.68f, 0.28f, 0.14f, roughness = 0.62f)
+                drawBoxPart(shader, stack, vpMatrix, 7.8f, 5.55f, segZ, 5.7f, 0.36f, 7.9f)
+                drawBengaliLocationSign(shader, stack, vpMatrix, 5.4f, 1.85f, segZ + 2.2f, boardTex2, 3.1f, 1.5f)
+                drawVillageNpc(shader, stack, vpMatrix, 4.6f, segZ - 1.2f, animTime, 4, sitting = true)
+            }
+            com.example.friendsfight.game.LocationStyle.RESIDENTIAL_BARI -> {
+                // বিশ্বাস বাড়ি / মালিপাড়া / শান্তিনগর — stately traditional Bangladeshi bari!
+                shader.setMaterial(0.92f, 0.88f, 0.78f, roughness = 0.78f)
+                drawBoxPart(shader, stack, vpMatrix, -7.6f, 2.3f, segZ, 4.8f, 4.6f, 6.8f)
+                shader.setMaterial(0.76f, 0.28f, 0.18f, roughness = 0.65f)
+                drawBoxPart(shader, stack, vpMatrix, -7.6f, 4.75f, segZ, 5.1f, 0.32f, 7.1f)
+                if (segIdx % 3 == 0) {
+                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.2f, 1.7f, segZ + 2.2f, boardTex1, 3.2f, 1.55f)
+                }
+                drawVillageNpc(shader, stack, vpMatrix, -4.8f, segZ - 1.0f, animTime, segIdx, sitting = true)
+                drawVillageNpc(shader, stack, vpMatrix, 4.8f, segZ + 0.8f, animTime, segIdx + 2, sitting = false)
+            }
+            com.example.friendsfight.game.LocationStyle.RIVER_TOWN,
+            com.example.friendsfight.game.LocationStyle.RIVER_SWIM_WIDE,
+            com.example.friendsfight.game.LocationStyle.RIVER_SWIM_SMALL -> {
+                if (segIdx % 3 == 0) {
+                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.5f, 1.7f, segZ + 2.0f, boardTex1, 3.2f, 1.55f)
+                }
+            }
+            else -> {
+                if (segIdx % 4 == 0) {
+                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.3f, 1.8f, segZ + 2.0f, boardTex1, 3.1f, 1.5f)
+                }
+                if (loc.style == com.example.friendsfight.game.LocationStyle.RURAL_VILLAGE && segIdx % 2 == 0) {
+                    drawVillageNpc(shader, stack, vpMatrix, 5.1f, segZ, animTime, segIdx)
+                }
+            }
         }
     }
 

@@ -34,10 +34,13 @@ data class HitEffect(
 class GameEngine(
     selectedVillain: Fighter,
     context: Context,
-    val arenaTheme: ArenaTheme = ArenaTheme.CITY_ARENA
+    val arenaTheme: ArenaTheme = ArenaTheme.CITY_ARENA,
+    val locationNameBn: String = BanglaLocationCatalog.fightLocationForLevel(1)
 ) {
     private val statsRepo = PlayerStatsRepository(context)
+    val playerOutfit: CharacterOutfit = CustomizationRepository(context).getOutfit()
     val audioManager = AudioManager(context)
+    @Volatile var crowdExcitement: Float = 0.15f
 
     private val arenaCenterX = 500f
     private val spawnOffset = 150f
@@ -252,6 +255,9 @@ class GameEngine(
 
         if (screenShakeAmount > 0f) {
             screenShakeAmount = (screenShakeAmount - 1.35f * dt60).coerceAtLeast(0f)
+        }
+        if (crowdExcitement > 0.12f) {
+            crowdExcitement = (crowdExcitement - 0.36f * dtReal).coerceAtLeast(0.12f)
         }
 
         if (banglaSpeechCooldownTimer > 0f) {
@@ -1053,6 +1059,11 @@ class GameEngine(
             attacker.state == FighterState.SPECIAL || attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.KICKING -> 13f
             else -> 7f
         }
+        crowdExcitement = when {
+            isBossMove || attacker.state == FighterState.SPECIAL -> 1.0f
+            isHeavyStagger -> (crowdExcitement + 0.52f).coerceAtMost(1.0f)
+            else -> (crowdExcitement + 0.25f).coerceAtMost(1.0f)
+        }
 
         val isWeaponHit = WeaponCatalog.isWeaponAttackState(attacker.state) && !attacker.equippedWeaponId.isNullOrBlank()
         audioManager.playSoundEffect(if (isWeaponHit) WeaponCatalog.impactSfxFor(attacker.equippedWeaponId) else "hit")
@@ -1094,6 +1105,7 @@ class GameEngine(
         assignFighters(victoryWinner, koLoser)
 
         matchStatus = MatchStatus.ROUND_OVER
+        crowdExcitement = 1.0f
         audioManager.playSoundEffect("ko")
         if (koLoser.isPlayer) {
             winnerText = "${opponent.name} WINS!"
@@ -1161,6 +1173,7 @@ class GameEngine(
 
     private fun evaluateTimeout() {
         matchStatus = MatchStatus.ROUND_OVER
+        crowdExcitement = 1.0f
         audioManager.playSoundEffect("ko")
         if (player.health > opponent.health) {
             winnerText = "${player.name.uppercase()} WINS BY TIMEOUT!"
