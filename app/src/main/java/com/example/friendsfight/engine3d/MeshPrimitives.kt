@@ -676,4 +676,36 @@ object MeshPrimitives {
         b.addCylinder(0f, 0f, 0f, 0.5f, 0.02f, 1f, slices)
         return b.build()
     }
+
+    /**
+     * Smooth, gently arched unit train coach roof deck (width 1.0 along X, depth 1.0 along Z)
+     * with calibrated UVs matching `createTrainRoofTexture()` so green/red edge stripes sit
+     * along both outer flanks and sunlight produces a sleek center specular highlight.
+     */
+    fun createArchedTrainRoof(segsX: Int = 12): Mesh3D {
+        val b = MeshBuilder()
+        val archLift = 0.095f
+        val baseH = 0.07f
+        for (ix in 0..segsX) {
+            val u = ix.toFloat() / segsX
+            val x = u - 0.5f
+            val arch = cos(x * PI).toFloat().coerceAtLeast(0f) * archLift
+            val yTop = baseH * 0.5f + arch
+            val slopeDx = -sin(x * PI).toFloat() * PI.toFloat() * archLift
+            // Front (+Z) and back (-Z) vertices of arched vault
+            b.addVertex(x, yTop, 0.5f, -slopeDx, 1f, 0f, u, 1f)
+            b.addVertex(x, yTop, -0.5f, -slopeDx, 1f, 0f, u, 0f)
+        }
+        for (ix in 0 until segsX) {
+            val f0 = ix * 2
+            val b0 = f0 + 1
+            val f1 = f0 + 2
+            val b1 = f0 + 3
+            b.addQuad(f0, f1, b1, b0)
+        }
+        // Subtle solid side skirts tying roof cleanly into carriage hull
+        b.addBox(-0.485f, -0.01f, 0f, 0.03f, baseH, 1f)
+        b.addBox(0.485f, -0.01f, 0f, 0.03f, baseH, 1f)
+        return b.build()
+    }
 }

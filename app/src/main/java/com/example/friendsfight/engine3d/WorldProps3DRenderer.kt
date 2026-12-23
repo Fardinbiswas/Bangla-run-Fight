@@ -22,6 +22,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     private val wheel = MeshPrimitives.createWheelMesh()
     private val coinMesh = MeshPrimitives.createCoinMesh()
     private val cone = MeshPrimitives.createConeMesh()
+    private val archedRoof = MeshPrimitives.createArchedTrainRoof(12)
 
     fun drawObstacle(
         shader: LitShaderProgram,
@@ -591,6 +592,10 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 shader.setMaterial(ac[0], ac[1], ac[2], roughness = 0.50f)
                 drawBoxPart(shader, stack, vpMatrix, bOffset - sideSign * 2.35f, 1.75f, 0f, 1.1f, 0.22f, 4.8f)
 
+                // Ambient occlusion contact shadow strip grounding building wall to sidewalk
+                shader.setMaterial(0.03f, 0.03f, 0.04f, a = 0.34f, roughness = 1f)
+                drawBoxPart(shader, stack, vpMatrix, bOffset - sideSign * 2.24f, 0.14f, 0f, 0.45f, 0.02f, 5.25f)
+
                 // Lush green Dhaka sidewalk shade tree
                 if (!isFarLod || index % 2 == 0) {
                     drawUrbanShadeTree(shader, stack, vpMatrix, sideSign * 0.35f, 2.0f, sin(animTime * 1.4f + index) * 1.8f)
@@ -1142,11 +1147,15 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             drawBoxPart(shader, stack, vpMatrix, worldX, 1.05f, bodyCenterZ, 2.02f, 0.28f, bodyLen + 0.02f)
         }
 
-        // Completely FLAT, SMOOTH, SEAMLESS ribbed metallic roof deck (ZERO obstacles!)
-        // Textured with silver-grey ribs, flush hatch plates & green/red BR edge stripes (Ref Images 1 & 2)
+        // Completely FLAT-COLLISION, SMOOTH, SEAMLESS arched metallic roof deck (ZERO obstacles!)
+        // Gently curved vault catches sunlight along center spine with red/green BR stripes (Ref Images 1 & 2)
         val roofTex = textures.getTrainRoofTexture()
-        shader.setMaterial(1.0f, 1.0f, 1.0f, roughness = 0.38f, metallic = 0.54f, textureId = roofTex)
-        drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY - 0.06f, bodyCenterZ, 1.98f, 0.14f, bodyLen + 0.14f)
+        shader.setMaterial(1.0f, 1.0f, 1.0f, roughness = 0.34f, metallic = 0.56f, textureId = roofTex)
+        stack.push()
+        stack.translate(worldX, roofWorldY - 0.035f, bodyCenterZ)
+        stack.scale(1.98f, 1.0f, bodyLen + 0.14f)
+        archedRoof.draw(shader, stack, vpMatrix)
+        stack.pop()
 
         // Seamless flexible dark rubber gangway / vestibule coupling bridging coaches with zero visible gap
         if (!carriage.isLocomotive) {
@@ -1388,6 +1397,10 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             stack.push(); stack.translate(4.35f, 0.78f, segZ + hz); stack.scale(0.95f, 0.56f, 1.9f); sphere.draw(shader, stack, vpMatrix); stack.pop()
         }
 
+        // Soft ground shadow directly beneath the elevated viaduct deck (grounds it above road!)
+        shader.setMaterial(0.02f, 0.02f, 0.04f, a = 0.28f, roughness = 1f)
+        drawBoxPart(shader, stack, vpMatrix, vX, 0.015f, segZ, 4.5f, 0.02f, 12.2f)
+
         // Massive precast concrete T-shaped viaduct pier (matching Ref Images 1 & 2 top!)
         shader.setMaterial(0.96f, 0.96f, 0.96f, roughness = 0.78f, textureId = concreteTex)
         drawBoxPart(shader, stack, vpMatrix, vX, 0.28f, segZ, 2.2f, 0.56f, 2.0f)       // footing plinth
@@ -1425,14 +1438,17 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     /**
-     * Animated sleek white/green/red Dhaka MRT Line-6 metro train gliding overhead along the viaduct!
+     * Animated sleek white/green/red Dhaka MRT Line-6 metro train gliding overhead strictly
+     * inside [minViaductZ..maxViaductZ] so coaches NEVER float past viaduct deck ends!
      */
     fun drawOverheadDhakaMetroTrain(
         shader: LitShaderProgram,
         stack: MatrixStack,
         vpMatrix: FloatArray,
         leadWorldZ: Float,
-        animTime: Float
+        animTime: Float,
+        minViaductZ: Float,
+        maxViaductZ: Float
     ) {
         val vX = 5.95f
         val baseY = 6.08f
@@ -1442,7 +1458,10 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
 
         for (i in 0 until numCars) {
             val cz = leadWorldZ - i * (carLen + gap)
-            if (cz < -90f || cz > 18f) continue
+            val cFront = cz + carLen * 0.5f
+            val cBack = cz - carLen * 0.5f
+            // Strictly clip coaches outside active concrete viaduct deck span (zero floating!)
+            if (cz < -90f || cz > 18f || cBack < minViaductZ - 1.0f || cFront > maxViaductZ + 1.0f) continue
             val isHead = i == 0
 
             // Sleek stainless-white aerodynamic metro body
@@ -1530,7 +1549,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         vpMatrix: FloatArray,
         segZ: Float,
         roadWidth: Float,
-        index: Int
+        index: Int,
+        animTime: Float = 0f
     ) {
         val halfW = roadWidth * 0.5f
         val concreteTex = textures.getConcreteTexture()
@@ -1559,6 +1579,23 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(0.86f, 0.88f, 0.90f, roughness = 0.86f, textureId = concreteTex)
         drawBoxPart(shader, stack, vpMatrix, -2.5f, -3.5f, segZ, 0.95f, 6.8f, 1.2f)
         drawBoxPart(shader, stack, vpMatrix, 2.5f, -3.5f, segZ, 0.95f, 6.8f, 1.2f)
+
+        // Traffic moving underneath flyover along lower Dhaka avenue (y = -5.55f)
+        if (segZ > -60f && index % 2 == 0) {
+            val drift = ((animTime * 5.2f + index * 3.7f) % 10f) - 5f
+            stack.push()
+            stack.translate(-5.4f, -5.55f, segZ + drift)
+            stack.scale(0.92f, 0.92f, 0.92f)
+            if (index % 4 == 0) draw3DBus(shader, stack, vpMatrix) else draw3DCar(shader, stack, vpMatrix, index)
+            stack.pop()
+
+            stack.push()
+            stack.translate(5.4f, -5.55f, segZ - drift * 0.8f)
+            stack.scale(0.90f, 0.90f, 0.90f)
+            draw3DCar(shader, stack, vpMatrix, index + 2)
+            stack.pop()
+        }
+
         val bH = 8.2f + (index % 3) * 3.8f
         val fTexL = textures.getBuildingFacadeVariantTexture(index)
         val fTexR = textures.getBuildingFacadeVariantTexture(index + 1)
@@ -1603,12 +1640,22 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
 
             when (index % 3) {
                 0 -> {
-                    // Authentic white concrete "রাজবাড়ী / RAJBARI" station board + potted plants
+                    // Authentic white concrete "রাজবাড়ী / RAJBARI" station board facing runner camera (+Z)
+                    // with terracotta potted plants lining the platform edge (Ref Image 2 middle!)
                     shader.setMaterial(0.88f, 0.90f, 0.90f, roughness = 0.75f)
-                    drawBoxPart(shader, stack, vpMatrix, -1.5f, 1.25f, 0.8f, 0.24f, 1.2f, 0.24f)
-                    drawBoxPart(shader, stack, vpMatrix, -1.5f, 1.25f, -1.6f, 0.24f, 1.2f, 0.24f)
-                    shader.setMaterial(1f, 1f, 1f, roughness = 0.45f, textureId = textures.getRajbariStationSignTexture())
-                    drawBoxPart(shader, stack, vpMatrix, -1.42f, 2.05f, -0.4f, 0.14f, 1.45f, 2.95f)
+                    drawBoxPart(shader, stack, vpMatrix, -2.65f, 1.25f, -0.4f, 0.24f, 1.2f, 0.24f)
+                    drawBoxPart(shader, stack, vpMatrix, -0.65f, 1.25f, -0.4f, 0.24f, 1.2f, 0.24f)
+                    shader.setMaterial(1f, 1f, 1f, roughness = 0.40f, textureId = textures.getRajbariStationSignTexture())
+                    drawBoxPart(shader, stack, vpMatrix, -1.65f, 2.08f, -0.4f, 2.85f, 1.42f, 0.16f)
+                    // Terracotta potted plants along platform base
+                    if (!isFarLod) {
+                        for (px in floatArrayOf(-2.5f, -1.65f, -0.8f)) {
+                            shader.setMaterial(0.72f, 0.34f, 0.20f, roughness = 0.85f)
+                            stack.push(); stack.translate(px, 0.94f, 0.35f); stack.scale(0.32f, 0.34f, 0.32f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+                            shader.setMaterial(0.16f, 0.56f, 0.20f, roughness = 0.82f)
+                            stack.push(); stack.translate(px, 1.22f, 0.35f); stack.scale(0.46f, 0.36f, 0.46f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                        }
+                    }
                     drawCoconutTree(shader, stack, vpMatrix, -4.6f, -1.8f, -1f, sin(worldZ * 0.15f) * 2f)
                 }
                 1 -> {
@@ -1670,6 +1717,26 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         stack.pop()
     }
 
+    /**
+     * Concrete rural village bridge spanning the right-hand side canal (matching Ref Image 2 bottom!).
+     */
+    fun drawVillageCanalBridge(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldX: Float,
+        worldZ: Float
+    ) {
+        val cTex = textures.getConcreteTexture()
+        shader.setMaterial(0.92f, 0.90f, 0.86f, roughness = 0.80f, textureId = cTex)
+        drawBoxPart(shader, stack, vpMatrix, worldX, 0.72f, worldZ, 9.2f, 0.34f, 2.8f)
+        drawBoxPart(shader, stack, vpMatrix, worldX, 1.16f, worldZ + 1.25f, 9.2f, 0.56f, 0.24f)
+        drawBoxPart(shader, stack, vpMatrix, worldX, 1.16f, worldZ - 1.25f, 9.2f, 0.56f, 0.24f)
+        for (px in floatArrayOf(-3.2f, 0f, 3.2f)) {
+            drawBoxPart(shader, stack, vpMatrix, worldX + px, 0.20f, worldZ, 0.65f, 1.1f, 2.5f)
+        }
+    }
+
     fun release() {
         cube.release()
         sphere.release()
@@ -1677,5 +1744,6 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         wheel.release()
         coinMesh.release()
         cone.release()
+        archedRoof.release()
     }
 }

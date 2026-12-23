@@ -534,6 +534,33 @@ class AdvancedUpgradeAndMultiplayerTest {
     }
 
     @Test
+    fun testMultiCycleSeamlessTransitionsAcrossAllMaps() {
+        // Test 18 consecutive transitions per city (3+ full loops each) ensuring
+        // zero stuck segments, valid history bounds, and finite exit for train sections.
+        for (city in listOf(CityType.DHAKA, CityType.RAJBARI, CityType.BANGLADESHI_VILLAGE, CityType.GAZIPUR)) {
+            val mgr = RunEnvironmentManager(city)
+            val seen = mutableSetOf<RunEnvironmentKind>()
+            var dist = 0f
+            var transitions = 0
+            while (transitions < 18 && dist < 10_000f) {
+                seen.add(mgr.currentKind)
+                // Query overlapping horizon & trailing positions safely (no exceptions, non-null)
+                assertNotNull(mgr.kindAtDistance(dist - 15f))
+                assertNotNull(mgr.kindAtDistance(dist + 60f))
+                assertTrue(mgr.computeUpcomingBlend(dist) in 0f..1f)
+                assertTrue(mgr.computeEntrySettleBlend(dist) in 0f..1f)
+                assertTrue(mgr.getHistoryCount() in 1..5)
+                if (mgr.update(dist, trainsEmpty = true)) {
+                    transitions++
+                }
+                dist += 4.0f
+            }
+            assertEquals("Expected 18 transitions for $city", 18, transitions)
+            assertTrue("Expected multiple distinct environments in $city, saw $seen", seen.size >= 3)
+        }
+    }
+
+    @Test
     fun testMultiplayerSfxWireCodecAndCombatSoundEvents() {
         val encoded = WireCodec.encodeSfx("p1", "knife_hit")
         val decoded = WireCodec.decodeSfx(encoded)
