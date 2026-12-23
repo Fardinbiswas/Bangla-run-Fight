@@ -518,6 +518,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
 
     /**
      * Renders distinct 3D roadside architecture and natural details per city.
+     * Supports [densityScale] (0.25..1.0) for gradual overlapping environment blending
+     * and skips micro-details beyond 56m (LOD culling for mid-range Android FPS).
      */
     fun drawRoadsideProp(
         shader: LitShaderProgram,
@@ -527,124 +529,180 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         worldX: Float,
         worldZ: Float,
         index: Int,
-        animTime: Float
+        animTime: Float,
+        densityScale: Float = 1.0f
     ) {
+        val isFarLod = worldZ < -56f
+        val dScale = densityScale.coerceIn(0.25f, 1.0f)
         stack.push()
         stack.translate(worldX, 0f, worldZ)
         stack.scale(1.12f, 1.12f, 1.12f)
 
         when (city) {
             CityType.DHAKA -> {
-                // Urban textured towers & shops + streetlights
-                val h = 4.6f + (index % 4) * 1.5f
                 val isLeft = worldX < 0f
-                val bOffset = if (isLeft) -2.4f else 2.4f
-                val colors = arrayOf(
-                    floatArrayOf(0.92f, 0.80f, 0.72f),
-                    floatArrayOf(0.76f, 0.82f, 0.92f),
-                    floatArrayOf(0.94f, 0.72f, 0.64f),
-                    floatArrayOf(0.80f, 0.84f, 0.78f)
-                )
-                val c = colors[index % colors.size]
-                val facadeTex = textures.getBuildingFacadeTexture()
-                shader.setMaterial(c[0], c[1], c[2], roughness = 0.62f, textureId = facadeTex)
-                drawBoxPart(shader, stack, vpMatrix, bOffset, h * 0.5f, 0f, 3.6f, h, 4.2f)
-                // Ground-floor shop awning + neon Dhaka signboard
-                shader.setMaterial(0.88f, 0.20f, 0.24f, roughness = 0.48f)
-                drawBoxPart(shader, stack, vpMatrix, bOffset + (if (isLeft) 1.5f else -1.5f), 1.65f, 0f, 0.90f, 0.24f, 3.9f)
-                val signX = bOffset + (if (isLeft) 1.85f else -1.85f)
-                shader.setMaterial(0.0f, 0.88f, 1.0f, roughness = 0.1f, emissiveG = 0.65f, emissiveB = 0.90f)
-                drawBoxPart(shader, stack, vpMatrix, signX, 2.35f, 0f, 0.12f, 0.46f, 2.2f)
-                // Rooftop parapet trim
-                shader.setMaterial(0.28f, 0.30f, 0.36f, roughness = 0.65f)
-                drawBoxPart(shader, stack, vpMatrix, bOffset, h + 0.14f, 0f, 3.72f, 0.28f, 4.32f)
-                // Tall streetlamp near curb
-                shader.setMaterial(0.32f, 0.36f, 0.42f, roughness = 0.35f, metallic = 0.78f)
-                drawBoxPart(shader, stack, vpMatrix, 0f, 2.2f, 0f, 0.11f, 4.4f, 0.11f)
-                val armDir = if (isLeft) 0.55f else -0.55f
-                drawBoxPart(shader, stack, vpMatrix, armDir, 4.35f, 0f, 1.1f, 0.08f, 0.08f)
-                shader.setMaterial(1.0f, 0.92f, 0.62f, roughness = 0.1f, emissiveR = 0.95f, emissiveG = 0.85f, emissiveB = 0.4f)
-                drawBoxPart(shader, stack, vpMatrix, armDir * 1.8f, 4.28f, 0f, 0.30f, 0.12f, 0.20f)
-            }
-            CityType.RAJBARI -> {
-                // Lush rural Bangladeshi greenery, big mango/banyan trees & village houses
-                val isTree = index % 3 != 0
-                if (isTree) {
-                    shader.setMaterial(0.38f, 0.25f, 0.15f, roughness = 0.9f)
+                val sideSign = if (isLeft) -1f else 1f
+                val bOffset = sideSign * 3.1f
+                val h = (5.4f + (index % 4) * 1.9f) * (0.55f + 0.45f * dScale)
+                val facadeTex = textures.getBuildingFacadeVariantTexture(index)
+                val buildingTint = when (index % 4) {
+                    0 -> floatArrayOf(1.0f, 0.98f, 0.94f)
+                    1 -> floatArrayOf(0.90f, 0.95f, 1.0f)
+                    2 -> floatArrayOf(1.0f, 0.92f, 0.88f)
+                    else -> floatArrayOf(0.92f, 0.98f, 0.94f)
+                }
+
+                // Multi-storey Dhaka apartment / office building with textured balconies & shops
+                shader.setMaterial(buildingTint[0], buildingTint[1], buildingTint[2], roughness = 0.68f, textureId = facadeTex)
+                drawBoxPart(shader, stack, vpMatrix, bOffset, h * 0.5f, 0f, 4.4f, h, 5.2f)
+
+                // Rooftop parapet trim + concrete water tank (classic Dhaka skyline detail)
+                val concreteTex = textures.getConcreteTexture()
+                shader.setMaterial(0.76f, 0.78f, 0.82f, roughness = 0.78f, textureId = concreteTex)
+                drawBoxPart(shader, stack, vpMatrix, bOffset, h + 0.18f, 0f, 4.55f, 0.36f, 5.35f)
+                if (!isFarLod && index % 2 == 0) {
+                    shader.setMaterial(0.18f, 0.42f, 0.66f, roughness = 0.42f)
                     stack.push()
-                    stack.translate(0f, 1.4f, 0f)
-                    stack.scale(0.36f, 2.8f, 0.36f)
+                    stack.translate(bOffset + sideSign * 0.6f, h + 0.75f, -0.6f)
+                    stack.scale(0.95f, 0.95f, 0.95f)
                     cylinder.draw(shader, stack, vpMatrix)
                     stack.pop()
-                    shader.setMaterial(0.14f, 0.50f, 0.18f, roughness = 0.82f)
-                    stack.push()
-                    stack.translate(0f, 3.1f, 0f)
-                    stack.scale(2.1f, 1.75f, 2.1f)
-                    sphere.draw(shader, stack, vpMatrix)
-                    stack.pop()
-                    shader.setMaterial(0.22f, 0.62f, 0.22f, roughness = 0.80f)
-                    stack.push()
-                    stack.translate(0.4f, 3.6f, 0.3f)
-                    stack.scale(1.35f, 1.25f, 1.35f)
-                    sphere.draw(shader, stack, vpMatrix)
-                    stack.pop()
-                } else {
-                    // Bangladeshi village tin-roof cottage with warm lit window
-                    val isLeft = worldX < 0f
-                    val bx = if (isLeft) -1.8f else 1.8f
-                    shader.setMaterial(0.84f, 0.78f, 0.66f, roughness = 0.85f)
-                    drawBoxPart(shader, stack, vpMatrix, bx, 1.0f, 0f, 2.6f, 2.0f, 3.0f)
-                    shader.setMaterial(1.0f, 0.86f, 0.42f, roughness = 0.2f, emissiveR = 0.55f, emissiveG = 0.42f)
-                    drawBoxPart(shader, stack, vpMatrix, bx + (if (isLeft) 1.32f else -1.32f), 1.1f, 0f, 0.05f, 0.55f, 0.65f)
-                    shader.setMaterial(0.68f, 0.24f, 0.18f, roughness = 0.55f, metallic = 0.35f)
-                    stack.push()
-                    stack.translate(bx, 2.45f, 0f)
-                    stack.scale(3.1f, 1.0f, 3.3f)
-                    cone.draw(shader, stack, vpMatrix)
-                    stack.pop()
+                }
+
+                // Projecting 3D concrete balcony ledges (LOD skipped far away)
+                if (!isFarLod && h > 4.5f) {
+                    shader.setMaterial(0.84f, 0.82f, 0.78f, roughness = 0.72f)
+                    val faceX = bOffset - sideSign * 2.28f
+                    var fy = 2.8f
+                    while (fy < h - 0.8f) {
+                        drawBoxPart(shader, stack, vpMatrix, faceX, fy, 0f, 0.36f, 0.14f, 4.6f)
+                        fy += 1.65f
+                    }
+                }
+
+                // Ground-floor Bangladeshi shop awning
+                val awningCols = arrayOf(
+                    floatArrayOf(0.86f, 0.18f, 0.22f),
+                    floatArrayOf(0.08f, 0.52f, 0.28f),
+                    floatArrayOf(0.12f, 0.42f, 0.78f),
+                    floatArrayOf(0.92f, 0.56f, 0.10f)
+                )
+                val ac = awningCols[index % awningCols.size]
+                shader.setMaterial(ac[0], ac[1], ac[2], roughness = 0.50f)
+                drawBoxPart(shader, stack, vpMatrix, bOffset - sideSign * 2.35f, 1.75f, 0f, 1.1f, 0.22f, 4.8f)
+
+                // Lush green Dhaka sidewalk shade tree
+                if (!isFarLod || index % 2 == 0) {
+                    drawUrbanShadeTree(shader, stack, vpMatrix, sideSign * 0.35f, 2.0f, sin(animTime * 1.4f + index) * 1.8f)
+                }
+
+                // Iconic "ঢাকা মেট্রো রেল" billboard (Ref Image 1) & "ঢাকা / Dhaka ↑" sign (Ref Image 2)
+                if (isLeft && index % 6 == 0) {
+                    drawMetroBillboard(shader, stack, vpMatrix, -0.55f, -1.6f)
+                } else if (isLeft && index % 6 == 3 && !isFarLod) {
+                    drawDhakaHighwaySign(shader, stack, vpMatrix, -0.25f, -1.2f)
+                }
+
+                // Galvanized streetlight near black-and-white curb
+                shader.setMaterial(0.36f, 0.40f, 0.46f, roughness = 0.34f, metallic = 0.78f)
+                drawBoxPart(shader, stack, vpMatrix, -sideSign * 0.45f, 2.35f, 0f, 0.10f, 4.7f, 0.10f)
+                val armDir = -sideSign * 0.52f
+                drawBoxPart(shader, stack, vpMatrix, -sideSign * 0.45f + armDir, 4.65f, 0f, 1.05f, 0.08f, 0.08f)
+                shader.setMaterial(1.0f, 0.96f, 0.78f, roughness = 0.1f, emissiveR = 0.92f, emissiveG = 0.85f, emissiveB = 0.5f)
+                drawBoxPart(shader, stack, vpMatrix, -sideSign * 0.45f + armDir * 1.75f, 4.58f, 0f, 0.28f, 0.10f, 0.18f)
+            }
+            CityType.RAJBARI -> {
+                // Lush semi-rural Rajbari road: mango/banyan trees, coconut palms & tin-roof cottages
+                val isLeft = worldX < 0f
+                val sideSign = if (isLeft) -1f else 1f
+                val sway = sin(animTime * 1.5f + index * 0.7f) * 2.5f
+                when (index % 4) {
+                    0 -> {
+                        drawCoconutTree(shader, stack, vpMatrix, sideSign * 0.6f, 0f, sideSign, sway)
+                        if (!isFarLod) drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 0.2f, 1.6f)
+                    }
+                    1 -> {
+                        drawTinRoofHouse(shader, stack, vpMatrix, sideSign * 2.6f, 0f, isLeft)
+                        drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 0.3f, 0.9f)
+                    }
+                    2 -> {
+                        // Large leafy mango/banyan shade tree
+                        shader.setMaterial(0.38f, 0.25f, 0.15f, roughness = 0.9f)
+                        stack.push(); stack.translate(sideSign * 0.4f, 1.5f, 0f); stack.scale(0.38f, 3.0f, 0.38f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+                        shader.setMaterial(0.14f, 0.52f, 0.18f, roughness = 0.80f)
+                        stack.push(); stack.translate(sideSign * 0.4f, 3.4f, 0f); stack.scale(2.5f, 1.9f, 2.5f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                        shader.setMaterial(0.24f, 0.66f, 0.22f, roughness = 0.78f)
+                        stack.push(); stack.translate(sideSign * 0.8f, 4.0f, 0.4f); stack.scale(1.5f, 1.35f, 1.5f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                    }
+                    else -> {
+                        drawBananaTree(shader, stack, vpMatrix, sideSign * 0.9f, 0f, sway)
+                        if (!isFarLod) drawMarigoldFlowerBed(shader, stack, vpMatrix, sideSign * 0.15f, 1.8f)
+                    }
                 }
             }
             CityType.GAZIPUR -> {
-                // Industrial factories, brick kiln chimneys & roadside trees
+                // Industrial factories, textured warehouses, brick kiln chimneys & roadside trees
                 val isLeft = worldX < 0f
-                val bx = if (isLeft) -2.4f else 2.4f
+                val bx = if (isLeft) -2.8f else 2.8f
                 if (index % 2 == 0) {
-                    shader.setMaterial(0.46f, 0.50f, 0.54f, roughness = 0.72f)
-                    drawBoxPart(shader, stack, vpMatrix, bx, 1.8f, 0f, 3.8f, 3.6f, 4.4f)
-                    shader.setMaterial(0.88f, 0.52f, 0.12f, roughness = 0.5f)
-                    drawBoxPart(shader, stack, vpMatrix, bx, 3.65f, 0f, 3.9f, 0.25f, 4.5f)
-                    // Tall brick chimney
+                    val cTex = textures.getConcreteTexture()
+                    shader.setMaterial(0.58f, 0.60f, 0.62f, roughness = 0.76f, textureId = cTex)
+                    drawBoxPart(shader, stack, vpMatrix, bx, 2.0f, 0f, 4.2f, 4.0f, 4.8f)
+                    shader.setMaterial(0.88f, 0.52f, 0.12f, roughness = 0.48f)
+                    drawBoxPart(shader, stack, vpMatrix, bx, 4.05f, 0f, 4.3f, 0.28f, 4.9f)
                     shader.setMaterial(0.58f, 0.26f, 0.18f, roughness = 0.85f)
-                    stack.push()
-                    stack.translate(bx, 4.6f, -1.2f)
-                    stack.scale(0.65f, 4.2f, 0.65f)
-                    cylinder.draw(shader, stack, vpMatrix)
-                    stack.pop()
-                    // Rising smoke puff
-                    val drift = sin(animTime * 2f + index) * 0.35f
-                    shader.setMaterial(0.82f, 0.84f, 0.86f, a = 0.55f, roughness = 0.95f)
-                    stack.push()
-                    stack.translate(bx + drift, 7.1f, -1.2f)
-                    stack.scale(1.1f, 0.85f, 1.1f)
-                    sphere.draw(shader, stack, vpMatrix)
-                    stack.pop()
+                    stack.push(); stack.translate(bx, 5.2f, -1.2f); stack.scale(0.70f, 4.8f, 0.70f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+                    if (!isFarLod) {
+                        val drift = sin(animTime * 2f + index) * 0.35f
+                        shader.setMaterial(0.86f, 0.88f, 0.90f, a = 0.55f, roughness = 0.95f)
+                        stack.push(); stack.translate(bx + drift, 8.0f, -1.2f); stack.scale(1.2f, 0.9f, 1.2f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                    }
                 } else {
-                    // Roadside tree + orange industrial safety bollard
-                    shader.setMaterial(0.36f, 0.24f, 0.16f, roughness = 0.9f)
-                    drawBoxPart(shader, stack, vpMatrix, 0f, 1.1f, 0f, 0.28f, 2.2f, 0.28f)
-                    shader.setMaterial(0.18f, 0.46f, 0.20f, roughness = 0.82f)
-                    stack.push()
-                    stack.translate(0f, 2.4f, 0f)
-                    stack.scale(1.6f, 1.5f, 1.6f)
-                    sphere.draw(shader, stack, vpMatrix)
-                    stack.pop()
+                    drawUrbanShadeTree(shader, stack, vpMatrix, if (isLeft) -0.4f else 0.4f, 0f, sin(animTime * 1.5f + index) * 2f)
                 }
             }
             CityType.BANGLADESHI_VILLAGE -> {
-                drawVillageRoadsideProp(shader, stack, vpMatrix, worldX, index, animTime, datePalmOnly = false, paddyMode = false)
+                drawVillageRoadsideProp(shader, stack, vpMatrix, worldX, index, animTime, datePalmOnly = false, paddyMode = false, isFarLod = isFarLod)
             }
         }
         stack.pop()
+    }
+
+    private fun drawUrbanShadeTree(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, sway: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.36f, 0.24f, 0.15f, roughness = 0.92f)
+        stack.push(); stack.translate(0f, 1.35f, 0f); stack.scale(0.28f, 2.7f, 0.28f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, 2.85f, 0f); stack.rotate(sway, 0f, 0f, 1f)
+        shader.setMaterial(0.14f, 0.52f, 0.18f, roughness = 0.80f)
+        stack.push(); stack.scale(1.9f, 1.55f, 1.9f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        shader.setMaterial(0.24f, 0.68f, 0.22f, roughness = 0.78f)
+        stack.push(); stack.translate(0.42f, 0.42f, 0.3f); stack.scale(1.25f, 1.1f, 1.25f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+        stack.pop()
+    }
+
+    private fun drawMetroBillboard(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
+        val bbTex = textures.getMetroBillboardTexture()
+        // Steel twin mounting posts
+        shader.setMaterial(0.32f, 0.36f, 0.40f, roughness = 0.4f, metallic = 0.75f)
+        drawBoxPart(shader, stack, vpMatrix, x - 0.8f, 1.6f, z, 0.14f, 3.2f, 0.14f)
+        drawBoxPart(shader, stack, vpMatrix, x + 0.8f, 1.6f, z, 0.14f, 3.2f, 0.14f)
+        // Outer white frame backing
+        shader.setMaterial(0.92f, 0.94f, 0.94f, roughness = 0.5f)
+        drawBoxPart(shader, stack, vpMatrix, x, 4.15f, z, 2.55f, 3.15f, 0.16f)
+        // Crisp Bengali "ঢাকা মেট্রো রেল" textured billboard face (+Z facing runner camera)
+        shader.setMaterial(1f, 1f, 1f, roughness = 0.35f, emissiveR = 0.12f, emissiveG = 0.14f, emissiveB = 0.12f, textureId = bbTex)
+        drawBoxPart(shader, stack, vpMatrix, x, 4.15f, z + 0.10f, 2.42f, 3.00f, 0.04f)
+    }
+
+    private fun drawDhakaHighwaySign(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
+        val signTex = textures.getDhakaHighwaySignTexture()
+        shader.setMaterial(0.55f, 0.58f, 0.62f, roughness = 0.32f, metallic = 0.82f)
+        drawBoxPart(shader, stack, vpMatrix, x - 0.9f, 1.6f, z, 0.12f, 3.2f, 0.12f)
+        drawBoxPart(shader, stack, vpMatrix, x + 0.9f, 1.6f, z, 0.12f, 3.2f, 0.12f)
+        shader.setMaterial(1f, 1f, 1f, roughness = 0.28f, emissiveR = 0.06f, emissiveG = 0.16f, emissiveB = 0.08f, textureId = signTex)
+        drawBoxPart(shader, stack, vpMatrix, x, 2.85f, z + 0.08f, 2.65f, 1.32f, 0.08f)
     }
 
     fun drawVillageRoadsideProp(
@@ -655,54 +713,117 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         index: Int,
         animTime: Float,
         datePalmOnly: Boolean,
-        paddyMode: Boolean
+        paddyMode: Boolean,
+        isFarLod: Boolean = false
     ) {
         val isLeft = worldX < 0f
         val sideSign = if (isLeft) -1f else 1f
-        val sway = sin(animTime * 1.8f + index * 0.7f) * 3.5f
+        val sway = sin(animTime * 1.8f + index * 0.7f) * 3.2f
 
         stack.push()
         stack.translate(worldX, 0f, 0f)
 
+        // Continuous rustic wooden/bamboo post-and-rail fence hugging BOTH sides of dirt path (Ref Image 2 bottom!)
+        drawWoodenVillageFence(shader, stack, vpMatrix, -sideSign * 0.42f)
+        if (!isFarLod && index % 2 == 0) {
+            drawMarigoldFlowerBed(shader, stack, vpMatrix, sideSign * 0.35f, 2.2f)
+        }
+
         if (datePalmOnly) {
-            // Iconic Bangladeshi Date Palm Road: graceful ringed date palms lining BOTH sides
-            drawDatePalmTree(shader, stack, vpMatrix, sideSign * 0.25f, 0f, sideSign, sway)
-            if (index % 2 == 0) {
-                drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 1.6f, 1.2f)
-                drawBananaTree(shader, stack, vpMatrix, sideSign * 2.8f, -1.6f, sway)
+            drawDatePalmTree(shader, stack, vpMatrix, sideSign * 0.85f, 0f, sideSign, sway)
+            if (!isFarLod && index % 2 == 0) {
+                drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 1.8f, 1.2f)
+                drawBananaTree(shader, stack, vpMatrix, sideSign * 2.9f, -1.6f, sway)
             }
             stack.pop()
             return
         }
 
         if (paddyMode) {
-            // Open green paddy fields, narrow irrigation canals & scattered distant rural huts/palms
             val waterTex = textures.getWaterTexture()
-            shader.setMaterial(0.65f, 0.86f, 0.92f, roughness = 0.14f, metallic = 0.3f, textureId = waterTex)
-            drawBoxPart(shader, stack, vpMatrix, sideSign * 0.55f, 0.02f, 0f, 1.1f, 0.04f, 11.8f) // irrigation canal
+            shader.setMaterial(0.65f, 0.88f, 0.94f, roughness = 0.12f, metallic = 0.35f, textureId = waterTex)
+            drawBoxPart(shader, stack, vpMatrix, sideSign * 1.35f, 0.02f, 0f, 1.6f, 0.04f, 11.8f)
             if (index % 3 == 0) {
-                drawTallPalmTree(shader, stack, vpMatrix, sideSign * 5.2f, 0f, sway)
+                drawCoconutTree(shader, stack, vpMatrix, sideSign * 4.8f, 0f, sideSign, sway)
             } else if (index % 3 == 1) {
-                drawMudHouse(shader, stack, vpMatrix, sideSign * 7.8f, 0f, isLeft)
+                drawTinRoofHouse(shader, stack, vpMatrix, sideSign * 6.8f, 0f, isLeft)
+                drawHaystack(shader, stack, vpMatrix, sideSign * 5.2f, -3.2f)
             } else {
-                drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 1.4f, 0f)
+                drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 1.6f, 0f)
             }
             stack.pop()
             return
         }
 
-        // Classic Bangladeshi Village mix: coconut trees, banana trees, bamboo groves, mud houses, tin-roof houses, tea shop & pond
-        when (index % 8) {
-            0 -> drawCoconutTree(shader, stack, vpMatrix, sideSign * 0.6f, 0f, sideSign, sway)
-            1 -> drawMudHouse(shader, stack, vpMatrix, sideSign * 2.6f, 0f, isLeft)
-            2 -> drawBambooGrove(shader, stack, vpMatrix, sideSign * 1.2f, 0f, sway)
-            3 -> drawTinRoofHouse(shader, stack, vpMatrix, sideSign * 2.8f, 0f, isLeft)
-            4 -> drawDatePalmTree(shader, stack, vpMatrix, sideSign * 0.45f, 0f, sideSign, sway)
-            5 -> drawBananaTree(shader, stack, vpMatrix, sideSign * 0.9f, 0f, sway)
-            6 -> drawVillageTeaShop(shader, stack, vpMatrix, sideSign * 2.2f, 0f, isLeft)
-            else -> drawVillagePond(shader, stack, vpMatrix, sideSign * 3.8f, 0f)
+        // Authentic Bangladeshi Village mix (matching Ref Image 2 bottom):
+        // left: tin-roof cottage + haystack + banana trees + coconut palms
+        // right: shimmering side canal/riverbank + moored Nouka boat + lush vegetation
+        if (!isLeft && index % 3 == 1) {
+            val waterTex = textures.getWaterTexture()
+            shader.setMaterial(0.82f, 0.94f, 1.0f, roughness = 0.10f, metallic = 0.48f, textureId = waterTex)
+            drawBoxPart(shader, stack, vpMatrix, 4.8f, -0.04f, 0f, 7.6f, 0.06f, 12.2f)
+            if (!isFarLod) {
+                drawSideCanalBoat(shader, stack, vpMatrix, 4.4f, 0.8f, animTime + index)
+            }
+            drawCoconutTree(shader, stack, vpMatrix, 8.8f, -2.0f, 1f, sway)
+        } else {
+            when (index % 6) {
+                0 -> {
+                    drawTinRoofHouse(shader, stack, vpMatrix, sideSign * 2.9f, 0f, isLeft)
+                    drawHaystack(shader, stack, vpMatrix, sideSign * 2.3f, -3.6f)
+                    drawBananaTree(shader, stack, vpMatrix, sideSign * 1.15f, 2.2f, sway)
+                }
+                1 -> drawCoconutTree(shader, stack, vpMatrix, sideSign * 1.2f, 0f, sideSign, sway)
+                2 -> drawMudHouse(shader, stack, vpMatrix, sideSign * 3.0f, 0f, isLeft)
+                3 -> drawBambooGrove(shader, stack, vpMatrix, sideSign * 1.8f, 0f, sway)
+                4 -> {
+                    drawDatePalmTree(shader, stack, vpMatrix, sideSign * 0.95f, 0f, sideSign, sway)
+                    drawBananaTree(shader, stack, vpMatrix, sideSign * 2.4f, -2.5f, sway)
+                }
+                else -> drawVillageTeaShop(shader, stack, vpMatrix, sideSign * 2.6f, 0f, isLeft)
+            }
         }
-        drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * -0.1f, 2.2f)
+        drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 0.25f, 1.8f)
+        stack.pop()
+    }
+
+    private fun drawWoodenVillageFence(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float) {
+        shader.setMaterial(0.46f, 0.34f, 0.22f, roughness = 0.90f)
+        for (pz in floatArrayOf(-4.5f, -1.5f, 1.5f, 4.5f)) {
+            drawBoxPart(shader, stack, vpMatrix, x, 0.42f, pz, 0.14f, 0.84f, 0.14f)
+        }
+        shader.setMaterial(0.56f, 0.42f, 0.26f, roughness = 0.88f)
+        drawBoxPart(shader, stack, vpMatrix, x, 0.64f, 0f, 0.08f, 0.09f, 12.0f)
+        drawBoxPart(shader, stack, vpMatrix, x, 0.36f, 0f, 0.08f, 0.09f, 12.0f)
+    }
+
+    private fun drawMarigoldFlowerBed(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
+        shader.setMaterial(0.18f, 0.56f, 0.16f, roughness = 0.88f)
+        stack.push(); stack.translate(x, 0.18f, z); stack.scale(0.85f, 0.34f, 2.2f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        for (fz in floatArrayOf(-0.6f, 0f, 0.6f)) {
+            shader.setMaterial(if (fz == 0f) 1.0f else 0.96f, if (fz == 0f) 0.46f else 0.72f, 0.06f, roughness = 0.65f)
+            stack.push(); stack.translate(x + (if (fz > 0f) 0.15f else -0.10f), 0.34f, z + fz); stack.scale(0.24f, 0.20f, 0.24f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        }
+    }
+
+    private fun drawHaystack(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.84f, 0.66f, 0.26f, roughness = 0.96f)
+        stack.push(); stack.translate(0f, 0.65f, 0f); stack.scale(1.9f, 1.3f, 1.9f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, 1.55f, 0f); stack.scale(1.75f, 1.6f, 1.75f); cone.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawSideCanalBoat(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, x: Float, z: Float, animTime: Float) {
+        val bob = sin(animTime * 2.2f) * 0.04f
+        stack.push()
+        stack.translate(x, 0.08f + bob, z)
+        stack.rotate(18f, 0f, 1f, 0f)
+        shader.setMaterial(0.36f, 0.20f, 0.10f, roughness = 0.78f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.12f, 0f, 0.92f, 0.28f, 3.2f)
+        shader.setMaterial(0.80f, 0.64f, 0.34f, roughness = 0.82f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0f, 0.82f, 0.44f, 1.35f)
         stack.pop()
     }
 
@@ -847,9 +968,9 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(0.14f, 0.44f, 0.58f, roughness = 0.7f)
         drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.52f else -1.52f, 1.1f, -0.7f, 0.06f, 0.62f, 0.58f)
         drawBoxPart(shader, stack, vpMatrix, if (isLeft) 1.52f else -1.52f, 1.1f, 0.7f, 0.06f, 0.62f, 0.58f)
-        // Corrugated steel tin roof (shiny metallic sheen!)
-        shader.setMaterial(0.68f, 0.72f, 0.78f, roughness = 0.34f, metallic = 0.78f)
-        stack.push(); stack.translate(0f, 2.55f, 0f); stack.scale(3.5f, 0.95f, 3.9f); cone.draw(shader, stack, vpMatrix); stack.pop()
+        // Weathered corrugated steel tin roof with realistic zinc sheen & rust patches
+        shader.setMaterial(1.0f, 0.98f, 0.96f, roughness = 0.42f, metallic = 0.68f, textureId = textures.getTinRoofTexture())
+        stack.push(); stack.translate(0f, 2.55f, 0f); stack.scale(3.55f, 0.98f, 3.95f); cone.draw(shader, stack, vpMatrix); stack.pop()
         stack.pop()
     }
 
@@ -937,25 +1058,32 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         val bob = sin(animTime * 2.5f + worldX) * 0.08f
         stack.push()
         stack.translate(worldX, -1.42f + bob, worldZ)
-        shader.setMaterial(0.36f, 0.20f, 0.10f, roughness = 0.75f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.15f, 0f, 3.2f, 0.35f, 0.95f)
-        // Curved Bangladeshi Nouka bamboo canopy
-        shader.setMaterial(0.82f, 0.66f, 0.36f, roughness = 0.8f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.55f, 0f, 1.5f, 0.55f, 0.85f)
+        // Traditional pointed wooden Bangladeshi Nouka hull
+        shader.setMaterial(0.36f, 0.20f, 0.10f, roughness = 0.76f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.15f, 0f, 3.4f, 0.36f, 0.98f)
+        stack.push(); stack.translate(-1.95f, 0.30f, 0f); stack.rotate(-22f, 0f, 0f, 1f); stack.scale(1.0f, 0.22f, 0.52f); cube.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(1.95f, 0.30f, 0f); stack.rotate(22f, 0f, 0f, 1f); stack.scale(1.0f, 0.22f, 0.52f); cube.draw(shader, stack, vpMatrix); stack.pop()
+        // Curved woven bamboo canopy
+        shader.setMaterial(0.84f, 0.68f, 0.38f, roughness = 0.82f)
+        stack.push(); stack.translate(0f, 0.48f, 0f); stack.scale(1.75f, 0.72f, 0.98f); sphere.draw(shader, stack, vpMatrix); stack.pop()
         stack.pop()
     }
 
     fun drawRailwayTracks(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray, segZ: Float, laneSpacing: Float) {
-        // Wooden sleepers & dual steel rails along all 3 lanes
+        // Authentic crushed-granite railway ballast bed underneath sleepers
+        shader.setMaterial(0.95f, 0.92f, 0.88f, roughness = 0.96f, textureId = textures.getRailBallastTexture())
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.005f, segZ, laneSpacing * 3.25f, 0.02f, 12.1f)
+        // Dark creosote wooden sleepers
         shader.setMaterial(0.32f, 0.22f, 0.14f, roughness = 0.94f)
         for (szOff in -5..5) {
-            drawBoxPart(shader, stack, vpMatrix, 0f, 0.02f, segZ + szOff * 1.08f, laneSpacing * 3.1f, 0.04f, 0.22f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0.022f, segZ + szOff * 1.08f, laneSpacing * 3.1f, 0.045f, 0.24f)
         }
-        shader.setMaterial(0.68f, 0.72f, 0.76f, roughness = 0.25f, metallic = 0.88f)
+        // Gleaming brushed steel rails along all 3 lanes
+        shader.setMaterial(0.76f, 0.80f, 0.84f, roughness = 0.20f, metallic = 0.92f)
         for (lane in -1..1) {
             val lx = lane * laneSpacing
-            drawBoxPart(shader, stack, vpMatrix, lx - 0.68f, 0.06f, segZ, 0.10f, 0.08f, 12.1f)
-            drawBoxPart(shader, stack, vpMatrix, lx + 0.68f, 0.06f, segZ, 0.10f, 0.08f, 12.1f)
+            drawBoxPart(shader, stack, vpMatrix, lx - 0.68f, 0.068f, segZ, 0.10f, 0.085f, 12.1f)
+            drawBoxPart(shader, stack, vpMatrix, lx + 0.68f, 0.068f, segZ, 0.10f, 0.085f, 12.1f)
         }
     }
 
@@ -997,51 +1125,75 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             drawWheelWithRim(shader, stack, vpMatrix, worldX + 0.78f, 0.24f, wz, 0.48f)
         }
 
-        // Main steel carriage body
+        // Main steel carriage body (authentic Bangladesh Railway livery!)
         val hullH = roofWorldY - 0.26f
         val hullCenterY = 0.26f + hullH * 0.5f
-        shader.setMaterial(bodyR, bodyG, bodyB, roughness = 0.36f, metallic = 0.32f)
-        drawBoxPart(shader, stack, vpMatrix, worldX, hullCenterY, bodyCenterZ, 1.98f, hullH, bodyLen)
-
-        // Decorative side livery stripe
-        shader.setMaterial(stripeR, stripeG, stripeB, roughness = 0.42f, metallic = 0.25f)
-        drawBoxPart(shader, stack, vpMatrix, worldX, 1.05f, bodyCenterZ, 2.02f, 0.26f, bodyLen + 0.02f)
-
-        // Flat runnable corrugated roof deck
-        shader.setMaterial(0.68f, 0.70f, 0.74f, roughness = 0.52f, metallic = 0.42f)
-        drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY - 0.06f, bodyCenterZ, 1.92f, 0.14f, bodyLen + 0.04f)
-        // Subtle safety rail strips along roof edges for crisp portrait visibility
-        shader.setMaterial(1.0f, 0.80f, 0.14f, roughness = 0.42f)
-        drawBoxPart(shader, stack, vpMatrix, worldX - 0.90f, roofWorldY + 0.02f, bodyCenterZ, 0.08f, 0.05f, bodyLen)
-        drawBoxPart(shader, stack, vpMatrix, worldX + 0.90f, roofWorldY + 0.02f, bodyCenterZ, 0.08f, 0.05f, bodyLen)
-
-        // Passenger windows (skipped for solid freight boxcars)
-        if (carriage.kind != TrainKind.FREIGHT) {
-            val winCount = (bodyLen / 2.0f).toInt().coerceIn(2, 6)
-            shader.setMaterial(0.16f, 0.28f, 0.42f, roughness = 0.12f, metallic = 0.72f)
-            for (wi in 0 until winCount) {
-                val wz = wzBack + 1.1f + wi * ((bodyLen - 2.2f) / (winCount - 1).coerceAtLeast(1))
-                drawBoxPart(shader, stack, vpMatrix, worldX - 1.00f, 1.62f, wz, 0.04f, 0.52f, 0.92f)
-                drawBoxPart(shader, stack, vpMatrix, worldX + 1.00f, 1.62f, wz, 0.04f, 0.52f, 0.92f)
-            }
+        if (carriage.isLocomotive) {
+            // Classic Bangladesh Railway forest green & golden-yellow diesel locomotive (Ref Image 2 middle!)
+            shader.setMaterial(0.08f, 0.42f, 0.24f, roughness = 0.36f, metallic = 0.32f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, hullCenterY, bodyCenterZ, 2.02f, hullH, bodyLen)
+            shader.setMaterial(0.95f, 0.78f, 0.18f, roughness = 0.38f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 1.08f, bodyCenterZ, 2.06f, 0.42f, bodyLen + 0.02f)
+        } else {
+            shader.setMaterial(bodyR, bodyG, bodyB, roughness = 0.36f, metallic = 0.32f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, hullCenterY, bodyCenterZ, 1.98f, hullH, bodyLen)
+            // Decorative side livery stripe
+            shader.setMaterial(stripeR, stripeG, stripeB, roughness = 0.42f, metallic = 0.25f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 1.05f, bodyCenterZ, 2.02f, 0.28f, bodyLen + 0.02f)
         }
 
-        // Locomotive cab windshield & blazing dual headlights (+ warning beacon on incoming trains!)
+        // Completely FLAT, SMOOTH, SEAMLESS ribbed metallic roof deck (ZERO obstacles!)
+        // Textured with silver-grey ribs, flush hatch plates & green/red BR edge stripes (Ref Images 1 & 2)
+        val roofTex = textures.getTrainRoofTexture()
+        shader.setMaterial(1.0f, 1.0f, 1.0f, roughness = 0.38f, metallic = 0.54f, textureId = roofTex)
+        drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY - 0.06f, bodyCenterZ, 1.98f, 0.14f, bodyLen + 0.14f)
+
+        // Seamless flexible dark rubber gangway / vestibule coupling bridging coaches with zero visible gap
+        if (!carriage.isLocomotive) {
+            shader.setMaterial(0.18f, 0.20f, 0.22f, roughness = 0.85f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, hullCenterY - 0.02f, wzBack - 0.04f, 1.48f, hullH - 0.08f, 0.30f)
+        }
+
+        // Passenger windows with dark reflective glass & vestibule end doors
+        if (carriage.kind != TrainKind.FREIGHT) {
+            val winCount = (bodyLen / 2.0f).toInt().coerceIn(2, 6)
+            shader.setMaterial(0.14f, 0.26f, 0.40f, roughness = 0.08f, metallic = 0.82f)
+            for (wi in 0 until winCount) {
+                val wz = wzBack + 1.1f + wi * ((bodyLen - 2.2f) / (winCount - 1).coerceAtLeast(1))
+                drawBoxPart(shader, stack, vpMatrix, worldX - 1.01f, 1.62f, wz, 0.04f, 0.54f, 0.94f)
+                drawBoxPart(shader, stack, vpMatrix, worldX + 1.01f, 1.62f, wz, 0.04f, 0.54f, 0.94f)
+            }
+            // Doors at coach ends
+            shader.setMaterial(0.24f, 0.26f, 0.28f, roughness = 0.4f, metallic = 0.5f)
+            drawBoxPart(shader, stack, vpMatrix, worldX - 1.01f, 1.24f, wzBack + 0.55f, 0.05f, 1.42f, 0.56f)
+            drawBoxPart(shader, stack, vpMatrix, worldX + 1.01f, 1.24f, wzBack + 0.55f, 0.05f, 1.42f, 0.56f)
+        }
+
+        // Locomotive front nose: crimson red apron, yellow cowcatcher, BR emblem, twin headlights (NEVER obstructing roof!)
         if (carriage.isLocomotive) {
             val frontFaceZ = if (carriage.movement == TrainMovement.INCOMING || carriage.movement == TrainMovement.STATION_ARRIVE) bodyFront else wzBack
             val faceDir = if (frontFaceZ == bodyFront) 1f else -1f
-            shader.setMaterial(0.14f, 0.24f, 0.34f, roughness = 0.10f, metallic = 0.85f)
-            drawBoxPart(shader, stack, vpMatrix, worldX, 1.72f, frontFaceZ + faceDir * 0.03f, 1.54f, 0.58f, 0.06f)
-            val blink = 0.75f + 0.25f * sin(animTime * 14f)
-            shader.setMaterial(1.0f, 0.94f, 0.62f, roughness = 0.08f, emissiveR = 1.0f * blink, emissiveG = 0.88f * blink, emissiveB = 0.45f)
-            drawBoxPart(shader, stack, vpMatrix, worldX - 0.58f, 0.95f, frontFaceZ + faceDir * 0.05f, 0.28f, 0.22f, 0.08f)
-            drawBoxPart(shader, stack, vpMatrix, worldX + 0.58f, 0.95f, frontFaceZ + faceDir * 0.05f, 0.28f, 0.22f, 0.08f)
-            // Rooftop warning beacon
-            shader.setMaterial(1.0f, 0.38f, 0.06f, roughness = 0.1f, emissiveR = 1.0f * blink, emissiveG = 0.32f * blink)
-            stack.push(); stack.translate(worldX, roofWorldY + 0.16f, frontFaceZ - faceDir * 0.75f); stack.scale(0.28f, 0.22f, 0.28f); sphere.draw(shader, stack, vpMatrix); stack.pop()
-            // Cowcatcher steel nose
-            shader.setMaterial(0.95f, 0.72f, 0.10f, roughness = 0.42f, metallic = 0.55f)
-            drawBoxPart(shader, stack, vpMatrix, worldX, 0.42f, frontFaceZ + faceDir * 0.18f, 1.88f, 0.36f, 0.36f)
+            // Split cab windshield
+            shader.setMaterial(0.12f, 0.22f, 0.34f, roughness = 0.08f, metallic = 0.88f)
+            drawBoxPart(shader, stack, vpMatrix, worldX - 0.40f, 1.78f, frontFaceZ + faceDir * 0.03f, 0.68f, 0.52f, 0.06f)
+            drawBoxPart(shader, stack, vpMatrix, worldX + 0.40f, 1.78f, frontFaceZ + faceDir * 0.03f, 0.68f, 0.52f, 0.06f)
+            // Classic crimson red locomotive nose lower apron + yellow V band
+            shader.setMaterial(0.84f, 0.14f, 0.16f, roughness = 0.38f, metallic = 0.22f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 0.56f, frontFaceZ + faceDir * 0.10f, 1.96f, 0.62f, 0.24f)
+            // Circular BR crest emblem on front nose
+            shader.setMaterial(0.06f, 0.56f, 0.28f, roughness = 0.25f)
+            stack.push(); stack.translate(worldX, 1.12f, frontFaceZ + faceDir * 0.08f); stack.scale(0.36f, 0.36f, 0.08f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            shader.setMaterial(0.95f, 0.16f, 0.18f, roughness = 0.25f)
+            stack.push(); stack.translate(worldX, 1.12f, frontFaceZ + faceDir * 0.10f); stack.scale(0.20f, 0.20f, 0.08f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            // Twin bright headlights + brow lamp (flush on front face, NOT on top of roof)
+            val blink = 0.82f + 0.18f * sin(animTime * 10f)
+            shader.setMaterial(1.0f, 0.96f, 0.68f, roughness = 0.08f, emissiveR = 1.0f * blink, emissiveG = 0.90f * blink, emissiveB = 0.48f)
+            drawBoxPart(shader, stack, vpMatrix, worldX - 0.58f, 0.95f, frontFaceZ + faceDir * 0.06f, 0.28f, 0.22f, 0.08f)
+            drawBoxPart(shader, stack, vpMatrix, worldX + 0.58f, 0.95f, frontFaceZ + faceDir * 0.06f, 0.28f, 0.22f, 0.08f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 2.22f, frontFaceZ + faceDir * 0.05f, 0.34f, 0.16f, 0.08f)
+            // Cowcatcher steel grille
+            shader.setMaterial(0.24f, 0.26f, 0.28f, roughness = 0.45f, metallic = 0.75f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, 0.26f, frontFaceZ + faceDir * 0.24f, 1.72f, 0.22f, 0.26f)
         }
 
         // Sloped Train-Access Ramp (smooth ground -> roof climb transition!)
@@ -1053,26 +1205,16 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             stack.push()
             stack.translate(worldX, rampMidY, rampMidZ)
             stack.rotate(slopeDeg, 1f, 0f, 0f)
-            shader.setMaterial(0.96f, 0.68f, 0.08f, roughness = 0.52f, metallic = 0.35f)
-            drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 1.94f, 0.18f, hyp)
-            // Glowing chevron side rails guiding player onto ramp
+            shader.setMaterial(0.96f, 0.70f, 0.10f, roughness = 0.48f, metallic = 0.35f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 1.98f, 0.18f, hyp)
             shader.setMaterial(1.0f, 0.92f, 0.32f, roughness = 0.2f, emissiveR = 0.5f, emissiveG = 0.4f)
-            drawBoxPart(shader, stack, vpMatrix, -0.92f, 0.14f, 0f, 0.10f, 0.14f, hyp)
-            drawBoxPart(shader, stack, vpMatrix, 0.92f, 0.14f, 0f, 0.10f, 0.14f, hyp)
+            drawBoxPart(shader, stack, vpMatrix, -0.94f, 0.14f, 0f, 0.10f, 0.14f, hyp)
+            drawBoxPart(shader, stack, vpMatrix, 0.94f, 0.14f, 0f, 0.10f, 0.14f, hyp)
             stack.pop()
-            // Solid triangular support wedge filler under ramp
             shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.72f)
-            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY * 0.26f, bodyFront + rampWorldLen * 0.24f, 1.80f, roofWorldY * 0.52f, rampWorldLen * 0.48f)
+            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY * 0.26f, bodyFront + rampWorldLen * 0.24f, 1.84f, roofWorldY * 0.52f, rampWorldLen * 0.48f)
         }
-
-        // Raised Train Roof Ventilation Unit obstacle (jump over!)
-        if (carriage.hasRoofVent) {
-            val ventZ = wzFront - totalLen * carriage.roofVentFrac
-            shader.setMaterial(0.88f, 0.24f, 0.18f, roughness = 0.42f, metallic = 0.45f)
-            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY + 0.18f, ventZ, 1.38f, 0.36f, 0.85f)
-            shader.setMaterial(1.0f, 0.88f, 0.16f, roughness = 0.35f, emissiveR = 0.4f, emissiveG = 0.3f)
-            drawBoxPart(shader, stack, vpMatrix, worldX, roofWorldY + 0.38f, ventZ, 1.42f, 0.06f, 0.88f)
-        }
+        // STRICT: ZERO raised roof vents, boxes, barriers or obstacles on train roofs.
     }
 
     private fun draw3DRailwayBarrier(shader: LitShaderProgram, stack: MatrixStack, vpMatrix: FloatArray) {
@@ -1222,7 +1364,165 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     /**
-     * Elevated Dhaka Flyover concrete deck barriers, street lamps & tall urban skyline below.
+     * Elevated Dhaka Metro Rail concrete viaduct on massive T-shaped pillars, green MRT Line-6 edge
+     * stripe, catenary lamp masts, flowering median hedge & distant parallel road lane.
+     * Physically elevated ABOVE the road (y = 5.4m), NEVER ground-level.
+     */
+    fun drawElevatedMetroViaductSegment(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        segZ: Float,
+        index: Int,
+        animTime: Float
+    ) {
+        val vX = 6.2f
+        val deckY = 5.45f
+        val concreteTex = textures.getConcreteTexture()
+
+        // Lush flowering green median hedge under viaduct separating playable road from service lane (Ref Images 1 & 2)
+        shader.setMaterial(0.14f, 0.48f, 0.16f, roughness = 0.88f)
+        drawBoxPart(shader, stack, vpMatrix, 4.35f, 0.42f, segZ, 0.85f, 0.72f, 12.1f)
+        shader.setMaterial(0.24f, 0.66f, 0.20f, roughness = 0.84f)
+        for (hz in floatArrayOf(-4.2f, -1.4f, 1.4f, 4.2f)) {
+            stack.push(); stack.translate(4.35f, 0.78f, segZ + hz); stack.scale(0.95f, 0.56f, 1.9f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        }
+
+        // Massive precast concrete T-shaped viaduct pier (matching Ref Images 1 & 2 top!)
+        shader.setMaterial(0.96f, 0.96f, 0.96f, roughness = 0.78f, textureId = concreteTex)
+        drawBoxPart(shader, stack, vpMatrix, vX, 0.28f, segZ, 2.2f, 0.56f, 2.0f)       // footing plinth
+        drawBoxPart(shader, stack, vpMatrix, vX, 2.55f, segZ, 1.28f, 4.25f, 1.35f)     // column shaft
+        drawBoxPart(shader, stack, vpMatrix, vX, 4.82f, segZ, 3.8f, 0.68f, 1.68f)      // T-pier cap
+
+        // Elevated continuous concrete box/U-girder viaduct deck
+        drawBoxPart(shader, stack, vpMatrix, vX, deckY, segZ, 4.2f, 0.96f, 12.2f)
+        // Parapet side walls
+        drawBoxPart(shader, stack, vpMatrix, vX - 1.98f, deckY + 0.64f, segZ, 0.28f, 0.72f, 12.2f)
+        drawBoxPart(shader, stack, vpMatrix, vX + 1.98f, deckY + 0.64f, segZ, 0.28f, 0.72f, 12.2f)
+        // Authentic Dhaka MRT Line-6 green edge accent stripe (matching Ref Image 3!)
+        shader.setMaterial(0.06f, 0.56f, 0.30f, roughness = 0.42f)
+        drawBoxPart(shader, stack, vpMatrix, vX - 2.13f, deckY + 0.48f, segZ, 0.05f, 0.24f, 12.2f)
+
+        // Overhead catenary / twin lighting mast mounted atop viaduct pier
+        shader.setMaterial(0.38f, 0.42f, 0.46f, roughness = 0.34f, metallic = 0.80f)
+        drawBoxPart(shader, stack, vpMatrix, vX - 1.98f, deckY + 2.45f, segZ, 0.14f, 3.2f, 0.14f)
+        drawBoxPart(shader, stack, vpMatrix, vX - 1.05f, deckY + 4.02f, segZ, 1.95f, 0.10f, 0.10f)
+        // Twin streetlamp arm leaning over carriageway below
+        drawBoxPart(shader, stack, vpMatrix, vX - 2.85f, deckY + 2.9f, segZ, 1.7f, 0.09f, 0.09f)
+        shader.setMaterial(1.0f, 0.96f, 0.80f, roughness = 0.1f, emissiveR = 0.9f, emissiveG = 0.82f, emissiveB = 0.45f)
+        drawBoxPart(shader, stack, vpMatrix, vX - 3.65f, deckY + 2.82f, segZ, 0.30f, 0.10f, 0.18f)
+
+        // Distant ambient decorative service-lane traffic outside playable 3 lanes (bustling Dhaka avenue!)
+        if (segZ > -58f && index % 2 == 0) {
+            val tOffset = ((animTime * 4.5f + index * 3.1f) % 10f) - 5f
+            val tx = 7.4f
+            stack.push()
+            stack.translate(tx, 0f, segZ + tOffset)
+            stack.scale(0.86f, 0.86f, 0.86f)
+            if (index % 4 == 0) draw3DBus(shader, stack, vpMatrix) else draw3DCar(shader, stack, vpMatrix, index)
+            stack.pop()
+        }
+    }
+
+    /**
+     * Animated sleek white/green/red Dhaka MRT Line-6 metro train gliding overhead along the viaduct!
+     */
+    fun drawOverheadDhakaMetroTrain(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        leadWorldZ: Float,
+        animTime: Float
+    ) {
+        val vX = 5.95f
+        val baseY = 6.08f
+        val carLen = 9.4f
+        val gap = 0.32f
+        val numCars = 4
+
+        for (i in 0 until numCars) {
+            val cz = leadWorldZ - i * (carLen + gap)
+            if (cz < -90f || cz > 18f) continue
+            val isHead = i == 0
+
+            // Sleek stainless-white aerodynamic metro body
+            shader.setMaterial(0.95f, 0.96f, 0.98f, roughness = 0.22f, metallic = 0.28f)
+            drawBoxPart(shader, stack, vpMatrix, vX, baseY + 1.15f, cz, 2.38f, 2.15f, carLen)
+            // Signature MRT Line-6 green upper & side stripes + crimson red door accent (Ref Images 1, 2 & 3!)
+            shader.setMaterial(0.04f, 0.56f, 0.30f, roughness = 0.28f)
+            drawBoxPart(shader, stack, vpMatrix, vX - 1.21f, baseY + 1.78f, cz, 0.04f, 0.24f, carLen)
+            drawBoxPart(shader, stack, vpMatrix, vX - 1.21f, baseY + 0.58f, cz, 0.04f, 0.18f, carLen)
+            shader.setMaterial(0.84f, 0.14f, 0.18f, roughness = 0.30f)
+            drawBoxPart(shader, stack, vpMatrix, vX - 1.22f, baseY + 1.12f, cz - 2.2f, 0.04f, 1.38f, 0.16f)
+            drawBoxPart(shader, stack, vpMatrix, vX - 1.22f, baseY + 1.12f, cz + 2.2f, 0.04f, 1.38f, 0.16f)
+
+            // Large dark tinted panoramic side windows
+            shader.setMaterial(0.10f, 0.18f, 0.28f, roughness = 0.08f, metallic = 0.85f)
+            for (wz in floatArrayOf(-3.4f, 0f, 3.4f)) {
+                drawBoxPart(shader, stack, vpMatrix, vX - 1.21f, baseY + 1.22f, cz + wz, 0.04f, 0.78f, 2.2f)
+            }
+            // Roof AC pods & dark flexible inter-car bellows coupling
+            shader.setMaterial(0.76f, 0.78f, 0.82f, roughness = 0.45f)
+            drawBoxPart(shader, stack, vpMatrix, vX, baseY + 2.30f, cz, 1.65f, 0.20f, 4.6f)
+            if (i < numCars - 1) {
+                shader.setMaterial(0.20f, 0.22f, 0.24f, roughness = 0.85f)
+                drawBoxPart(shader, stack, vpMatrix, vX, baseY + 1.12f, cz - carLen * 0.5f - gap * 0.5f, 1.95f, 1.88f, gap + 0.12f)
+            }
+            // Overhead diamond pantograph on coach 1 & 3 (matching Ref Image 3!)
+            if (i == 1 || i == 3) {
+                shader.setMaterial(0.18f, 0.20f, 0.22f, roughness = 0.35f, metallic = 0.85f)
+                drawBoxPart(shader, stack, vpMatrix, vX, baseY + 2.75f, cz, 0.12f, 0.75f, 0.95f)
+                shader.setMaterial(0.96f, 0.82f, 0.16f, roughness = 0.3f)
+                drawBoxPart(shader, stack, vpMatrix, vX, baseY + 3.16f, cz, 1.35f, 0.08f, 0.12f)
+            }
+
+            // Iconic MRT aerodynamic front cab (+Z facing player camera!)
+            if (isHead) {
+                val fz = cz + carLen * 0.5f + 0.04f
+                shader.setMaterial(0.06f, 0.56f, 0.30f, roughness = 0.28f)
+                drawBoxPart(shader, stack, vpMatrix, vX, baseY + 2.04f, fz, 2.24f, 0.28f, 0.12f)
+                shader.setMaterial(0.08f, 0.12f, 0.18f, roughness = 0.08f, metallic = 0.88f)
+                drawBoxPart(shader, stack, vpMatrix, vX, baseY + 1.36f, fz + 0.02f, 2.04f, 0.92f, 0.10f)
+                // Red MRT nose V-accent & twin bright headlights
+                shader.setMaterial(0.86f, 0.14f, 0.18f, roughness = 0.32f)
+                drawBoxPart(shader, stack, vpMatrix, vX, baseY + 0.58f, fz + 0.03f, 2.16f, 0.34f, 0.12f)
+                val pulse = 0.88f + 0.12f * sin(animTime * 8f)
+                shader.setMaterial(1.0f, 0.96f, 0.76f, roughness = 0.08f, emissiveR = 1.0f * pulse, emissiveG = 0.92f * pulse, emissiveB = 0.6f)
+                drawBoxPart(shader, stack, vpMatrix, vX - 0.78f, baseY + 0.52f, fz + 0.06f, 0.32f, 0.18f, 0.08f)
+                drawBoxPart(shader, stack, vpMatrix, vX + 0.78f, baseY + 0.52f, fz + 0.06f, 0.32f, 0.18f, 0.08f)
+            }
+        }
+    }
+
+    /**
+     * High-clearance steel truss pedestrian / railway foot-overbridge spanning cleanly overhead.
+     */
+    fun drawOverheadFootbridge(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldZ: Float,
+        isRailwayStyle: Boolean
+    ) {
+        val deckY = 6.2f
+        val spanW = 14.5f
+        val mainColor = if (isRailwayStyle) Triple(0.58f, 0.24f, 0.18f) else Triple(0.36f, 0.42f, 0.50f)
+        shader.setMaterial(mainColor.first, mainColor.second, mainColor.third, roughness = 0.45f, metallic = 0.72f)
+        // Side staircase towers outside playable road
+        drawBoxPart(shader, stack, vpMatrix, -spanW * 0.5f, deckY * 0.5f, worldZ, 1.4f, deckY, 2.2f)
+        drawBoxPart(shader, stack, vpMatrix, spanW * 0.5f, deckY * 0.5f, worldZ, 1.4f, deckY, 2.2f)
+        // Overhead steel bridge deck & side trusses
+        drawBoxPart(shader, stack, vpMatrix, 0f, deckY, worldZ, spanW, 0.42f, 2.1f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, deckY + 1.05f, worldZ + 0.95f, spanW, 0.16f, 0.16f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, deckY + 1.05f, worldZ - 0.95f, spanW, 0.16f, 0.16f)
+        for (px in -5..5 step 2) {
+            drawBoxPart(shader, stack, vpMatrix, px * 1.2f, deckY + 0.55f, worldZ + 0.95f, 0.14f, 1.1f, 0.14f)
+            drawBoxPart(shader, stack, vpMatrix, px * 1.2f, deckY + 0.55f, worldZ - 0.95f, 0.14f, 1.1f, 0.14f)
+        }
+    }
+
+    /**
+     * Elevated Dhaka Flyover concrete deck barriers, street lamps & textured tall Dhaka skyline below.
      */
     fun drawFlyoverSegmentDecor(
         shader: LitShaderProgram,
@@ -1233,15 +1533,16 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         index: Int
     ) {
         val halfW = roadWidth * 0.5f
-        // Concrete Jersey side barriers
-        shader.setMaterial(0.68f, 0.70f, 0.74f, roughness = 0.78f)
-        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 0.58f, segZ, 0.34f, 1.15f, 12.0f)
-        drawBoxPart(shader, stack, vpMatrix, halfW + 0.22f, 0.58f, segZ, 0.34f, 1.15f, 12.0f)
+        val concreteTex = textures.getConcreteTexture()
+        // Textured concrete Jersey side barriers
+        shader.setMaterial(0.95f, 0.96f, 0.98f, roughness = 0.78f, textureId = concreteTex)
+        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 0.58f, segZ, 0.36f, 1.16f, 12.1f)
+        drawBoxPart(shader, stack, vpMatrix, halfW + 0.22f, 0.58f, segZ, 0.36f, 1.16f, 12.1f)
 
         // Yellow reflective safety stripe on barrier top
         shader.setMaterial(1.0f, 0.80f, 0.10f, roughness = 0.35f, emissiveR = 0.18f, emissiveG = 0.14f)
-        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 1.18f, segZ, 0.36f, 0.10f, 12.0f)
-        drawBoxPart(shader, stack, vpMatrix, halfW + 0.22f, 1.18f, segZ, 0.36f, 0.10f, 12.0f)
+        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.22f, 1.18f, segZ, 0.38f, 0.10f, 12.1f)
+        drawBoxPart(shader, stack, vpMatrix, halfW + 0.22f, 1.18f, segZ, 0.38f, 0.10f, 12.1f)
 
         // Flyover LED street lamp posts
         shader.setMaterial(0.32f, 0.36f, 0.42f, roughness = 0.35f, metallic = 0.8f)
@@ -1254,18 +1555,23 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             shader.setMaterial(0.32f, 0.36f, 0.42f, roughness = 0.35f, metallic = 0.8f)
         }
 
-        // Massive concrete support piers & surrounding Dhaka towers visible BELOW deck level
-        shader.setMaterial(0.56f, 0.58f, 0.62f, roughness = 0.86f)
-        drawBoxPart(shader, stack, vpMatrix, -2.4f, -3.5f, segZ, 0.9f, 6.8f, 1.1f)
-        drawBoxPart(shader, stack, vpMatrix, 2.4f, -3.5f, segZ, 0.9f, 6.8f, 1.1f)
-        val bH = 6.5f + (index % 3) * 3.2f
-        shader.setMaterial(0.24f + (index % 2) * 0.08f, 0.28f, 0.36f, roughness = 0.72f)
-        drawBoxPart(shader, stack, vpMatrix, -10.5f, bH * 0.5f - 6.0f, segZ, 5.2f, bH, 6.0f)
-        drawBoxPart(shader, stack, vpMatrix, 10.5f, (bH + 2f) * 0.5f - 6.0f, segZ, 5.2f, bH + 2f, 6.0f)
+        // Massive concrete support piers & textured Dhaka towers visible BELOW flyover deck!
+        shader.setMaterial(0.86f, 0.88f, 0.90f, roughness = 0.86f, textureId = concreteTex)
+        drawBoxPart(shader, stack, vpMatrix, -2.5f, -3.5f, segZ, 0.95f, 6.8f, 1.2f)
+        drawBoxPart(shader, stack, vpMatrix, 2.5f, -3.5f, segZ, 0.95f, 6.8f, 1.2f)
+        val bH = 8.2f + (index % 3) * 3.8f
+        val fTexL = textures.getBuildingFacadeVariantTexture(index)
+        val fTexR = textures.getBuildingFacadeVariantTexture(index + 1)
+        shader.setMaterial(0.95f, 0.94f, 0.92f, roughness = 0.72f, textureId = fTexL)
+        drawBoxPart(shader, stack, vpMatrix, -10.2f, bH * 0.5f - 6.0f, segZ, 5.8f, bH, 7.2f)
+        shader.setMaterial(0.92f, 0.95f, 0.98f, roughness = 0.72f, textureId = fTexR)
+        drawBoxPart(shader, stack, vpMatrix, 10.2f, (bH + 2.2f) * 0.5f - 6.0f, segZ, 5.8f, bH + 2.2f, 7.2f)
     }
 
     /**
-     * Bangladesh Railway trackside scenery (signal masts, green/white mileposts, platform canopy).
+     * Authentic Rajbari Bangladesh Railway scenery (matching Ref Image 2 middle!):
+     * - Left: tiled platform, bright blue corrugated canopy, waiting passengers, "রাজবাড়ী / RAJBARI" sign & telecom tower
+     * - Right: lush riverbank sloping into shimmering river water, signal poles & coconut palms
      */
     fun drawRailwaySceneryProp(
         shader: LitShaderProgram,
@@ -1276,43 +1582,89 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         index: Int,
         isUrbanMetro: Boolean
     ) {
-        val sideSign = if (sideX < 0f) -1f else 1f
+        val isLeft = sideX < 0f
+        val sideSign = if (isLeft) -1f else 1f
+        val isFarLod = worldZ < -56f
         stack.push()
         stack.translate(sideX, 0f, worldZ)
 
         if (isUrbanMetro) {
-            // Modern Dhaka Metro/Urban rail concrete viaduct pillar & glass railing
-            shader.setMaterial(0.72f, 0.74f, 0.78f, roughness = 0.65f)
+            shader.setMaterial(0.76f, 0.78f, 0.80f, roughness = 0.65f, textureId = textures.getConcreteTexture())
             drawBoxPart(shader, stack, vpMatrix, sideSign * 0.6f, 1.4f, 0f, 0.45f, 2.8f, 0.65f)
-            shader.setMaterial(0.18f, 0.56f, 0.48f, roughness = 0.45f)
+            shader.setMaterial(0.06f, 0.56f, 0.30f, roughness = 0.45f)
             drawBoxPart(shader, stack, vpMatrix, sideSign * 0.3f, 2.95f, 0f, 1.4f, 0.24f, 6.0f)
-        } else {
-            // Classic Rajbari / rural Bangladesh Railway scenery
+        } else if (isLeft) {
+            // Raised tiled Rajbari station platform + bright blue corrugated canopy (Ref Image 2 middle!)
+            shader.setMaterial(0.84f, 0.72f, 0.58f, roughness = 0.82f)
+            drawBoxPart(shader, stack, vpMatrix, -1.8f, 0.38f, 0f, 3.8f, 0.76f, 11.9f)
+            // White safety edge strip
+            shader.setMaterial(0.95f, 0.95f, 0.96f, roughness = 0.6f)
+            drawBoxPart(shader, stack, vpMatrix, 0.02f, 0.77f, 0f, 0.20f, 0.04f, 11.9f)
+
             when (index % 3) {
                 0 -> {
-                    // Red/Green Railway Signal Pole
-                    shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.4f, metallic = 0.75f)
-                    drawBoxPart(shader, stack, vpMatrix, 0f, 2.1f, 0f, 0.16f, 4.2f, 0.16f)
-                    drawBoxPart(shader, stack, vpMatrix, 0f, 3.9f, 0.12f, 0.42f, 0.86f, 0.24f)
-                    shader.setMaterial(0.95f, 0.18f, 0.16f, roughness = 0.1f, emissiveR = 0.9f, emissiveG = 0.1f)
-                    stack.push(); stack.translate(0f, 4.10f, 0.26f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
-                    shader.setMaterial(0.16f, 0.92f, 0.32f, roughness = 0.1f, emissiveR = 0.1f, emissiveG = 0.85f, emissiveB = 0.2f)
-                    stack.push(); stack.translate(0f, 3.72f, 0.26f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                    // Authentic white concrete "রাজবাড়ী / RAJBARI" station board + potted plants
+                    shader.setMaterial(0.88f, 0.90f, 0.90f, roughness = 0.75f)
+                    drawBoxPart(shader, stack, vpMatrix, -1.5f, 1.25f, 0.8f, 0.24f, 1.2f, 0.24f)
+                    drawBoxPart(shader, stack, vpMatrix, -1.5f, 1.25f, -1.6f, 0.24f, 1.2f, 0.24f)
+                    shader.setMaterial(1f, 1f, 1f, roughness = 0.45f, textureId = textures.getRajbariStationSignTexture())
+                    drawBoxPart(shader, stack, vpMatrix, -1.42f, 2.05f, -0.4f, 0.14f, 1.45f, 2.95f)
+                    drawCoconutTree(shader, stack, vpMatrix, -4.6f, -1.8f, -1f, sin(worldZ * 0.15f) * 2f)
                 }
                 1 -> {
-                    // Yellow & Black Railway Platform Shelter
-                    shader.setMaterial(0.92f, 0.86f, 0.68f, roughness = 0.75f)
-                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 0.32f, 0f, 2.8f, 0.64f, 6.2f)
-                    shader.setMaterial(0.10f, 0.46f, 0.24f, roughness = 0.45f, metallic = 0.5f)
-                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 2.65f, 0f, 3.1f, 0.18f, 6.4f)
+                    // Bright blue corrugated platform shelter + waiting passenger silhouettes
                     shader.setMaterial(0.32f, 0.34f, 0.38f, roughness = 0.45f, metallic = 0.7f)
-                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 1.5f, -2.4f, 0.18f, 2.2f, 0.18f)
-                    drawBoxPart(shader, stack, vpMatrix, sideSign * 1.4f, 1.5f, 2.4f, 0.18f, 2.2f, 0.18f)
+                    drawBoxPart(shader, stack, vpMatrix, -1.2f, 1.95f, -3.2f, 0.16f, 2.4f, 0.16f)
+                    drawBoxPart(shader, stack, vpMatrix, -1.2f, 1.95f, 3.2f, 0.16f, 2.4f, 0.16f)
+                    shader.setMaterial(0.08f, 0.46f, 0.84f, roughness = 0.42f, metallic = 0.35f)
+                    drawBoxPart(shader, stack, vpMatrix, -2.0f, 3.22f, 0f, 3.6f, 0.18f, 8.8f)
+                    if (!isFarLod) {
+                        // Subtle stylized waiting passengers under canopy
+                        val shirtCols = arrayOf(
+                            floatArrayOf(0.86f, 0.26f, 0.26f),
+                            floatArrayOf(0.22f, 0.62f, 0.84f),
+                            floatArrayOf(0.95f, 0.76f, 0.18f)
+                        )
+                        for (p in 0..2) {
+                            val pz = -2.2f + p * 2.2f
+                            val sc = shirtCols[p]
+                            shader.setMaterial(sc[0], sc[1], sc[2], roughness = 0.7f)
+                            drawBoxPart(shader, stack, vpMatrix, -1.6f, 1.48f, pz, 0.34f, 0.82f, 0.34f)
+                            shader.setMaterial(0.72f, 0.54f, 0.40f, roughness = 0.7f)
+                            stack.push(); stack.translate(-1.6f, 2.04f, pz); stack.scale(0.24f, 0.26f, 0.24f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                        }
+                    }
                 }
                 else -> {
-                    // Lush roadside trees along Rajbari tracks
-                    drawCoconutTree(shader, stack, vpMatrix, sideSign * 1.1f, 0f, sideSign, sin(worldZ * 0.2f) * 2f)
+                    // Red-and-white lattice telecom tower + lush palm trees behind platform (Ref Image 2 middle!)
+                    drawCoconutTree(shader, stack, vpMatrix, -3.8f, 0.8f, -1f, sin(worldZ * 0.2f) * 2f)
+                    if (!isFarLod) {
+                        for (sec in 0..4) {
+                            shader.setMaterial(if (sec % 2 == 0) 0.90f else 0.96f, if (sec % 2 == 0) 0.16f else 0.96f, if (sec % 2 == 0) 0.18f else 0.96f, roughness = 0.45f)
+                            val sW = 0.95f - sec * 0.14f
+                            drawBoxPart(shader, stack, vpMatrix, -4.6f, 1.4f + sec * 1.4f, -3.2f, sW, 1.25f, sW)
+                        }
+                    }
                 }
+            }
+        } else {
+            // Right side of Rajbari railway: shimmering riverbank + signal pole + palms (Ref Image 2 middle!)
+            val waterTex = textures.getWaterTexture()
+            shader.setMaterial(0.84f, 0.95f, 1.0f, roughness = 0.10f, metallic = 0.48f, textureId = waterTex)
+            drawBoxPart(shader, stack, vpMatrix, 6.2f, -0.04f, 0f, 9.8f, 0.06f, 12.2f)
+            // Grassy green riverbank slope
+            shader.setMaterial(0.24f, 0.56f, 0.18f, roughness = 0.9f)
+            drawBoxPart(shader, stack, vpMatrix, 0.8f, 0.06f, 0f, 1.9f, 0.18f, 12.1f)
+            if (index % 3 == 0) {
+                shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.4f, metallic = 0.75f)
+                drawBoxPart(shader, stack, vpMatrix, 0.1f, 2.1f, 0f, 0.16f, 4.2f, 0.16f)
+                drawBoxPart(shader, stack, vpMatrix, 0.1f, 3.9f, 0.12f, 0.42f, 0.86f, 0.24f)
+                shader.setMaterial(0.95f, 0.18f, 0.16f, roughness = 0.1f, emissiveR = 0.9f, emissiveG = 0.1f)
+                stack.push(); stack.translate(0.1f, 4.10f, 0.26f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                shader.setMaterial(0.16f, 0.92f, 0.32f, roughness = 0.1f, emissiveR = 0.1f, emissiveG = 0.85f, emissiveB = 0.2f)
+                stack.push(); stack.translate(0.1f, 3.72f, 0.26f); stack.scale(0.18f, 0.18f, 0.10f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            } else {
+                drawCoconutTree(shader, stack, vpMatrix, 0.9f, 0f, 1f, sin(worldZ * 0.2f) * 2f)
             }
         }
         stack.pop()

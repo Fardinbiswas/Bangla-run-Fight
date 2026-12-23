@@ -156,9 +156,11 @@ class CityRunEngine(
         const val LANDING_PROTECTION_DURATION = 5.0f
 
         // Train geometry & roof physics (synchronized with CityRunGLView & WorldProps3DRenderer)
+        // Connected passenger coaches have ZERO gap and completely flat obstacle-free roofs.
         const val TRAIN_ROOF_Y = 1.08f
         const val TRAIN_CARRIAGE_LEN = 0.25f
-        const val TRAIN_CARRIAGE_GAP = 0.052f
+        const val TRAIN_CARRIAGE_GAP = 0.0f
+        const val TRAIN_SEAM_EPSILON = 0.012f
         const val TRAIN_RAMP_LENGTH = 0.095f
         const val ROOF_VENT_CLEARANCE = 0.17f
 
@@ -202,7 +204,8 @@ class CityRunEngine(
 
         /**
          * Computes the ground/ramp/roof support surface height at (lane, z).
-         * Returns null when over a gap between carriages or empty track.
+         * Uses [TRAIN_SEAM_EPSILON] so connected coaches form one continuous, seamless
+         * running surface with zero possibility of falling through coach joints.
          */
         fun computeTrainSupport(
             carriages: List<TrainCarriage>,
@@ -211,7 +214,7 @@ class CityRunEngine(
         ): Pair<Float, TrainCarriage?> {
             for (c in carriages) {
                 if (c.laneIndex != lane) continue
-                if (z <= c.zFront && z >= c.zBack) {
+                if (z <= c.zFront + TRAIN_SEAM_EPSILON && z >= c.zBack - TRAIN_SEAM_EPSILON) {
                     if (c.hasRamp) {
                         val rampEnd = c.zFront - c.rampLength
                         if (z > rampEnd) {
@@ -727,13 +730,13 @@ class CityRunEngine(
         spawnDistanceAccum += dz
         val minSpawnGapZ = (0.56f - (runSpeedZ - 0.38f) * 0.28f).coerceIn(0.42f, 0.56f)
         if (envManager.canSpawnTrains(distanceMeters)) {
-            if (trainSpawnCooldown <= 0f && trains.size < 10) {
+            if (trainSpawnCooldown <= 0f && trains.size < 12) {
                 spawnRailwayTrainPattern()
                 trainSpawnCooldown = when {
                     specialChallenge == SpecialChallengeType.RAILWAY_RUSH ||
-                        specialChallenge == SpecialChallengeType.ROOF_RUNNER -> 2.5f
-                    city == CityType.RAJBARI -> if (envManager.currentVariantIndex % 2 == 0) 3.1f else 2.6f
-                    else -> 3.6f
+                        specialChallenge == SpecialChallengeType.ROOF_RUNNER -> 2.8f
+                    city == CityType.RAJBARI -> 3.6f
+                    else -> 3.8f
                 }
             }
         } else if (!railwaySectionActive && spawnDistanceAccum >= minSpawnGapZ) {
@@ -938,21 +941,7 @@ class CityRunEngine(
                 onPlayerHitObstacle()
             }
 
-            // Roof Ventilation Obstacle collision when running on top of a carriage
-            if (!hitTrainThisFrame && c.hasRoofVent && c.laneIndex == playerLane &&
-                playerY >= TRAIN_ROOF_Y - 0.08f && invulnerableTimer <= 0f &&
-                activePowerUp != PowerUpType.JETPACK && activeBonusPowerUp != PowerUpType.SPEED_BOOST
-            ) {
-                val len = (nextFront - nextBack).coerceAtLeast(0.05f)
-                val ventZ = nextFront - len * c.roofVentFrac
-                val prevVentZ = prevFront - len * c.roofVentFrac
-                if (ventZ >= PLAYER_Z - 0.022f && prevVentZ <= PLAYER_Z + 0.022f) {
-                    if (playerY < TRAIN_ROOF_Y + ROOF_VENT_CLEARANCE) {
-                        hitTrainThisFrame = true
-                        onPlayerHitObstacle()
-                    }
-                }
-            }
+            // Train roofs are completely flat, safe, and obstacle-free (no roof vents/boxes).
 
             // Count passed/avoided train locomotives cleanly
             if (!countedPassed && c.isLocomotive && nextBack > PLAYER_Z + 0.06f) {
@@ -1015,25 +1004,32 @@ class CityRunEngine(
     }
 
     private fun spawnRailwayTrainPattern() {
-        val kinds = TrainKind.entries
-        // 1. Always spawn at least one accessible ramped train (3 carriages) so player can enjoy roof running!
-        val rampLane = (0..2).random()
-        val rampKind = if (specialChallenge == SpecialChallengeType.ROOF_RUNNER) {
-            if (Random.nextFloat() < 0.5f) TrainKind.SPECIAL_EVENT else TrainKind.EXPRESS
+        val kinds = if (city == CityType.RAJBARI) {
+            listOf(TrainKind.PASSENGER, TrainKind.EXPRESS, TrainKind.COMMUTER)
         } else {
-            kinds.random()
+            TrainKind.entries
+        }
+        // 1. Spawn a long, seamlessly connected, completely smooth & obstacle-free passenger train
+        //    (4–5 coaches flush end-to-end with ZERO gaps and ZERO roof obstacles!)
+        val rampLane = LANE_CENTER // center track frames Rajbari station platform left & BR diesel train right
+        val rampKind = when {
+            specialChallenge == SpecialChallengeType.ROOF_RUNNER ->
+                if (Random.nextFloat() < 0.5f) TrainKind.SPECIAL_EVENT else TrainKind.EXPRESS
+            city == CityType.RAJBARI ->
+                if (envManager.currentVariantIndex % 2 == 0) TrainKind.EXPRESS else TrainKind.PASSENGER
+            else -> kinds.random()
         }
         val groupId = nextTrainGroupId++
         val startZFront = -0.04f
-        val newCarriages = ArrayList<TrainCarriage>(6)
-        val newCoins = ArrayList<RunCoin>(14)
-        val numCars = if (distanceMeters > 900f) 4 else 3
+        val numCars = if (city == CityType.RAJBARI) 5 else 4
+        val newCarriages = ArrayList<TrainCarriage>(numCars + 4)
+        val newCoins = ArrayList<RunCoin>(numCars * 3 + 4)
 
         for (i in 0 until numCars) {
-            val zFront = startZFront - i * (TRAIN_CARRIAGE_LEN + TRAIN_CARRIAGE_GAP)
+            // Strictly flush connected coaches (TRAIN_CARRIAGE_GAP = 0f)
+            val zFront = startZFront - i * TRAIN_CARRIAGE_LEN
             val zBack = zFront - TRAIN_CARRIAGE_LEN
             val hasRamp = (i == 0)
-            val hasVent = i >= 1 && Random.nextFloat() < 0.55f
             val car = TrainCarriage(
                 id = nextCarriageId++,
                 trainGroupId = groupId,
@@ -1045,12 +1041,12 @@ class CityRunEngine(
                 hasRamp = hasRamp,
                 isLocomotive = (i == numCars - 1),
                 speedDelta = 0f,
-                hasRoofVent = hasVent,
-                roofVentFrac = 0.58f
+                hasRoofVent = false, // STRICT: absolutely NO obstacles on train roofs
+                roofVentFrac = 0.5f
             )
             newCarriages.add(car)
 
-            // Coins leading right up the ramp & across the roof (plus golden star coin on final carriage!)
+            // Smooth center line of coins leading right up the ramp & across the flat coach roofs
             if (hasRamp) {
                 for (k in 0..2) {
                     val t = k / 3f
@@ -1059,26 +1055,26 @@ class CityRunEngine(
                 }
             } else {
                 for (k in 0..2) {
-                    val cz = zFront - 0.05f - k * 0.065f
-                    val isGold = (i == numCars - 1 && k == 1) || Random.nextFloat() < 0.14f
-                    val h = if (hasVent && k == 1) TRAIN_ROOF_Y + 0.34f else TRAIN_ROOF_Y + 0.04f
-                    newCoins.add(RunCoin(nextCoinId++, rampLane, cz, heightOffset = h, isGolden = isGold))
+                    val cz = zFront - 0.045f - k * 0.072f
+                    val isGold = (i == numCars - 1 && k == 1) || (k == 1 && i % 2 == 0)
+                    newCoins.add(RunCoin(nextCoinId++, rampLane, cz, heightOffset = TRAIN_ROOF_Y + 0.05f, isGolden = isGold))
                 }
             }
         }
 
-        // 2. Spawn a parallel INCOMING or STATION_ARRIVE train in a different lane (leaving 1 lane open!)
+        // 2. Spawn a parallel INCOMING or STATION_ARRIVE connected BR diesel train on a side lane
         val otherLanes = (0..2).filter { it != rampLane }
-        val spawnMoving = Random.nextFloat() < (if (specialChallenge == SpecialChallengeType.RAILWAY_RUSH) 0.85f else 0.65f)
+        val spawnMoving = Random.nextFloat() < (if (specialChallenge == SpecialChallengeType.RAILWAY_RUSH) 0.85f else 0.72f)
         if (spawnMoving) {
-            val mLane = otherLanes.random()
+            val mLane = if (city == CityType.RAJBARI) LANE_RIGHT else otherLanes.random()
             val mGroup = nextTrainGroupId++
-            val mKind = kinds.filter { it != rampKind }.random()
+            val mKind = if (city == CityType.RAJBARI) TrainKind.PASSENGER else kinds.filter { it != rampKind }.random()
             val mSpeed = 0.14f + (runSpeedZ - 0.38f) * 0.35f
-            val mFront = -0.32f
-            val mCars = 2
+            val mFront = -0.34f
+            val mCars = 3
             for (j in 0 until mCars) {
-                val zFront = mFront - j * (TRAIN_CARRIAGE_LEN + TRAIN_CARRIAGE_GAP * 0.6f)
+                // Strictly flush connected coaches (ZERO gaps)
+                val zFront = mFront - j * TRAIN_CARRIAGE_LEN
                 val zBack = zFront - TRAIN_CARRIAGE_LEN
                 newCarriages.add(
                     TrainCarriage(
@@ -1092,10 +1088,9 @@ class CityRunEngine(
                         hasRamp = false,
                         isLocomotive = (j == 0),
                         speedDelta = mSpeed,
-                        hasRoofVent = j == 1
+                        hasRoofVent = false // STRICT: NO obstacles on parallel train roofs either
                     )
                 )
-                // Reward coins on moving train roof for daring roof-to-roof jumps!
                 newCoins.add(
                     RunCoin(
                         nextCoinId++, mLane, zFront - 0.11f,
@@ -1112,7 +1107,7 @@ class CityRunEngine(
 
         // Spawn occasional railway power-up atop the train roof or in the open ground lane
         if (powerUps.isEmpty() && Random.nextFloat() < 0.36f) {
-            val roofPup = Random.nextFloat() < 0.60f
+            val roofPup = Random.nextFloat() < 0.65f
             val pupType = if (roofPup) {
                 listOf(PowerUpType.RAILWAY_BONUS, PowerUpType.COIN_MAGNET, PowerUpType.SUPER_JUMP, PowerUpType.SHIELD).random()
             } else {
@@ -1122,15 +1117,15 @@ class CityRunEngine(
             powerUps = powerUps + RunPowerUp(
                 id = nextPowerUpId++,
                 laneIndex = pupLane,
-                z = startZFront - TRAIN_CARRIAGE_LEN * 0.75f,
+                z = startZFront - TRAIN_CARRIAGE_LEN * 1.15f,
                 type = pupType,
                 heightOffset = if (roofPup) TRAIN_ROOF_Y + 0.06f else 0f
             )
         }
 
-        // Occasional trackside ground obstacle on empty crossing lane (always fair!)
+        // Occasional trackside ground obstacle ONLY on an empty ground lane (NEVER on train roofs!)
         val openLane = otherLanes.firstOrNull { l -> newCarriages.none { it.laneIndex == l } }
-        if (openLane != null && Random.nextFloat() < 0.55f) {
+        if (openLane != null && Random.nextFloat() < 0.45f) {
             val obsType = listOf(ObstacleType.RAILWAY_BARRIER, ObstacleType.TRACK_CRATE, ObstacleType.STATION_OVERHEAD).random()
             obstacles = obstacles + RunObstacle(nextObstacleId++, openLane, -0.06f, obsType)
         }

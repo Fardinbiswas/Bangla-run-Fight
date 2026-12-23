@@ -419,23 +419,41 @@ class AdvancedUpgradeAndMultiplayerTest {
 
     @Test
     fun testMapSpecificEnvironmentRotationAndFiniteTrainExit() {
-        // 1. Rajbari MUST remain strictly train-focused
+        // 1. Rajbari alternates Normal Road -> Passenger Train -> Normal Road -> River -> Passenger Train -> Normal Road
         val rajbari = RunEnvironmentManager(CityType.RAJBARI)
-        assertTrue(rajbari.currentKind.isTrainZone)
-        assertEquals(RunEnvironmentKind.RAJBARI_TRAIN, rajbari.currentKind)
-        for (step in 1..6) {
-            val end = rajbari.sectionEndDist
-            assertTrue(rajbari.update(end + 1f, trainsEmpty = true))
-            assertTrue("Rajbari step $step must remain train-only", rajbari.currentKind.isTrainZone)
+        val expectedRajbari = listOf(
+            RunEnvironmentKind.RAJBARI_ROAD,
+            RunEnvironmentKind.RAJBARI_TRAIN,
+            RunEnvironmentKind.RAJBARI_ROAD,
+            RunEnvironmentKind.RIVER,
+            RunEnvironmentKind.RAJBARI_TRAIN,
+            RunEnvironmentKind.RAJBARI_ROAD
+        )
+        for ((i, kind) in expectedRajbari.withIndex()) {
+            assertEquals("Rajbari step $i", kind, rajbari.currentKind)
+            if (kind.isTrainZone) {
+                assertTrue(rajbari.canSpawnTrains(rajbari.sectionStartDist + 10f))
+                assertFalse("Rajbari train must stop spawning before exit buffer", rajbari.canSpawnTrains(rajbari.sectionEndDist - 5f))
+                // Wait cleanly while active coaches are still visible
+                assertFalse(rajbari.update(rajbari.sectionEndDist + 2f, trainsEmpty = false))
+                assertTrue(rajbari.currentKind.isTrainZone)
+                // Exit cleanly once coaches clear
+                assertTrue(rajbari.update(rajbari.sectionEndDist + 12f, trainsEmpty = true))
+            } else {
+                assertFalse(rajbari.canSpawnTrains(rajbari.sectionStartDist + 10f))
+                assertTrue(rajbari.update(rajbari.sectionEndDist + 1f, trainsEmpty = true))
+            }
         }
+        assertEquals("Rajbari loops seamlessly back to RAJBARI_ROAD", RunEnvironmentKind.RAJBARI_ROAD, rajbari.currentKind)
 
-        // 2. Village rotates VILLAGE_ROAD -> RIVER -> VILLAGE_ROAD -> HILLS -> VILLAGE_ROAD
+        // 2. Village rotates VILLAGE_ROAD -> RIVER -> HILLS -> VILLAGE_ROAD -> RIVER -> VILLAGE_ROAD
         val village = RunEnvironmentManager(CityType.BANGLADESHI_VILLAGE)
         val expectedVillage = listOf(
             RunEnvironmentKind.VILLAGE_ROAD,
             RunEnvironmentKind.RIVER,
-            RunEnvironmentKind.VILLAGE_ROAD,
             RunEnvironmentKind.HILLS,
+            RunEnvironmentKind.VILLAGE_ROAD,
+            RunEnvironmentKind.RIVER,
             RunEnvironmentKind.VILLAGE_ROAD
         )
         for (i in expectedVillage.indices) {
@@ -443,42 +461,76 @@ class AdvancedUpgradeAndMultiplayerTest {
             assertTrue(village.update(village.sectionEndDist + 1f, trainsEmpty = true))
         }
 
-        // 3. Dhaka rotates CITY_ROAD -> FLYOVER -> CITY_ROAD -> URBAN_BRIDGE -> CITY_ROAD -> CITY_METRO_TRAIN -> CITY_ROAD
+        // 3. Dhaka rotates CITY_ROAD -> CITY_METRO_TRAIN (elevated viaduct!) -> FLYOVER -> CITY_ROAD
         val dhaka = RunEnvironmentManager(CityType.DHAKA)
         val expectedDhaka = listOf(
             RunEnvironmentKind.CITY_ROAD,
+            RunEnvironmentKind.CITY_METRO_TRAIN,
             RunEnvironmentKind.FLYOVER,
-            RunEnvironmentKind.CITY_ROAD,
-            RunEnvironmentKind.URBAN_BRIDGE,
-            RunEnvironmentKind.CITY_ROAD,
-            RunEnvironmentKind.CITY_METRO_TRAIN
+            RunEnvironmentKind.CITY_ROAD
         )
         for (kind in expectedDhaka) {
             assertEquals(kind, dhaka.currentKind)
-            if (kind.isTrainZone) {
-                // Before exit buffer, train spawning is allowed
-                assertTrue(dhaka.canSpawnTrains(dhaka.sectionStartDist + 10f))
-                // Inside exit buffer, spawning MUST STOP so train section ends cleanly!
-                assertFalse(dhaka.canSpawnTrains(dhaka.sectionEndDist - 5f))
-                // While trains still on screen, wait cleanly for them to clear
-                assertFalse(dhaka.update(dhaka.sectionEndDist + 2f, trainsEmpty = false))
-                assertTrue(dhaka.currentKind.isTrainZone)
-                // Once carriages clear, exit train mode back to normal road!
-                assertTrue(dhaka.update(dhaka.sectionEndDist + 12f, trainsEmpty = true))
-            } else {
-                assertFalse(dhaka.canSpawnTrains(dhaka.sectionStartDist + 10f))
-                assertTrue(dhaka.update(dhaka.sectionEndDist + 1f, trainsEmpty = true))
+            // Elevated Dhaka Metro is NOT a ground-level train track!
+            if (kind == RunEnvironmentKind.CITY_METRO_TRAIN) {
+                assertTrue(kind.isElevatedMetro)
+                assertFalse(kind.isTrainZone)
+                assertFalse(dhaka.canSpawnTrains(dhaka.sectionStartDist + 20f))
             }
+            // Verify overlapping horizon lookup keeps upcoming segment ahead and current intact
+            assertEquals(dhaka.nextKind, dhaka.kindAtDistance(dhaka.sectionEndDist + 25f))
+            assertEquals(kind, dhaka.kindAtDistance(dhaka.sectionStartDist + 5f))
+            assertTrue(dhaka.shouldPreloadNextSegment(dhaka.sectionEndDist - 40f))
+            assertTrue(dhaka.update(dhaka.sectionEndDist + 1f, trainsEmpty = true))
         }
-        assertEquals("Dhaka must return to CITY_ROAD after train section", RunEnvironmentKind.CITY_ROAD, dhaka.currentKind)
+        assertEquals("Dhaka loops seamlessly back to CITY_ROAD", RunEnvironmentKind.CITY_ROAD, dhaka.currentKind)
+        // Previous segment history preserves outgoing scenery behind the player!
+        assertTrue(dhaka.getHistoryCount() >= 2)
+        assertEquals(RunEnvironmentKind.CITY_ROAD, dhaka.kindAtDistance(dhaka.sectionStartDist - 5f))
 
-        // 4. Safety force-exit if a stray carriage somehow lingered past TRAIN_FORCE_EXIT_EXTRA_METERS
-        val stuck = RunEnvironmentManager(CityType.GAZIPUR)
+        // 4. Smooth blend curve stays in [0, 1]
+        val blendMid = dhaka.computeUpcomingBlend(dhaka.sectionEndDist - RunEnvironmentManager.TRANSITION_ZONE_METERS * 0.5f)
+        assertTrue("Expected smooth mid transition blend, got $blendMid", blendMid in 0.4f..0.6f)
+        assertEquals(0f, dhaka.computeUpcomingBlend(dhaka.sectionStartDist), 0.001f)
+
+        // 5. Safety force-exit if a stray carriage lingers past TRAIN_FORCE_EXIT_EXTRA_METERS
+        val stuck = RunEnvironmentManager(CityType.RAJBARI)
         while (!stuck.currentKind.isTrainZone) {
             stuck.update(stuck.sectionEndDist + 1f, trainsEmpty = true)
         }
         assertTrue(stuck.update(stuck.sectionEndDist + RunEnvironmentManager.TRAIN_FORCE_EXIT_EXTRA_METERS + 5f, trainsEmpty = false))
         assertFalse("Safety force-exit must leave train mode", stuck.currentKind.isTrainZone)
+    }
+
+    @Test
+    fun testSeamlessGaplessObstacleFreeTrainRoofs() {
+        assertEquals("Connected coaches must have ZERO gap", 0f, CityRunEngine.TRAIN_CARRIAGE_GAP, 0.0001f)
+        val coaches = (0 until 5).map { i ->
+            val zFront = 1.0f - i * CityRunEngine.TRAIN_CARRIAGE_LEN
+            TrainCarriage(
+                id = (i + 1).toLong(),
+                trainGroupId = 100L,
+                laneIndex = CityRunEngine.LANE_CENTER,
+                kind = TrainKind.PASSENGER,
+                movement = TrainMovement.STATIONARY,
+                zFront = zFront,
+                zBack = zFront - CityRunEngine.TRAIN_CARRIAGE_LEN,
+                hasRamp = (i == 0),
+                isLocomotive = (i == 4),
+                hasRoofVent = false
+            )
+        }
+        assertTrue("Every coach roof must be completely obstacle-free", coaches.none { it.hasRoofVent })
+        // Walk every millimeter from top of ramp across ALL 5 connected coaches & joints — ZERO drop!
+        val roofStartZ = 1.0f - CityRunEngine.TRAIN_RAMP_LENGTH - 0.005f
+        val roofEndZ = 1.0f - 5 * CityRunEngine.TRAIN_CARRIAGE_LEN + 0.005f
+        var z = roofStartZ
+        while (z >= roofEndZ) {
+            val (supY, car) = CityRunEngine.computeTrainSupport(coaches, CityRunEngine.LANE_CENTER, z)
+            assertNotNull("No gap allowed on connected train roof at z=$z", car)
+            assertEquals("Flat continuous roof height at z=$z", CityRunEngine.TRAIN_ROOF_Y, supY, 0.001f)
+            z -= 0.005f
+        }
     }
 
     @Test

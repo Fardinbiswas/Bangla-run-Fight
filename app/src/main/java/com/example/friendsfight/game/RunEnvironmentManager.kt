@@ -2,26 +2,29 @@ package com.example.friendsfight.game
 
 /**
  * Distinct playable environment categories rotated per map in Run Mode.
- * Pure JVM so rotation rules and finite train exit logic can be unit-tested directly.
+ * Pure JVM so rotation rules, seamless transition windows, and finite train exit
+ * logic can be unit-tested directly without Android runtime.
  */
 enum class RunEnvironmentKind(
     val displayName: String,
     val isTrainZone: Boolean,
     val isRiverZone: Boolean,
-    val isElevated: Boolean
+    val isElevated: Boolean,
+    val isElevatedMetro: Boolean = false
 ) {
     // Bangladeshi Village
     VILLAGE_ROAD("VILLAGE ROAD", isTrainZone = false, isRiverZone = false, isElevated = false),
     RIVER("RIVER BRIDGE", isTrainZone = false, isRiverZone = true, isElevated = true),
     HILLS("GREEN HILLS", isTrainZone = false, isRiverZone = false, isElevated = false),
 
-    // Dhaka City
+    // Dhaka City (Elevated Metro Rail runs ABOVE the road on concrete viaduct pillars)
     CITY_ROAD("DHAKA ROAD", isTrainZone = false, isRiverZone = false, isElevated = false),
+    CITY_METRO_TRAIN("DHAKA METRO RAIL", isTrainZone = false, isRiverZone = false, isElevated = false, isElevatedMetro = true),
     FLYOVER("FLYOVER", isTrainZone = false, isRiverZone = false, isElevated = true),
     URBAN_BRIDGE("CITY BRIDGE", isTrainZone = false, isRiverZone = true, isElevated = true),
-    CITY_METRO_TRAIN("URBAN RAIL", isTrainZone = true, isRiverZone = false, isElevated = false),
 
-    // Rajbari (Train-Only Primary Identity)
+    // Rajbari (alternating Normal Road <-> Passenger Train <-> River Bridge)
+    RAJBARI_ROAD("RAJBARI ROAD", isTrainZone = false, isRiverZone = false, isElevated = false),
     RAJBARI_TRAIN("RAJBARI RAILWAY", isTrainZone = true, isRiverZone = false, isElevated = false),
 
     // Gazipur
@@ -35,14 +38,27 @@ data class EnvironmentSectionSpec(
     val variantIndex: Int
 )
 
+data class EnvironmentSegmentRecord(
+    val startDist: Float,
+    val endDist: Float,
+    val kind: RunEnvironmentKind,
+    val index: Int
+)
+
 /**
- * Centralized map-specific environment sequence manager for Run Mode.
+ * Seamless overlapping environment transition manager for Run Mode.
  *
  * Guarantees:
- * - Each map only loads its compatible environment categories.
- * - Train sections have a FINITE duration and stop spawning new trains before
- *   [sectionEndDist] so existing carriages clear cleanly and gameplay returns
- *   to the next road/river/hill/flyover section.
+ * - Each map rotates strictly through its authentic environments:
+ *   - Dhaka: City Road -> Elevated Metro Rail -> Flyover -> City Road
+ *   - Rajbari: Rajbari Road -> Passenger Train -> Rajbari Road -> River Bridge -> Passenger Train -> Rajbari Road
+ *   - Village: Village Road -> River -> Hills (Mountain) -> Village Road -> River
+ *   - Gazipur: Industrial Highway -> Industrial Bridge -> Industrial Highway -> Elevated Metro Rail
+ * - Segment history lets the 3D renderer query [kindAtDistance] for ANY world-Z position,
+ *   keeping the previous environment intact behind the player while progressively spawning
+ *   the upcoming environment on the horizon (~100m ahead).
+ * - Train sections have finite distance and stop spawning before [sectionEndDist] so
+ *   connected coaches clear cleanly back to normal road with zero falling or gaps.
  * - Score, distance, coins and missions are never reset on transitions.
  */
 class RunEnvironmentManager(
@@ -50,27 +66,32 @@ class RunEnvironmentManager(
     val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE
 ) {
     companion object {
-        const val TRAIN_EXIT_BUFFER_METERS = 30f
+        const val TRAIN_EXIT_BUFFER_METERS = 34f
         const val TRAIN_FORCE_EXIT_EXTRA_METERS = 95f
-        const val TRANSITION_ZONE_METERS = 18f
+        const val TRANSITION_ZONE_METERS = 36f
+        const val LOOKAHEAD_PRELOAD_METERS = 110f
 
         fun sequenceFor(city: CityType): List<RunEnvironmentKind> = when (city) {
+            CityType.DHAKA -> listOf(
+                RunEnvironmentKind.CITY_ROAD,
+                RunEnvironmentKind.CITY_METRO_TRAIN,
+                RunEnvironmentKind.FLYOVER,
+                RunEnvironmentKind.CITY_ROAD
+            )
             CityType.RAJBARI -> listOf(
-                RunEnvironmentKind.RAJBARI_TRAIN
+                RunEnvironmentKind.RAJBARI_ROAD,
+                RunEnvironmentKind.RAJBARI_TRAIN,
+                RunEnvironmentKind.RAJBARI_ROAD,
+                RunEnvironmentKind.RIVER,
+                RunEnvironmentKind.RAJBARI_TRAIN,
+                RunEnvironmentKind.RAJBARI_ROAD
             )
             CityType.BANGLADESHI_VILLAGE -> listOf(
                 RunEnvironmentKind.VILLAGE_ROAD,
                 RunEnvironmentKind.RIVER,
+                RunEnvironmentKind.HILLS,
                 RunEnvironmentKind.VILLAGE_ROAD,
-                RunEnvironmentKind.HILLS
-            )
-            CityType.DHAKA -> listOf(
-                RunEnvironmentKind.CITY_ROAD,
-                RunEnvironmentKind.FLYOVER,
-                RunEnvironmentKind.CITY_ROAD,
-                RunEnvironmentKind.URBAN_BRIDGE,
-                RunEnvironmentKind.CITY_ROAD,
-                RunEnvironmentKind.CITY_METRO_TRAIN
+                RunEnvironmentKind.RIVER
             )
             CityType.GAZIPUR -> listOf(
                 RunEnvironmentKind.INDUSTRIAL_ROAD,
@@ -81,36 +102,51 @@ class RunEnvironmentManager(
         }
 
         private fun baseLengthFor(kind: RunEnvironmentKind, cycleIndex: Int): Float {
-            val jitter = ((cycleIndex % 3) - 1) * 14f // subtle non-repetitive variation
+            val jitter = ((cycleIndex % 3) - 1) * 12f
             return when (kind) {
-                RunEnvironmentKind.VILLAGE_ROAD -> 125f + jitter
-                RunEnvironmentKind.RIVER -> 78f + (cycleIndex % 2) * 16f
-                RunEnvironmentKind.HILLS -> 96f + jitter
-                RunEnvironmentKind.CITY_ROAD -> 115f + jitter
-                RunEnvironmentKind.FLYOVER -> 95f + (cycleIndex % 2) * 18f
-                RunEnvironmentKind.URBAN_BRIDGE -> 80f + (cycleIndex % 2) * 12f
-                RunEnvironmentKind.CITY_METRO_TRAIN -> 130f + (cycleIndex % 2) * 20f
-                RunEnvironmentKind.RAJBARI_TRAIN -> 140f + (cycleIndex % 3) * 18f
+                RunEnvironmentKind.VILLAGE_ROAD -> 130f + jitter
+                RunEnvironmentKind.RIVER -> 92f + (cycleIndex % 2) * 18f
+                RunEnvironmentKind.HILLS -> 110f + jitter
+                RunEnvironmentKind.CITY_ROAD -> 120f + jitter
+                RunEnvironmentKind.CITY_METRO_TRAIN -> 135f + (cycleIndex % 2) * 20f
+                RunEnvironmentKind.FLYOVER -> 108f + (cycleIndex % 2) * 18f
+                RunEnvironmentKind.URBAN_BRIDGE -> 88f + (cycleIndex % 2) * 12f
+                RunEnvironmentKind.RAJBARI_ROAD -> 115f + jitter
+                RunEnvironmentKind.RAJBARI_TRAIN -> 138f + (cycleIndex % 3) * 18f
                 RunEnvironmentKind.INDUSTRIAL_ROAD -> 120f + jitter
-                RunEnvironmentKind.INDUSTRIAL_BRIDGE -> 76f + (cycleIndex % 2) * 14f
-            }.coerceAtLeast(64f)
+                RunEnvironmentKind.INDUSTRIAL_BRIDGE -> 84f + (cycleIndex % 2) * 14f
+            }.coerceAtLeast(72f)
         }
     }
 
     private val sequence = sequenceFor(city)
 
+    // Tiny zero-allocation ring buffer storing recent past segments so objects behind the player
+    // remain visually intact until safely culled off-camera.
+    private val history = ArrayDeque<EnvironmentSegmentRecord>(6)
+
     var sectionIndex: Int = 0
         private set
     var currentKind: RunEnvironmentKind = sequence.first()
+        private set
+    var previousKind: RunEnvironmentKind = sequence.first()
+        private set
+    var nextKind: RunEnvironmentKind = sequence[1 % sequence.size]
         private set
     var sectionStartDist: Float = 0f
         private set
     var sectionEndDist: Float = baseLengthFor(sequence.first(), 0)
         private set
-    var transitionProgress: Float = 0f
+    var transitionProgress: Float = 1f
+        private set
+    var exitBlendFactor: Float = 0f
         private set
     var currentVariantIndex: Int = 0
         private set
+
+    init {
+        history.addLast(EnvironmentSegmentRecord(0f, sectionEndDist, currentKind, 0))
+    }
 
     fun isSpecialRailwayChallenge(): Boolean =
         specialChallenge == SpecialChallengeType.RAILWAY_RUSH ||
@@ -119,27 +155,86 @@ class RunEnvironmentManager(
     fun reset() {
         sectionIndex = 0
         currentVariantIndex = 0
+        history.clear()
         if (isSpecialRailwayChallenge()) {
-            currentKind = if (city == CityType.RAJBARI) RunEnvironmentKind.RAJBARI_TRAIN else RunEnvironmentKind.CITY_METRO_TRAIN
+            currentKind = RunEnvironmentKind.RAJBARI_TRAIN
+            previousKind = currentKind
+            nextKind = currentKind
             sectionStartDist = 0f
             sectionEndDist = 99999f
         } else {
             currentKind = sequence.first()
+            previousKind = currentKind
+            nextKind = sequence[1 % sequence.size]
             sectionStartDist = 0f
             sectionEndDist = baseLengthFor(currentKind, 0)
         }
-        transitionProgress = 0f
+        history.addLast(EnvironmentSegmentRecord(sectionStartDist, sectionEndDist, currentKind, 0))
+        transitionProgress = 1f
+        exitBlendFactor = 0f
     }
 
     /**
-     * True ONLY while inside a train zone AND strictly before the exit buffer,
-     * preventing endless train spawning!
+     * Returns the exact environment kind anchored at any track distance [worldDistanceMeters].
+     * Used by the 3D renderer so upcoming scenery appears on the horizon while previous
+     * scenery stays cleanly behind the camera — eliminating abrupt full-screen pops!
+     */
+    fun kindAtDistance(worldDistanceMeters: Float): RunEnvironmentKind {
+        if (isSpecialRailwayChallenge()) return currentKind
+        if (worldDistanceMeters >= sectionEndDist) {
+            return nextKind
+        }
+        if (worldDistanceMeters >= sectionStartDist) {
+            return currentKind
+        }
+        // Look backwards through recent segment history for objects trailing behind the player
+        for (i in history.size - 1 downTo 0) {
+            val seg = history[i]
+            if (worldDistanceMeters >= seg.startDist) {
+                return seg.kind
+            }
+        }
+        return previousKind
+    }
+
+    /**
+     * Computes a smooth 0..1 proximity weight for the upcoming environment boundary so
+     * building density, vegetation density, sky colors and lighting cross-fade gracefully.
+     */
+    fun computeUpcomingBlend(distanceMeters: Float): Float {
+        if (isSpecialRailwayChallenge()) return 0f
+        val remaining = (sectionEndDist - distanceMeters).coerceAtLeast(0f)
+        if (remaining >= TRANSITION_ZONE_METERS) return 0f
+        val raw = (1f - remaining / TRANSITION_ZONE_METERS).coerceIn(0f, 1f)
+        return raw * raw * (3f - 2f * raw) // smoothstep
+    }
+
+    /**
+     * Computes a smooth 0..1 entry settle weight after entering a new section (keeps sky/fog seamless).
+     */
+    fun computeEntrySettleBlend(distanceMeters: Float): Float {
+        if (isSpecialRailwayChallenge()) return 1f
+        val local = (distanceMeters - sectionStartDist).coerceAtLeast(0f)
+        if (local >= TRANSITION_ZONE_METERS) return 1f
+        val raw = (local / TRANSITION_ZONE_METERS).coerceIn(0f, 1f)
+        return raw * raw * (3f - 2f * raw)
+    }
+
+    /**
+     * True while inside the preloading horizon window before the next section begins.
+     */
+    fun shouldPreloadNextSegment(distanceMeters: Float): Boolean {
+        if (isSpecialRailwayChallenge()) return false
+        return (sectionEndDist - distanceMeters) <= LOOKAHEAD_PRELOAD_METERS
+    }
+
+    /**
+     * True ONLY while inside a ground-level passenger train zone AND strictly before the
+     * exit buffer, preventing endless train spawning and keeping road transitions clean.
      */
     fun canSpawnTrains(distanceMeters: Float): Boolean {
         if (isSpecialRailwayChallenge()) return true
         if (!currentKind.isTrainZone) return false
-        // Rajbari cycles smoothly between varied railway compositions with a brief breath
-        if (city == CityType.RAJBARI) return true
         return distanceMeters < (sectionEndDist - TRAIN_EXIT_BUFFER_METERS)
     }
 
@@ -153,14 +248,15 @@ class RunEnvironmentManager(
 
     /**
      * Advances the environment sequence when [distanceMeters] reaches [sectionEndDist].
-     * For non-Rajbari train sections, waits until [trainsEmpty] is true (or safety timeout)
-     * so carriages exit smoothly with zero teleportation or missing geometry.
+     * Ground train zones wait cleanly until [trainsEmpty] is true (or safety timeout)
+     * so connected coaches finish exiting before transitioning to the next road/river section.
      *
      * @return true if a section transition occurred on this tick.
      */
     fun update(distanceMeters: Float, trainsEmpty: Boolean): Boolean {
         if (isSpecialRailwayChallenge()) {
-            transitionProgress = 0f
+            transitionProgress = 1f
+            exitBlendFactor = 0f
             return false
         }
 
@@ -171,23 +267,36 @@ class RunEnvironmentManager(
             local > length - TRANSITION_ZONE_METERS -> ((length - local) / TRANSITION_ZONE_METERS).coerceIn(0f, 1f)
             else -> 1f
         }
+        exitBlendFactor = computeUpcomingBlend(distanceMeters)
 
         if (distanceMeters < sectionEndDist) return false
 
-        // Non-Rajbari train zones wait cleanly for existing carriages to scroll off-screen,
-        // with a safety force-exit timeout so a stray carriage can NEVER lock the player in train mode.
-        if (currentKind.isTrainZone && city != CityType.RAJBARI && !trainsEmpty) {
+        // Wait cleanly for existing passenger train coaches to scroll past camera
+        // (with safety force-exit timeout so a stray carriage can never lock train mode).
+        if (currentKind.isTrainZone && !trainsEmpty) {
             if (distanceMeters < sectionEndDist + TRAIN_FORCE_EXIT_EXTRA_METERS) {
                 return false
             }
         }
 
+        // Seal final exact endDist of outgoing segment in history before advancing
+        if (history.isNotEmpty()) {
+            val last = history.removeLast()
+            history.addLast(last.copy(endDist = distanceMeters))
+        }
+        previousKind = currentKind
         sectionIndex++
         currentKind = sequence[sectionIndex % sequence.size]
+        nextKind = sequence[(sectionIndex + 1) % sequence.size]
         currentVariantIndex = sectionIndex / sequence.size
         sectionStartDist = distanceMeters
         sectionEndDist = distanceMeters + baseLengthFor(currentKind, sectionIndex)
+        history.addLast(EnvironmentSegmentRecord(sectionStartDist, sectionEndDist, currentKind, sectionIndex))
+        while (history.size > 5) {
+            history.removeFirst()
+        }
         transitionProgress = 0f
+        exitBlendFactor = 0f
         return true
     }
 
@@ -196,4 +305,6 @@ class RunEnvironmentManager(
         lengthMeters = (sectionEndDist - sectionStartDist).coerceAtLeast(1f),
         variantIndex = currentVariantIndex
     )
+
+    fun getHistoryCount(): Int = history.size
 }

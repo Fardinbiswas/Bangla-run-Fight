@@ -84,10 +84,70 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         return tex
     }
 
-    fun getBuildingFacadeTexture(): Int {
-        cache["building_hd"]?.let { return it }
-        val tex = createBuildingFacadeTexture()
-        cache["building_hd"] = tex
+    fun getBuildingFacadeTexture(): Int = getBuildingFacadeVariantTexture(0)
+
+    fun getBuildingFacadeVariantTexture(variant: Int): Int {
+        val v = kotlin.math.abs(variant) % 4
+        val key = "building_hd_v$v"
+        cache[key]?.let { return it }
+        val tex = createBuildingFacadeVariantTexture(v)
+        cache[key] = tex
+        return tex
+    }
+
+    fun getCurbStripeTexture(): Int {
+        cache["curb_stripe_hd"]?.let { return it }
+        val tex = createCurbStripeTexture()
+        cache["curb_stripe_hd"] = tex
+        return tex
+    }
+
+    fun getConcreteTexture(): Int {
+        cache["concrete_hd"]?.let { return it }
+        val tex = createConcreteTexture()
+        cache["concrete_hd"] = tex
+        return tex
+    }
+
+    fun getTrainRoofTexture(): Int {
+        cache["train_roof_hd"]?.let { return it }
+        val tex = createTrainRoofTexture()
+        cache["train_roof_hd"] = tex
+        return tex
+    }
+
+    fun getRailBallastTexture(): Int {
+        cache["rail_ballast_hd"]?.let { return it }
+        val tex = createRailBallastTexture()
+        cache["rail_ballast_hd"] = tex
+        return tex
+    }
+
+    fun getTinRoofTexture(): Int {
+        cache["tin_roof_hd"]?.let { return it }
+        val tex = createTinRoofTexture()
+        cache["tin_roof_hd"] = tex
+        return tex
+    }
+
+    fun getMetroBillboardTexture(): Int {
+        cache["metro_billboard_hd"]?.let { return it }
+        val tex = createMetroBillboardTexture()
+        cache["metro_billboard_hd"] = tex
+        return tex
+    }
+
+    fun getDhakaHighwaySignTexture(): Int {
+        cache["dhaka_sign_hd"]?.let { return it }
+        val tex = createDhakaHighwaySignTexture()
+        cache["dhaka_sign_hd"] = tex
+        return tex
+    }
+
+    fun getRajbariStationSignTexture(): Int {
+        cache["rajbari_sign_hd"]?.let { return it }
+        val tex = createRajbariStationSignTexture()
+        cache["rajbari_sign_hd"] = tex
         return tex
     }
 
@@ -481,37 +541,330 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         return uploadBitmap(bmp, repeat = true)
     }
 
-    private fun createBuildingFacadeTexture(): Int {
+    private fun createBuildingFacadeVariantTexture(variant: Int): Int {
         val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(214, 218, 226))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(400L + variant * 73L)
 
-        // Concrete floor slabs
-        paint.color = Color.rgb(168, 174, 186)
-        for (y in 0 until size step 64) {
-            c.drawRect(0f, y.toFloat(), size.toFloat(), (y + 8).toFloat(), paint)
+        // 4 distinct Dhaka architectural palettes (cream apartments, glass office, brick block, pastel sky)
+        val (wallColor, slabColor, frameColor, shopTint) = when (variant) {
+            0 -> listOf(Color.rgb(228, 218, 200), Color.rgb(180, 168, 152), Color.rgb(48, 44, 42), Color.rgb(14, 98, 178))
+            1 -> listOf(Color.rgb(156, 186, 208), Color.rgb(112, 140, 164), Color.rgb(34, 52, 68), Color.rgb(22, 132, 86))
+            2 -> listOf(Color.rgb(206, 138, 114), Color.rgb(154, 96, 76), Color.rgb(52, 34, 28), Color.rgb(198, 42, 48))
+            else -> listOf(Color.rgb(212, 224, 216), Color.rgb(162, 178, 170), Color.rgb(44, 54, 50), Color.rgb(224, 152, 22))
+        }
+        c.drawColor(wallColor)
+
+        // Subtle vertical concrete weathering & plaster depth
+        for (i in 0..140) {
+            val shade = if (i % 2 == 0) Color.argb(18, 255, 255, 255) else Color.argb(18, 40, 32, 24)
+            paint.color = shade
+            val x = rng.nextFloat() * size
+            c.drawRect(x, 0f, x + 8f + rng.nextFloat() * 18f, size.toFloat(), paint)
         }
 
-        // Crisp architectural window grid with glass reflection & lit interiors
-        for (row in 0 until 8) {
+        // Floor slabs with shadow drip underneath
+        for (y in 0 until size step 64) {
+            paint.color = slabColor
+            c.drawRect(0f, y.toFloat(), size.toFloat(), (y + 9).toFloat(), paint)
+            paint.color = Color.argb(55, 24, 24, 28)
+            c.drawRect(0f, (y + 9).toFloat(), size.toFloat(), (y + 13).toFloat(), paint)
+        }
+
+        // Windows, recessed Dhaka balconies & occasional colorful hanging laundry (matching Ref 3!)
+        val laundryColors = intArrayOf(
+            Color.rgb(232, 68, 92), Color.rgb(38, 176, 128), Color.rgb(248, 198, 42),
+            Color.rgb(66, 154, 232), Color.rgb(244, 244, 248)
+        )
+        for (row in 0 until 7) {
             for (col in 0 until 4) {
-                val wx = 28f + col * 120f
+                val wx = 20f + col * 124f
                 val wy = 16f + row * 64f
-                // Dark window frame
-                paint.color = Color.rgb(34, 42, 56)
-                c.drawRect(wx - 4f, wy - 4f, wx + 80f, wy + 44f, paint)
-                // Glass pane (mix of warm lit & sky-tinted)
-                val lit = (row + col * 3) % 4 == 0
-                paint.color = if (lit) Color.rgb(255, 224, 128) else Color.rgb(86, 138, 178)
-                c.drawRect(wx, wy, wx + 76f, wy + 40f, paint)
-                // Diagonal window gleam
-                paint.color = Color.argb(85, 255, 255, 255)
-                c.drawLine(wx + 8f, wy + 34f, wx + 32f, wy + 6f, paint)
+                if (variant == 1) {
+                    // Sleek glass curtain wall office window
+                    paint.color = frameColor
+                    c.drawRect(wx - 6f, wy - 4f, wx + 92f, wy + 46f, paint)
+                    paint.color = Color.rgb(74, 144, 192)
+                    c.drawRect(wx, wy, wx + 86f, wy + 40f, paint)
+                    paint.color = Color.argb(95, 215, 242, 255)
+                    c.drawLine(wx + 8f, wy + 36f, wx + 46f, wy + 4f, paint)
+                } else {
+                    // Recessed shaded apartment balcony opening
+                    paint.color = Color.argb(120, 26, 30, 38)
+                    c.drawRect(wx, wy + 4f, wx + 84f, wy + 44f, paint)
+                    // Inner window glass
+                    val lit = (row + col * 3 + variant) % 5 == 0
+                    paint.color = if (lit) Color.rgb(255, 228, 146) else Color.rgb(68, 114, 148)
+                    c.drawRect(wx + 12f, wy + 6f, wx + 72f, wy + 34f, paint)
+                    // Balcony railing bars
+                    paint.color = frameColor
+                    c.drawRect(wx, wy + 28f, wx + 84f, wy + 32f, paint)
+                    for (bx in 0..5) {
+                        c.drawRect(wx + 6f + bx * 14f, wy + 28f, wx + 9f + bx * 14f, wy + 44f, paint)
+                    }
+                    // Authentic subtle colorful hanging cloth on select Dhaka apartment balconies
+                    if ((row * 3 + col + variant) % 4 == 1) {
+                        paint.color = laundryColors[(row + col) % laundryColors.size]
+                        c.drawRect(wx + 18f, wy + 20f, wx + 32f, wy + 36f, paint)
+                        paint.color = laundryColors[(row + col + 2) % laundryColors.size]
+                        c.drawRect(wx + 44f, wy + 22f, wx + 58f, wy + 38f, paint)
+                    }
+                }
+            }
+        }
+
+        // Ground-floor Bangladeshi shopfront row with roll-up shutter & signage strip
+        paint.color = Color.rgb(218, 220, 224)
+        c.drawRect(0f, 448f, size.toFloat(), 512f, paint)
+        paint.color = shopTint
+        c.drawRect(0f, 448f, size.toFloat(), 468f, paint)
+        for (col in 0 until 4) {
+            val sx = 16f + col * 124f
+            paint.color = Color.rgb(72, 82, 92)
+            c.drawRect(sx, 470f, sx + 92f, 512f, paint)
+            paint.color = Color.argb(65, 255, 255, 255)
+            for (sy in 474 until 512 step 6) {
+                c.drawLine(sx, sy.toFloat(), sx + 92f, sy.toFloat(), paint)
             }
         }
         return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createCurbStripeTexture(): Int {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stripes = 4
+        val step = size / stripes
+        for (i in 0 until stripes) {
+            p.color = if (i % 2 == 0) Color.rgb(242, 244, 248) else Color.rgb(26, 28, 32)
+            c.drawRect((i * step).toFloat(), 0f, ((i + 1) * step).toFloat(), size.toFloat(), p)
+        }
+        // Subtle weathered concrete edge grime at bottom
+        p.shader = LinearGradient(0f, size * 0.65f, 0f, size.toFloat(), Color.TRANSPARENT, Color.argb(95, 18, 18, 20), Shader.TileMode.CLAMP)
+        c.drawRect(0f, size * 0.65f, size.toFloat(), size.toFloat(), p)
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createConcreteTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(186, 190, 194))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(512L)
+        for (i in 0..380) {
+            val v = 160 + rng.nextInt(48)
+            p.color = Color.argb(38, v, v, v - 2)
+            c.drawCircle(rng.nextFloat() * size, rng.nextFloat() * size, 8f + rng.nextFloat() * 34f, p)
+        }
+        // Precast concrete segmental seams (authentic Dhaka MRT viaduct piers & girders)
+        p.color = Color.argb(65, 86, 90, 96)
+        p.strokeWidth = 4f
+        for (y in 0 until size step 128) c.drawLine(0f, y.toFloat(), size.toFloat(), y.toFloat(), p)
+        for (x in 0 until size step 256) c.drawLine(x.toFloat(), 0f, x.toFloat(), size.toFloat(), p)
+        // Subtle vertical rain streaks
+        for (i in 0..36) {
+            p.color = Color.argb(24, 62, 66, 70)
+            val rx = rng.nextFloat() * size
+            c.drawRect(rx, 0f, rx + 3f + rng.nextFloat() * 6f, 120f + rng.nextFloat() * 260f, p)
+        }
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createTrainRoofTexture(): Int {
+        // Metallic silver-grey smooth ribbed Bangladesh passenger coach roof
+        // with iconic green & red outer edge livery stripes (matching Ref Images 1 & 2!)
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // Smooth cylindrical curvature lighting across X (bright sunlit crown center, subtle side falloff)
+        p.shader = LinearGradient(
+            0f, 0f, size.toFloat(), 0f,
+            intArrayOf(
+                Color.rgb(154, 164, 174),
+                Color.rgb(208, 216, 224),
+                Color.rgb(232, 238, 244),
+                Color.rgb(208, 216, 224),
+                Color.rgb(154, 164, 174)
+            ),
+            floatArrayOf(0f, 0.22f, 0.5f, 0.78f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), p)
+        p.shader = null
+
+        // Subtle horizontal corrugated panel ribs (flush cosmetic texture lines — flat running deck!)
+        for (y in 0 until size step 32) {
+            p.color = Color.argb(46, 98, 108, 118)
+            c.drawRect(44f, y.toFloat(), size - 44f, (y + 3).toFloat(), p)
+            p.color = Color.argb(40, 255, 255, 255)
+            c.drawRect(44f, (y + 3).toFloat(), size - 44f, (y + 6).toFloat(), p)
+        }
+
+        // Flush low-profile painted inspection hatch outlines (matching Ref Image 1 & 2!)
+        p.color = Color.rgb(168, 176, 184)
+        c.drawRoundRect(RectF(88f, 96f, 152f, 146f), 6f, 6f, p)
+        c.drawRoundRect(RectF(size - 152f, 96f, size - 88f, 146f), 6f, 6f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = Color.rgb(104, 112, 120)
+        c.drawRoundRect(RectF(88f, 96f, 152f, 146f), 6f, 6f, p)
+        c.drawRoundRect(RectF(size - 152f, 96f, size - 88f, 146f), 6f, 6f, p)
+        p.style = Paint.Style.FILL
+
+        // Authentic Bangladesh Railway green & crimson red roof edge stripes
+        p.color = Color.rgb(8, 134, 62)
+        c.drawRect(0f, 0f, 22f, size.toFloat(), p)
+        c.drawRect(size - 22f, 0f, size.toFloat(), size.toFloat(), p)
+        p.color = Color.rgb(214, 34, 42)
+        c.drawRect(22f, 0f, 38f, size.toFloat(), p)
+        c.drawRect(size - 38f, 0f, size - 22f, size.toFloat(), p)
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createRailBallastTexture(): Int {
+        val size = 512
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(118, 108, 96))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(606L)
+        // Crushed grey-brown granite ballast stones
+        for (i in 0..2400) {
+            val v = 78 + rng.nextInt(94)
+            p.color = Color.rgb(v, v - 6, v - 14)
+            val rx = rng.nextFloat() * size
+            val ry = rng.nextFloat() * size
+            c.drawRect(rx, ry, rx + 5f + rng.nextFloat() * 5f, ry + 4f + rng.nextFloat() * 4f, p)
+        }
+        // Subtle lush grass edge tufts along outer embankment shoulders
+        p.color = Color.rgb(62, 138, 42)
+        c.drawRect(0f, 0f, 28f, size.toFloat(), p)
+        c.drawRect(size - 28f, 0f, size.toFloat(), size.toFloat(), p)
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createTinRoofTexture(): Int {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(154, 158, 162))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rng = java.util.Random(717L)
+        for (x in 0 until size step 12) {
+            p.color = Color.rgb(198, 202, 208)
+            c.drawRect(x.toFloat(), 0f, (x + 5).toFloat(), size.toFloat(), p)
+            p.color = Color.rgb(108, 112, 116)
+            c.drawRect((x + 6).toFloat(), 0f, (x + 11).toFloat(), size.toFloat(), p)
+        }
+        // Authentic rustic brown patches of weathered village tin
+        for (i in 0..42) {
+            p.color = Color.argb(95, 146, 72, 34)
+            c.drawOval(
+                RectF(
+                    rng.nextFloat() * size,
+                    rng.nextFloat() * size,
+                    rng.nextFloat() * size + 18f,
+                    rng.nextFloat() * size + 14f
+                ),
+                p
+            )
+        }
+        return uploadBitmap(bmp, repeat = true)
+    }
+
+    private fun createMetroBillboardTexture(): Int {
+        // Crisp Bengali billboard matching Reference Image 1 ("ঢাকা মেট্রো রেল")
+        val w = 512; val h = 640
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(246, 250, 248))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Green MRT Line-6 frame border
+        p.style = Paint.Style.STROKE; p.strokeWidth = 24f; p.color = Color.rgb(0, 128, 66)
+        c.drawRect(12f, 12f, w - 12f, h - 12f, p)
+        p.style = Paint.Style.FILL
+        // Bengali headline
+        p.color = Color.rgb(10, 62, 46)
+        p.textSize = 72f; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        c.drawText("ঢাকা", w * 0.5f, 130f, p)
+        p.textSize = 66f
+        c.drawText("মেট্রো রেল", w * 0.5f, 214f, p)
+        // Stylized modern MRT train illustration below headline
+        p.color = Color.rgb(186, 224, 248)
+        c.drawRect(36f, 260f, w - 36f, 560f, p)
+        // Concrete viaduct beam
+        p.color = Color.rgb(156, 164, 170)
+        c.drawRect(36f, 476f, w - 36f, 560f, p)
+        // Sleek white metro body + green/red stripes + dark windshield
+        p.color = Color.WHITE
+        c.drawRoundRect(RectF(86f, 326f, 426f, 480f), 32f, 32f, p)
+        p.color = Color.rgb(0, 148, 74)
+        c.drawRect(90f, 354f, 422f, 376f, p)
+        p.color = Color.rgb(218, 36, 44)
+        c.drawRect(90f, 438f, 422f, 456f, p)
+        p.color = Color.rgb(28, 38, 52)
+        c.drawRoundRect(RectF(124f, 382f, 388f, 432f), 14f, 14f, p)
+        // Twin headlights
+        p.color = Color.rgb(255, 238, 132)
+        c.drawCircle(142f, 464f, 10f, p)
+        c.drawCircle(370f, 464f, 10f, p)
+        // Subtle "MRT-6" badge
+        p.color = Color.rgb(0, 128, 66); p.textSize = 30f
+        c.drawText("DHAKA MRT LINE-6", w * 0.5f, 604f, p)
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createDhakaHighwaySignTexture(): Int {
+        // Iconic green Bangladeshi highway sign matching Reference Image 2 top ("ঢাকা / Dhaka ↑")
+        val w = 512; val h = 256
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(6, 128, 64))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 14f; p.color = Color.WHITE
+        c.drawRoundRect(RectF(12f, 12f, w - 12f, h - 12f), 18f, 18f, p)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE
+        p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = 84f
+        c.drawText("ঢাকা", 210f, 114f, p)
+        p.textSize = 58f
+        c.drawText("Dhaka", 210f, 188f, p)
+        // Upward highway arrow
+        val arrow = Path().apply {
+            moveTo(412f, 48f)
+            lineTo(466f, 116f)
+            lineTo(432f, 116f)
+            lineTo(432f, 206f)
+            lineTo(392f, 206f)
+            lineTo(392f, 116f)
+            lineTo(358f, 116f)
+            close()
+        }
+        c.drawPath(arrow, p)
+        return uploadBitmap(bmp, repeat = false)
+    }
+
+    private fun createRajbariStationSignTexture(): Int {
+        // Classic white Bangladesh Railway station board matching Reference Image 2 middle ("রাজবাড়ী / RAJBARI")
+        val w = 512; val h = 256
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(248, 248, 246))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 18f; p.color = Color.rgb(34, 38, 42)
+        c.drawRect(9f, 9f, w - 9f, h - 9f, p)
+        p.style = Paint.Style.FILL; p.color = Color.rgb(22, 26, 30)
+        p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = 84f
+        c.drawText("রাজবাড়ী", w * 0.5f, 118f, p)
+        p.textSize = 56f
+        c.drawText("RAJBARI", w * 0.5f, 198f, p)
+        return uploadBitmap(bmp, repeat = false)
     }
 
     private fun createArenaMatTexture(): Int {
@@ -731,16 +1084,26 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(16, 128, 198))
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.strokeCap = Paint.Cap.ROUND
-        for (y in 16 until size step 28) {
-            val offset = (y * 17) % 96
-            paint.color = Color.argb(85, 190, 238, 255)
-            paint.strokeWidth = 4f
-            c.drawLine(offset.toFloat(), y.toFloat(), offset + 86f, y.toFloat(), paint)
-            paint.color = Color.argb(45, 6, 68, 120)
-            c.drawLine((offset + 210f) % size, (y + 12).toFloat(), ((offset + 295f) % size), (y + 12).toFloat(), paint)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Rich Bangladeshi sunny river teal-blue gradient base
+        p.shader = LinearGradient(
+            0f, 0f, size.toFloat(), 0f,
+            intArrayOf(Color.rgb(22, 118, 168), Color.rgb(42, 158, 212), Color.rgb(26, 128, 182)),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), p)
+        p.shader = null
+        p.strokeCap = Paint.Cap.ROUND
+        val rng = java.util.Random(808L)
+        for (y in 8 until size step 18) {
+            for (k in 0..2) {
+                val ox = rng.nextFloat() * size
+                val len = 36f + rng.nextFloat() * 78f
+                p.color = if (k == 0) Color.argb(115, 215, 246, 255) else Color.argb(55, 10, 74, 124)
+                p.strokeWidth = if (k == 0) 3.5f else 5f
+                c.drawLine(ox, y.toFloat(), ox + len, y.toFloat(), p)
+            }
         }
         return uploadBitmap(bmp, repeat = true)
     }
@@ -768,43 +1131,43 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        // Rich Bangladeshi soil base with warm ochre/brown gradient
-        c.drawColor(Color.rgb(142, 104, 68))
+        // Warm golden sunlit sandy Bangladeshi village dirt road (matching Ref Image 2 bottom!)
+        c.drawColor(Color.rgb(198, 152, 98))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = java.util.Random(42L)
-        // Grassy village shoulders
-        p.color = Color.rgb(66, 126, 44)
-        c.drawRect(0f, 0f, 52f, size.toFloat(), p)
-        c.drawRect(size - 52f, 0f, size.toFloat(), size.toFloat(), p)
-        // Layered dusty soil patches and soft tire tracks
-        for (i in 0..160) {
-            val rx = 44f + rng.nextFloat() * (size - 88f)
+        // Lush emerald grass verges blending softly into dirt
+        p.color = Color.rgb(74, 148, 42)
+        c.drawRect(0f, 0f, 44f, size.toFloat(), p)
+        c.drawRect(size - 44f, 0f, size.toFloat(), size.toFloat(), p)
+        // Warm golden sand variation patches
+        for (i in 0..220) {
+            val rx = 38f + rng.nextFloat() * (size - 76f)
             val ry = rng.nextFloat() * size
-            val rad = 10f + rng.nextFloat() * 34f
+            val rad = 10f + rng.nextFloat() * 32f
             p.color = when {
-                i % 7 == 0 -> Color.argb(65, 92, 62, 36) // damp mud patch
-                i % 4 == 0 -> Color.argb(60, 178, 138, 96) // sun-baked sandy dust
-                else -> Color.argb(48, 122, 86, 52)
+                i % 7 == 0 -> Color.argb(58, 138, 96, 54)
+                i % 3 == 0 -> Color.argb(66, 224, 182, 128)
+                else -> Color.argb(44, 176, 128, 76)
             }
-            c.drawOval(RectF(rx - rad, ry - rad * 0.6f, rx + rad, ry + rad * 0.6f), p)
+            c.drawOval(RectF(rx - rad, ry - rad * 0.55f, rx + rad, ry + rad * 0.55f), p)
         }
-        // Subtle cart/cycle ruts defining the 3 village lanes
-        p.color = Color.argb(44, 104, 72, 42)
-        for (lx in floatArrayOf(130f, 256f, 382f)) {
-            c.drawRect(lx - 26f, 0f, lx - 10f, size.toFloat(), p)
-            c.drawRect(lx + 10f, 0f, lx + 26f, size.toFloat(), p)
+        // Soft natural tire/footpath ruts defining the 3 village lanes
+        p.color = Color.argb(46, 146, 102, 58)
+        for (lx in floatArrayOf(128f, 256f, 384f)) {
+            c.drawRect(lx - 28f, 0f, lx - 12f, size.toFloat(), p)
+            c.drawRect(lx + 12f, 0f, lx + 28f, size.toFloat(), p)
         }
-        // Tiny grass tufts hugging road edges
-        p.color = Color.rgb(52, 148, 42)
-        for (i in 0..70) {
-            val gx = if (i % 2 == 0) 20f + rng.nextFloat() * 44f else size - 64f + rng.nextFloat() * 44f
+        // Lush grass tufts hugging edges
+        for (i in 0..95) {
+            val gx = if (i % 2 == 0) 14f + rng.nextFloat() * 44f else size - 58f + rng.nextFloat() * 44f
             val gy = rng.nextFloat() * size
-            c.drawOval(RectF(gx - 10f, gy - 6f, gx + 10f, gy + 6f), p)
+            p.color = if (i % 3 == 0) Color.rgb(98, 174, 48) else Color.rgb(54, 136, 36)
+            c.drawOval(RectF(gx - 12f, gy - 7f, gx + 12f, gy + 7f), p)
         }
-        // Small scattered pebbles
-        p.color = Color.rgb(168, 152, 130)
-        for (i in 0..80) {
-            c.drawCircle(54f + rng.nextFloat() * (size - 108f), rng.nextFloat() * size, 2f + rng.nextFloat() * 3f, p)
+        // Fine golden pebbles
+        p.color = Color.rgb(214, 186, 144)
+        for (i in 0..90) {
+            c.drawCircle(48f + rng.nextFloat() * (size - 96f), rng.nextFloat() * size, 1.8f + rng.nextFloat() * 2.8f, p)
         }
         return uploadBitmap(bmp, repeat = true)
     }
@@ -885,6 +1248,21 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        // Enable anisotropic filtering safely on supporting Android GPUs for sharp horizon roads/rails
+        try {
+            val exts = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+            if (exts.contains("GL_EXT_texture_filter_anisotropic")) {
+                val maxAniso = FloatArray(1)
+                GLES30.glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT */, maxAniso, 0)
+                if (maxAniso[0] >= 2f) {
+                    GLES30.glTexParameterf(
+                        GLES30.GL_TEXTURE_2D,
+                        0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */,
+                        maxAniso[0].coerceAtMost(8f)
+                    )
+                }
+            }
+        } catch (_: Exception) {}
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         bmp.recycle()
         createdIds.add(id)

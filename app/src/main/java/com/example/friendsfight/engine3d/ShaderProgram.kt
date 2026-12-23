@@ -238,3 +238,172 @@ void main() {
         }
     }
 }
+
+/**
+ * Lightweight procedural atmospheric sky dome shader rendering a smooth zenith-to-horizon
+ * gradient, glowing sun halo, and softly drifting sunlit cumulus clouds in a single quad pass.
+ * Zero bitmap memory, zero APK bloat, crystal sharp at any resolution.
+ */
+class SkyDomeShader {
+    val programId: Int
+    private val uZenithLoc: Int
+    private val uHorizonLoc: Int
+    private val uSunColorLoc: Int
+    private val uSunPosLoc: Int
+    private val uCloudTintLoc: Int
+    private val uCloudAmountLoc: Int
+    private val uTimeLoc: Int
+    private val uAspectLoc: Int
+    private val vao = IntArray(1)
+    private val vbo = IntArray(1)
+
+    init {
+        val vs = LitShaderProgram.compileShader(GLES30.GL_VERTEX_SHADER, SKY_VS)
+        val fs = LitShaderProgram.compileShader(GLES30.GL_FRAGMENT_SHADER, SKY_FS)
+        programId = LitShaderProgram.linkProgram(vs, fs)
+        GLES30.glDeleteShader(vs)
+        GLES30.glDeleteShader(fs)
+
+        uZenithLoc = GLES30.glGetUniformLocation(programId, "uZenith")
+        uHorizonLoc = GLES30.glGetUniformLocation(programId, "uHorizon")
+        uSunColorLoc = GLES30.glGetUniformLocation(programId, "uSunColor")
+        uSunPosLoc = GLES30.glGetUniformLocation(programId, "uSunPos")
+        uCloudTintLoc = GLES30.glGetUniformLocation(programId, "uCloudTint")
+        uCloudAmountLoc = GLES30.glGetUniformLocation(programId, "uCloudAmount")
+        uTimeLoc = GLES30.glGetUniformLocation(programId, "uTime")
+        uAspectLoc = GLES30.glGetUniformLocation(programId, "uAspect")
+
+        val quad = floatArrayOf(
+            -1f, -1f,
+             1f, -1f,
+            -1f,  1f,
+             1f,  1f
+        )
+        val buf = java.nio.ByteBuffer.allocateDirect(quad.size * 4)
+            .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        buf.put(quad).position(0)
+
+        GLES30.glGenVertexArrays(1, vao, 0)
+        GLES30.glGenBuffers(1, vbo, 0)
+        GLES30.glBindVertexArray(vao[0])
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo[0])
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quad.size * 4, buf, GLES30.GL_STATIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        GLES30.glBindVertexArray(0)
+    }
+
+    fun draw(
+        zenithR: Float, zenithG: Float, zenithB: Float,
+        horizonR: Float, horizonG: Float, horizonB: Float,
+        sunR: Float, sunG: Float, sunB: Float,
+        sunScreenX: Float, sunScreenY: Float,
+        cloudR: Float, cloudG: Float, cloudB: Float,
+        cloudAmount: Float,
+        time: Float,
+        aspect: Float
+    ) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        GLES30.glUseProgram(programId)
+        GLES30.glUniform3f(uZenithLoc, zenithR, zenithG, zenithB)
+        GLES30.glUniform3f(uHorizonLoc, horizonR, horizonG, horizonB)
+        GLES30.glUniform3f(uSunColorLoc, sunR, sunG, sunB)
+        GLES30.glUniform2f(uSunPosLoc, sunScreenX, sunScreenY)
+        GLES30.glUniform3f(uCloudTintLoc, cloudR, cloudG, cloudB)
+        GLES30.glUniform1f(uCloudAmountLoc, cloudAmount)
+        GLES30.glUniform1f(uTimeLoc, time)
+        GLES30.glUniform1f(uAspectLoc, aspect.coerceAtLeast(0.3f))
+        GLES30.glBindVertexArray(vao[0])
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glBindVertexArray(0)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    fun release() {
+        GLES30.glDeleteBuffers(1, vbo, 0)
+        GLES30.glDeleteVertexArrays(1, vao, 0)
+        GLES30.glDeleteProgram(programId)
+    }
+
+    companion object {
+        private const val SKY_VS = """#version 300 es
+layout(location = 0) in vec2 aPos;
+out vec2 vUv;
+void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.9999, 1.0);
+}
+"""
+        private const val SKY_FS = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uSunColor;
+uniform vec2 uSunPos;
+uniform vec3 uCloudTint;
+uniform float uCloudAmount;
+uniform float uTime;
+uniform float uAspect;
+out vec4 fragColor;
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.52;
+    for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = p * 2.05 + vec2(13.1, 7.7);
+        a *= 0.48;
+    }
+    return v;
+}
+
+void main() {
+    float h = clamp((vUv.y - 0.34) / 0.66, 0.0, 1.0);
+    vec3 sky = mix(uHorizon, uZenith, pow(h, 0.62));
+
+    // Soft atmospheric sun disc + glowing Mie corona
+    vec2 d = (vUv - uSunPos) * vec2(uAspect, 1.0);
+    float r = length(d);
+    float halo = exp(-r * 3.8) * 0.45;
+    float core = smoothstep(0.095, 0.025, r) * 0.85;
+    sky += uSunColor * (halo + core) * smoothstep(0.26, 0.48, vUv.y);
+
+    // Sunlit drifting cumulus clouds in upper sky band
+    if (vUv.y > 0.42 && uCloudAmount > 0.01) {
+        float alt = max(vUv.y - 0.35, 0.06);
+        vec2 cUv = vec2((vUv.x - 0.5) * uAspect / alt * 0.72 + uTime * 0.018, 0.48 / alt);
+        float c = fbm(cUv * 1.45);
+        float puff = smoothstep(0.50 - uCloudAmount * 0.14, 0.76, c);
+        float fadeHorizon = smoothstep(0.42, 0.58, vUv.y);
+        float sunLit = 0.78 + 0.22 * smoothstep(0.46, 0.74, fbm(cUv * 1.45 + vec2(0.18, 0.12)));
+        vec3 cloudCol = mix(uCloudTint * 0.86, vec3(1.0, 0.99, 0.97), sunLit);
+        sky = mix(sky, cloudCol, puff * fadeHorizon * 0.82 * uCloudAmount);
+    }
+
+    // Subtle soft atmospheric band just at horizon line
+    float band = exp(-pow((vUv.y - 0.42) * 8.5, 2.0)) * 0.18;
+    sky = mix(sky, uHorizon + uSunColor * 0.15, band);
+
+    fragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
+}
+"""
+    }
+}
