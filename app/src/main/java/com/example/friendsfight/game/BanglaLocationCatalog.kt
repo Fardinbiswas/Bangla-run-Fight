@@ -37,25 +37,27 @@ data class BanglaLocationDef(
     val missionRewardCoins: Int = 120,
     val isTwinHouseSecondBoard: String? = null
 ) {
-    val fullBannerBn: String get() = "$bannerPrefix $banglaName"
+    val fullBannerBn: String get() = if (style == LocationStyle.RAILWAY_STATION) banglaName else "$bannerPrefix $banglaName"
+    val boardTitleBn: String get() = banglaName
+    val boardSubtitleBn: String get() = if (style == LocationStyle.RAILWAY_STATION) "" else subtitle
     val endDistMeters: Float get() = startDistMeters + lengthMeters
     val isSwimmingZone: Boolean get() = style == LocationStyle.RIVER_SWIM_WIDE || style == LocationStyle.RIVER_SWIM_SMALL
 }
 
 object BanglaLocationCatalog {
 
-    // 1. Rajbari District Railway Stations (main route -> Goalanda branch -> Pachuria/Kalukhali/Pangsa branch)
+    // 1. Rajbari District Railway Stations — short Bengali station names ONLY (no extra subtitles or English)
     val rajbariStations: List<BanglaLocationDef> = listOf(
-        BanglaLocationDef("rb_rajbari", "রাজবাড়ী রেলওয়ে স্টেশন", "স্বাগতম —", "জংশন প্ল্যাটফর্ম", LocationStyle.RAILWAY_STATION, 60f, 320f, 0),
-        BanglaLocationDef("rb_khankhanapur", "খানখানাপুর রেলওয়ে স্টেশন", "স্বাগতম —", "গোয়ালন্দ শাখা", LocationStyle.RAILWAY_STATION, 420f, 320f, 1, hasStationMission = true, missionTitleBn = "বিপদে পড়া যাত্রীকে উদ্ধার করো!", missionRewardCoins = 160),
-        BanglaLocationDef("rb_basantapur", "বসন্তপুর রেলওয়ে স্টেশন", "স্বাগতম —", "গোয়ালন্দ শাখা", LocationStyle.RAILWAY_STATION, 780f, 320f, 2),
-        BanglaLocationDef("rb_amirabad", "আমিরাবাদ রেলওয়ে স্টেশন", "স্বাগতম —", "গোয়ালন্দ শাখা", LocationStyle.RAILWAY_STATION, 1140f, 320f, 3, hasStationMission = true, missionTitleBn = "আহত যাত্রীকে সাহায্য করো!", missionRewardCoins = 180),
-        BanglaLocationDef("rb_goalondaghat", "গোয়ালন্দঘাট স্টেশন", "স্বাগতম —", "পদ্মার তীর টার্মিনাল", LocationStyle.RIVER_TOWN, 1500f, 340f, 4),
-        BanglaLocationDef("rb_pachuria", "পাচুরিয়া জংশন স্টেশন", "স্বাগতম —", "কালুখালী-পাংশা লাইন", LocationStyle.RAILWAY_STATION, 1880f, 320f, 0, hasStationMission = true, missionTitleBn = "আটকে পড়া শিশুকে নিরাপদে আনো!", missionRewardCoins = 210),
-        BanglaLocationDef("rb_kalukhali", "কালুখালী জংশন স্টেশন", "স্বাগতম —", "পশ্চিম রেলওয়ে শাখা", LocationStyle.RAILWAY_STATION, 2240f, 340f, 1),
-        BanglaLocationDef("rb_ratandia", "রতনদিয়া রেলওয়ে স্টেশন", "স্বাগতম —", "গ্রাম্য রেলপথ", LocationStyle.RAILWAY_STATION, 2620f, 320f, 2, hasStationMission = true, missionTitleBn = "স্টেশনে শত্রুদের হাত থেকে যাত্রী বাঁচাও!", missionRewardCoins = 240),
-        BanglaLocationDef("rb_mrigibazar", "মৃগী বাজার স্টেশন", "স্বাগতম —", "স্থানীয় বাজার ঘাট", LocationStyle.MARKET_BAZAR, 2980f, 320f, 3),
-        BanglaLocationDef("rb_pangsa", "পাংশা রেলওয়ে স্টেশন", "স্বাগতম —", "রাজবাড়ী প্রধান শাখা", LocationStyle.RAILWAY_STATION, 3340f, 360f, 4, hasStationMission = true, missionTitleBn = "শেষ অভিযানে সকল যাত্রীকে রক্ষা করো!", missionRewardCoins = 300)
+        BanglaLocationDef("rb_rajbari", "রাজবাড়ী", "", "", LocationStyle.RAILWAY_STATION, 60f, 320f, 0),
+        BanglaLocationDef("rb_khankhanapur", "খানখানাপুর", "", "", LocationStyle.RAILWAY_STATION, 420f, 320f, 1, hasStationMission = true, missionTitleBn = "বিপদে পড়া যাত্রীকে উদ্ধার করো!", missionRewardCoins = 160),
+        BanglaLocationDef("rb_basantapur", "বসন্তপুর", "", "", LocationStyle.RAILWAY_STATION, 780f, 320f, 2),
+        BanglaLocationDef("rb_amirabad", "আমিরাবাদ", "", "", LocationStyle.RAILWAY_STATION, 1140f, 320f, 3, hasStationMission = true, missionTitleBn = "আহত যাত্রীকে সাহায্য করো!", missionRewardCoins = 180),
+        BanglaLocationDef("rb_goalondaghat", "গোয়ালন্দঘাট", "", "", LocationStyle.RAILWAY_STATION, 1500f, 340f, 4),
+        BanglaLocationDef("rb_pachuria", "পাচুরিয়া", "", "", LocationStyle.RAILWAY_STATION, 1880f, 320f, 0, hasStationMission = true, missionTitleBn = "আটকে পড়া শিশুকে নিরাপদে আনো!", missionRewardCoins = 210),
+        BanglaLocationDef("rb_kalukhali", "কালুখালী", "", "", LocationStyle.RAILWAY_STATION, 2240f, 340f, 1),
+        BanglaLocationDef("rb_ratandia", "রতনদিয়া", "", "", LocationStyle.RAILWAY_STATION, 2620f, 320f, 2, hasStationMission = true, missionTitleBn = "স্টেশনে শত্রুদের হাত থেকে যাত্রী বাঁচাও!", missionRewardCoins = 240),
+        BanglaLocationDef("rb_mrigibazar", "মৃগী বাজার", "", "", LocationStyle.RAILWAY_STATION, 2980f, 320f, 3),
+        BanglaLocationDef("rb_pangsa", "পাংশা", "", "", LocationStyle.RAILWAY_STATION, 3340f, 360f, 4, hasStationMission = true, missionTitleBn = "শেষ অভিযানে সকল যাত্রীকে রক্ষা করো!", missionRewardCoins = 300)
     )
 
     // 2. Rajbari Village Run — EXACT required opening: কাটাখালি বাজার -> বিশ্বাস বাড়ি -> ছব্দার/আব্দুল ভিলা
@@ -84,7 +86,7 @@ object BanglaLocationCatalog {
         BanglaLocationDef("dh_paltan", "পল্টন", "আপনি এখন", "পল্টন মোড় ও বাজার", LocationStyle.URBAN_COMMERCIAL, 770f, 310f, 2),
         BanglaLocationDef("dh_gulistan", "গুলিস্তান", "আপনি এখন", "ব্যস্ত সড়ক ও ফ্লাইওভার", LocationStyle.URBAN_MARKET, 1120f, 320f, 3),
         BanglaLocationDef("dh_shahbagh", "শাহবাগ", "আপনি এখন", "সবুজ চত্বর ও জাদুঘর এলাকা", LocationStyle.URBAN_CAMPUS, 1480f, 320f, 0),
-        BanglaLocationDef("dh_du", "ঢাকা বিশ্ববিদ্যালয়", "স্বাগতম —", "সবুজ ক্যাম্পাস ও historic ভবন", LocationStyle.URBAN_CAMPUS, 1840f, 340f, 1),
+        BanglaLocationDef("dh_du", "ঢাকা বিশ্ববিদ্যালয়", "স্বাগতম —", "সবুজ ক্যাম্পাস ও ঐতিহ্যবাহী ভবন", LocationStyle.URBAN_CAMPUS, 1840f, 340f, 1),
         BanglaLocationDef("dh_nilkhet", "নীলক্ষেত", "আপনি এখন", "বইয়ের দোকান ও বাজার", LocationStyle.URBAN_MARKET, 2220f, 300f, 2),
         BanglaLocationDef("dh_newmarket", "নিউমার্কেট", "স্বাগতম —", "ঐতিহাসিক শপিং এলাকা", LocationStyle.URBAN_MARKET, 2560f, 310f, 3),
         BanglaLocationDef("dh_dhanmondi", "ধানমন্ডি", "পরবর্তী এলাকা —", "লেক ও আবাসিক এলাকা", LocationStyle.URBAN_CAMPUS, 2910f, 320f, 0),
@@ -98,7 +100,7 @@ object BanglaLocationCatalog {
         BanglaLocationDef("gz_chowrasta", "গাজীপুর চৌরাস্তা", "স্বাগতম —", "মহাসড়ক ও ট্রাফিক জংশন", LocationStyle.INDUSTRIAL_HUB, 70f, 340f, 0),
         BanglaLocationDef("gz_tongi", "টঙ্গী", "আপনি এখন", "শিল্পাঞ্চল ও সেতু", LocationStyle.INDUSTRIAL_HUB, 450f, 340f, 1),
         BanglaLocationDef("gz_boardbazar", "বোর্ডবাজার", "আপনি এখন", "ব্যস্ত বাজার ও সড়ক", LocationStyle.URBAN_MARKET, 830f, 340f, 2),
-        BanglaLocationDef("gz_joydebpur", "জয়দেবপুর", "স্বাগতম —", "শহর ও রেল ক্রসিং", LocationStyle.RAILWAY_STATION, 1210f, 360f, 3),
+        BanglaLocationDef("gz_joydebpur", "জয়দেবপুর", "", "", LocationStyle.RAILWAY_STATION, 1210f, 360f, 3),
         BanglaLocationDef("gz_konabari", "কোনাবাড়ী", "আপনি এখন", "কারখানা ও মহাসড়ক", LocationStyle.INDUSTRIAL_HUB, 1610f, 360f, 0)
     )
 

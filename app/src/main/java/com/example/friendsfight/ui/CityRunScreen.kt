@@ -215,7 +215,7 @@ fun CityRunScreen(
                 }
             )
 
-            // Authentic Bengali Location Banner (e.g., "আপনি এখন কাটাখালি বাজার" / "পরবর্তী গন্তব্য: বিশ্বাস বাড়ি")
+            // Authentic Bengali Location Banner (responsive width & padding — never clipped at screen edges!)
             AnimatedVisibility(
                 visible = engine.locationBannerTitleBn.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER,
                 enter = fadeIn(),
@@ -224,10 +224,11 @@ fun CityRunScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = Color(0xEE0B3D2E),
-                    border = BorderStroke(2.dp, Color(0xFFFFD700))
+                    border = BorderStroke(2.dp, Color(0xFFFFD700)),
+                    modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(0.92f)
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -235,7 +236,9 @@ fun CityRunScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = Color(0xFFFFEB3B),
                             fontWeight = FontWeight.Black,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            softWrap = true
                         )
                         if (engine.locationBannerSubtitleBn.isNotEmpty()) {
                             Text(
@@ -243,7 +246,9 @@ fun CityRunScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = true
                             )
                         }
                     }

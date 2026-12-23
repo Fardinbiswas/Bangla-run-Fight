@@ -23,6 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.friendsfight.game.AudioManager
 import com.example.friendsfight.game.PlayerStatsRepository
+import com.example.friendsfight.update.GitHubUpdateChecker
+import com.example.friendsfight.update.UpdateCheckResult
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -42,6 +45,19 @@ fun SettingsScreen(
     var playerName by remember { mutableStateOf(repository.getPlayerName() ?: "Player") }
     var showEditDialog by remember { mutableStateOf(false) }
     var editedNameInput by remember { mutableStateOf("") }
+
+    val installedVersion = remember { GitHubUpdateChecker.getInstalledVersion(context) }
+    val scope = rememberCoroutineScope()
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf("") }
+    var manualUpdateAvailable by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null) }
+
+    if (manualUpdateAvailable != null) {
+        UpdateDialog(
+            update = manualUpdateAvailable!!,
+            onSkip = { manualUpdateAvailable = null }
+        )
+    }
 
     if (showEditDialog) {
         AlertDialog(
@@ -339,6 +355,80 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("TEST BENGALI VOICE & SFX", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // App Version & Manual GitHub Update Check
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF131D38)),
+                border = BorderStroke(1.2.dp, Color(0xFF40C4FF).copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Bangla City Protector",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFFFD700),
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Version ${installedVersion.versionName} (build ${installedVersion.versionCode})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.LightGray
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                checkingUpdate = true
+                                updateStatusText = "Checking GitHub releases..."
+                                scope.launch {
+                                    when (val res = GitHubUpdateChecker.checkForUpdate(context)) {
+                                        is UpdateCheckResult.UpdateAvailable -> {
+                                            manualUpdateAvailable = res
+                                            updateStatusText = "Update ${res.release.tagName} available!"
+                                        }
+                                        is UpdateCheckResult.UpToDate -> {
+                                            updateStatusText = "You are on the latest version (v${res.currentVersion})."
+                                        }
+                                        is UpdateCheckResult.IgnoredNonStable -> {
+                                            updateStatusText = "No new stable release available."
+                                        }
+                                        is UpdateCheckResult.Error -> {
+                                            updateStatusText = res.message
+                                        }
+                                    }
+                                    checkingUpdate = false
+                                }
+                            },
+                            enabled = !checkingUpdate,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (checkingUpdate) "CHECKING..." else "CHECK UPDATE", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (updateStatusText.isNotEmpty()) {
+                        Text(
+                            text = updateStatusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF80D8FF)
+                        )
                     }
                 }
             }

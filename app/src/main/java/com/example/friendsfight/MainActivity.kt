@@ -21,6 +21,9 @@ import com.example.friendsfight.multiplayer.MultiplayerMode
 import com.example.friendsfight.multiplayer.RoomSnapshot
 import com.example.friendsfight.ui.*
 import com.example.friendsfight.ui.theme.FriendsFightTheme
+import com.example.friendsfight.update.GitHubUpdateChecker
+import com.example.friendsfight.update.UpdateCheckResult
+import com.example.friendsfight.update.UpdateSessionState
 
 sealed class AppScreen {
     object NameSetup : AppScreen()
@@ -56,6 +59,25 @@ class MainActivity : ComponentActivity() {
                     if (repository.getPlayerName().isNullOrBlank()) AppScreen.NameSetup else AppScreen.MainMenu
                 }
                 var currentScreen by remember { mutableStateOf<AppScreen>(initialScreen) }
+                var availableUpdate by remember { mutableStateOf<UpdateCheckResult.UpdateAvailable?>(UpdateSessionState.pendingUpdate) }
+                var showUpdateDialog by remember { mutableStateOf(UpdateSessionState.shouldShowPopup(availableUpdate)) }
+
+                // Check latest stable GitHub Release ONCE per app launch in the background (never freezes UI or interrupts gameplay)
+                LaunchedEffect(Unit) {
+                    if (!UpdateSessionState.hasCheckedThisSession) {
+                        UpdateSessionState.hasCheckedThisSession = true
+                        val result = GitHubUpdateChecker.checkForUpdate(this@MainActivity)
+                        if (result is UpdateCheckResult.UpdateAvailable) {
+                            UpdateSessionState.pendingUpdate = result
+                            availableUpdate = result
+                            showUpdateDialog = UpdateSessionState.shouldShowPopup(result)
+                        } else {
+                            UpdateSessionState.pendingUpdate = null
+                            availableUpdate = null
+                            showUpdateDialog = false
+                        }
+                    }
+                }
 
                 LaunchedEffect(currentScreen) {
                     val targetOrientation = when (currentScreen) {
@@ -131,6 +153,15 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { currentScreen = AppScreen.Settings },
                             onOpenFriendsPlay = { currentScreen = AppScreen.FriendsPlay }
                         )
+                        if (showUpdateDialog && availableUpdate != null) {
+                            UpdateDialog(
+                                update = availableUpdate!!,
+                                onSkip = {
+                                    UpdateSessionState.markSkipped(availableUpdate!!.release.tagName)
+                                    showUpdateDialog = false
+                                }
+                            )
+                        }
                     }
                     is AppScreen.CitySelect -> {
                         CitySelectScreen(

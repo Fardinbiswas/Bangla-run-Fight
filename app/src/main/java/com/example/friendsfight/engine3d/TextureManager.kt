@@ -40,32 +40,54 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         if (city != null) prewarmLocationBoards(city)
     }
 
+    fun getLocationBoardTexture(loc: com.example.friendsfight.game.BanglaLocationDef): Int {
+        val (bg, border, fg) = when (loc.style) {
+            com.example.friendsfight.game.LocationStyle.RAILWAY_STATION ->
+                Triple(Color.rgb(252, 252, 248), Color.rgb(20, 26, 32), Color.rgb(16, 20, 26))
+            com.example.friendsfight.game.LocationStyle.MARKET_BAZAR ->
+                Triple(Color.rgb(254, 222, 84), Color.rgb(120, 44, 14), Color.rgb(48, 18, 4))
+            com.example.friendsfight.game.LocationStyle.DUAL_VILLA,
+            com.example.friendsfight.game.LocationStyle.RESIDENTIAL_BARI ->
+                Triple(Color.rgb(246, 250, 244), Color.rgb(12, 108, 56), Color.rgb(10, 68, 36))
+            com.example.friendsfight.game.LocationStyle.RIVER_SWIM_WIDE,
+            com.example.friendsfight.game.LocationStyle.RIVER_SWIM_SMALL,
+            com.example.friendsfight.game.LocationStyle.RIVER_TOWN ->
+                Triple(Color.rgb(18, 104, 168), Color.rgb(240, 248, 255), Color.WHITE)
+            else ->
+                Triple(Color.rgb(6, 128, 64), Color.WHITE, Color.WHITE)
+        }
+        return getBengaliBoardTexture(
+            key = "loc_${loc.id}",
+            line1 = loc.boardTitleBn,
+            line2 = loc.boardSubtitleBn,
+            bgColor = bg,
+            borderColor = border,
+            textColor = fg
+        )
+    }
+
+    fun getLocationSecondBoardTexture(loc: com.example.friendsfight.game.BanglaLocationDef): Int {
+        val secondName = loc.isTwinHouseSecondBoard ?: return 0
+        return getBengaliBoardTexture(
+            key = "loc_${loc.id}_b2",
+            line1 = secondName,
+            line2 = "",
+            bgColor = Color.rgb(252, 246, 234),
+            borderColor = Color.rgb(142, 68, 20),
+            textColor = Color.rgb(84, 34, 10)
+        )
+    }
+
     /**
      * Prewarms all Bengali location signboard textures for the active map during surface load
-     * so entering কাটাখালি বাজার, বিশ্বাস বাড়ি, ছব্দার ভিলা, আব্দুল ভিলা, or Rajbari stations
-     * NEVER triggers a bitmap allocation or upload mid-frame.
+     * so entering any location NEVER triggers a bitmap allocation or upload mid-frame.
      */
     fun prewarmLocationBoards(city: com.example.friendsfight.game.CityType) {
         val locs = com.example.friendsfight.game.BanglaLocationCatalog.locationsFor(city)
         for (loc in locs) {
-            val (bg, border, fg) = when (loc.style) {
-                com.example.friendsfight.game.LocationStyle.RAILWAY_STATION ->
-                    Triple(Color.rgb(248, 248, 244), Color.rgb(24, 30, 36), Color.rgb(18, 24, 30))
-                com.example.friendsfight.game.LocationStyle.MARKET_BAZAR ->
-                    Triple(Color.rgb(252, 214, 72), Color.rgb(122, 46, 16), Color.rgb(58, 22, 6))
-                com.example.friendsfight.game.LocationStyle.DUAL_VILLA,
-                com.example.friendsfight.game.LocationStyle.RESIDENTIAL_BARI ->
-                    Triple(Color.rgb(242, 246, 240), Color.rgb(14, 108, 56), Color.rgb(12, 74, 40))
-                com.example.friendsfight.game.LocationStyle.RIVER_SWIM_WIDE,
-                com.example.friendsfight.game.LocationStyle.RIVER_SWIM_SMALL,
-                com.example.friendsfight.game.LocationStyle.RIVER_TOWN ->
-                    Triple(Color.rgb(20, 104, 162), Color.rgb(236, 248, 255), Color.WHITE)
-                else ->
-                    Triple(Color.rgb(6, 128, 64), Color.WHITE, Color.WHITE)
-            }
-            getBengaliBoardTexture("loc_${loc.id}", loc.banglaName, loc.subtitle, bg, border, fg)
-            loc.isTwinHouseSecondBoard?.let { secondName ->
-                getBengaliBoardTexture("loc_${loc.id}_b2", secondName, "পাশাপাশি ভিলা", Color.rgb(246, 242, 232), Color.rgb(146, 74, 24), Color.rgb(92, 42, 12))
+            getLocationBoardTexture(loc)
+            if (loc.isTwinHouseSecondBoard != null) {
+                getLocationSecondBoardTexture(loc)
             }
         }
     }
@@ -84,19 +106,43 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         val c = Canvas(bmp)
         c.drawColor(bgColor)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 16f; p.color = borderColor
+        // Outer dark border + crisp inner hairline for consistent Bangladeshi signboard style
+        p.style = Paint.Style.STROKE; p.strokeWidth = 18f; p.color = borderColor
         c.drawRoundRect(RectF(10f, 10f, w - 10f, h - 10f), 14f, 14f, p)
+        p.strokeWidth = 3f
+        p.color = Color.argb(95, Color.red(borderColor), Color.green(borderColor), Color.blue(borderColor))
+        c.drawRoundRect(RectF(26f, 26f, w - 26f, h - 26f), 8f, 8f, p)
+
         p.style = Paint.Style.FILL; p.color = textColor
         p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
-        p.textSize = when {
-            line1.length > 18 -> 40f
-            line1.length > 12 -> 50f
-            else -> 64f
+        val maxTextW = w - 76f
+        val hasSubtitle = line2.isNotBlank()
+        // Auto-fit Bengali text width so zero letters are ever cropped or touch the border!
+        var size1 = if (hasSubtitle) 64f else 92f
+        p.textSize = size1
+        while (size1 > 34f && p.measureText(line1) > maxTextW) {
+            size1 -= 2f
+            p.textSize = size1
         }
-        c.drawText(line1, w * 0.5f, 118f, p)
-        p.textSize = if (line2.length > 22) 28f else 34f
-        p.color = Color.argb(215, Color.red(textColor), Color.green(textColor), Color.blue(textColor))
-        c.drawText(line2, w * 0.5f, 186f, p)
+        val fm1 = p.fontMetrics
+        if (hasSubtitle) {
+            val cy1 = h * 0.40f - (fm1.ascent + fm1.descent) * 0.5f
+            c.drawText(line1, w * 0.5f, cy1, p)
+            var size2 = 34f
+            p.textSize = size2
+            while (size2 > 22f && p.measureText(line2) > maxTextW) {
+                size2 -= 2f
+                p.textSize = size2
+            }
+            val fm2 = p.fontMetrics
+            val cy2 = h * 0.72f - (fm2.ascent + fm2.descent) * 0.5f
+            p.color = Color.argb(220, Color.red(textColor), Color.green(textColor), Color.blue(textColor))
+            c.drawText(line2, w * 0.5f, cy2, p)
+        } else {
+            // Single clean centered Bengali name (used for all railway stations & individual villas!)
+            val cy1 = h * 0.50f - (fm1.ascent + fm1.descent) * 0.5f
+            c.drawText(line1, w * 0.5f, cy1, p)
+        }
         val tex = uploadBitmap(bmp, repeat = false)
         cache[key] = tex
         return tex
@@ -936,21 +982,15 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
     }
 
     private fun createRajbariStationSignTexture(): Int {
-        // Classic white Bangladesh Railway station board matching Reference Image 2 middle ("রাজবাড়ী / RAJBARI")
-        val w = 512; val h = 256
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(Color.rgb(248, 248, 246))
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 18f; p.color = Color.rgb(34, 38, 42)
-        c.drawRect(9f, 9f, w - 9f, h - 9f, p)
-        p.style = Paint.Style.FILL; p.color = Color.rgb(22, 26, 30)
-        p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
-        p.textSize = 84f
-        c.drawText("রাজবাড়ী", w * 0.5f, 118f, p)
-        p.textSize = 56f
-        c.drawText("RAJBARI", w * 0.5f, 198f, p)
-        return uploadBitmap(bmp, repeat = false)
+        // Clean Bangladesh Railway station board — ONLY the short Bengali name "রাজবাড়ী"
+        return getBengaliBoardTexture(
+            key = "rajbari_sign_short",
+            line1 = "রাজবাড়ী",
+            line2 = "",
+            bgColor = Color.rgb(252, 252, 248),
+            borderColor = Color.rgb(20, 26, 32),
+            textColor = Color.rgb(16, 20, 26)
+        )
     }
 
     private fun createArenaMatTexture(): Int {

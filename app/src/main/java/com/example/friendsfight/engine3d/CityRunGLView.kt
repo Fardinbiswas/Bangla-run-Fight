@@ -143,9 +143,9 @@ private class CityRunRenderer(
         texMgr.prewarmRunTextures(engine.city)
         locationBoardTexMap.clear()
         for (loc in locationRoute) {
-            locationBoardTexMap["loc_${loc.id}"] = texMgr.getBengaliBoardTexture("loc_${loc.id}", loc.banglaName, loc.subtitle)
-            loc.isTwinHouseSecondBoard?.let { b2 ->
-                locationBoardTexMap["loc_${loc.id}_b2"] = texMgr.getBengaliBoardTexture("loc_${loc.id}_b2", b2, "পাশাপাশি ভিলা")
+            locationBoardTexMap["loc_${loc.id}"] = texMgr.getLocationBoardTexture(loc)
+            if (loc.isTwinHouseSecondBoard != null) {
+                locationBoardTexMap["loc_${loc.id}_b2"] = texMgr.getLocationSecondBoardTexture(loc)
             }
         }
         textures = texMgr
@@ -711,12 +711,19 @@ private class CityRunRenderer(
                 }
                 segKind == RunEnvironmentKind.VILLAGE_ROAD -> {
                     val isFar = segZ < -56f
-                    val isDatePalmSeg = (segIdx % 8) in 0..2
-                    val isPaddySeg = (segIdx % 8) in 3..4
-                    stack.push(); stack.translate(0f, 0f, segZ)
-                    pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.6f, segIdx, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
-                    pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.6f, segIdx + 1, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
-                    stack.pop()
+                    val hasDedicatedLandmark = locAtSeg != null && (
+                        locAtSeg.style == LocationStyle.MARKET_BAZAR ||
+                            locAtSeg.style == LocationStyle.DUAL_VILLA ||
+                            locAtSeg.style == LocationStyle.RESIDENTIAL_BARI
+                        )
+                    if (!hasDedicatedLandmark) {
+                        val isDatePalmSeg = (segIdx % 8) in 0..2
+                        val isPaddySeg = (segIdx % 8) in 3..4
+                        stack.push(); stack.translate(0f, 0f, segZ)
+                        pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.6f, segIdx, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
+                        pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.6f, segIdx + 1, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
+                        stack.pop()
+                    }
                     // Draw a concrete rural mini-bridge across the right canal right ahead of river transitions!
                     if (nextSegKind.isRiverZone && !isFar) {
                         pr.drawVillageCanalBridge(sh, stack, vpMatrix, 9.4f, segZ - 4.2f)

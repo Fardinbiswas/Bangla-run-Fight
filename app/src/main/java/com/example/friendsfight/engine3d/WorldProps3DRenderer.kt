@@ -1690,23 +1690,32 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
 
             when (index % 3) {
                 0 -> {
-                    // Authentic white concrete "রাজবাড়ী / RAJBARI" station board facing runner camera (+Z)
-                    // with terracotta potted plants lining the platform edge (Ref Image 2 middle!)
-                    shader.setMaterial(0.88f, 0.90f, 0.90f, roughness = 0.75f)
-                    drawBoxPart(shader, stack, vpMatrix, -2.65f, 1.25f, -0.4f, 0.24f, 1.2f, 0.24f)
-                    drawBoxPart(shader, stack, vpMatrix, -0.65f, 1.25f, -0.4f, 0.24f, 1.2f, 0.24f)
-                    shader.setMaterial(1f, 1f, 1f, roughness = 0.40f, textureId = if (customBoardTexId != 0) customBoardTexId else texRajbariSign)
-                    drawBoxPart(shader, stack, vpMatrix, -1.65f, 2.08f, -0.4f, 2.85f, 1.42f, 0.16f)
-                    // Terracotta potted plants along platform base
+                    // Clean Bangladesh Railway station board showing ONLY the short Bengali station name
+                    // Centered on the outer platform edge (world x=-5.0, clear of trains at x=-3.45..-1.35)
+                    // and seated between potted plants (<=1.37m) and adjacent canopy height (3.22m).
+                    val signTex = if (customBoardTexId != 0) customBoardTexId else texRajbariSign
+                    drawBengaliLocationSign(
+                        shader = shader,
+                        stack = stack,
+                        vpMatrix = vpMatrix,
+                        x = 0.0f,
+                        poleHeight = 1.50f,
+                        z = 2.6f,
+                        boardTexId = signTex,
+                        width = 2.50f,
+                        height = 1.22f
+                    )
+                    // Terracotta potted plants cleanly along platform base below board
                     if (!isFarLod) {
-                        for (px in floatArrayOf(-2.5f, -1.65f, -0.8f)) {
+                        for (px in floatArrayOf(-0.90f, 0.0f, 0.85f)) {
                             shader.setMaterial(0.72f, 0.34f, 0.20f, roughness = 0.85f)
-                            stack.push(); stack.translate(px, 0.94f, 0.35f); stack.scale(0.32f, 0.34f, 0.32f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+                            stack.push(); stack.translate(px, 0.94f, 2.5f); stack.scale(0.30f, 0.32f, 0.30f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
                             shader.setMaterial(0.16f, 0.56f, 0.20f, roughness = 0.82f)
-                            stack.push(); stack.translate(px, 1.22f, 0.35f); stack.scale(0.46f, 0.36f, 0.46f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                            stack.push(); stack.translate(px, 1.20f, 2.5f); stack.scale(0.42f, 0.34f, 0.42f); sphere.draw(shader, stack, vpMatrix); stack.pop()
                         }
                     }
-                    drawCoconutTree(shader, stack, vpMatrix, -4.6f, -1.8f, -1f, sin(worldZ * 0.15f) * 2f)
+                    // Keep palm well behind the platform edge so fronds never overlap the signboard
+                    drawCoconutTree(shader, stack, vpMatrix, -5.2f, -3.6f, -1f, sin(worldZ * 0.15f) * 2f)
                 }
                 1 -> {
                     // Bright blue corrugated platform shelter + waiting passenger silhouettes
@@ -1839,23 +1848,63 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         stack.pop()
     }
 
+    /**
+     * Unified Bangladeshi signboard renderer:
+     * - Poles terminate strictly at [poleHeight] (never overlap or cut through text)
+     * - Solid dark backing plate prevents depth fighting/bleed-through from behind
+     * - Textured front plate offset cleanly forward (+Z) facing the gameplay camera
+     * - Slight self-illumination ensures crisp high-contrast Bengali legibility in any lighting
+     */
     fun drawBengaliLocationSign(
         shader: LitShaderProgram,
         stack: MatrixStack,
         vpMatrix: FloatArray,
         x: Float,
-        y: Float,
+        poleHeight: Float,
         z: Float,
         boardTexId: Int,
-        width: Float = 3.1f,
-        height: Float = 1.55f
+        width: Float = 2.6f,
+        height: Float = 1.28f,
+        withPosts: Boolean = true
     ) {
         if (boardTexId == 0) return
-        shader.setMaterial(0.42f, 0.44f, 0.46f, roughness = 0.72f)
-        drawBoxPart(shader, stack, vpMatrix, x - width * 0.36f, y * 0.5f, z, 0.16f, y, 0.16f)
-        drawBoxPart(shader, stack, vpMatrix, x + width * 0.36f, y * 0.5f, z, 0.16f, y, 0.16f)
-        shader.setMaterial(1f, 1f, 1f, roughness = 0.38f, emissiveR = 0.08f, emissiveG = 0.08f, emissiveB = 0.08f, textureId = boardTexId)
-        drawBoxPart(shader, stack, vpMatrix, x, y + height * 0.35f, z + 0.08f, width, height, 0.14f)
+        val boardCy = poleHeight + height * 0.5f
+        if (withPosts) {
+            shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.55f, metallic = 0.65f)
+            drawBoxPart(shader, stack, vpMatrix, x - width * 0.36f, poleHeight * 0.5f, z - 0.04f, 0.14f, poleHeight, 0.14f)
+            drawBoxPart(shader, stack, vpMatrix, x + width * 0.36f, poleHeight * 0.5f, z - 0.04f, 0.14f, poleHeight, 0.14f)
+        }
+        // Solid opaque frame backing (prevents rear houses/trees clipping through board)
+        shader.setMaterial(0.16f, 0.18f, 0.22f, roughness = 0.65f, metallic = 0.25f)
+        drawBoxPart(shader, stack, vpMatrix, x, boardCy, z - 0.02f, width + 0.12f, height + 0.12f, 0.10f)
+        // Front face cleanly offset in +Z facing camera so text never z-fights or clips
+        shader.setMaterial(1f, 1f, 1f, roughness = 0.32f, emissiveR = 0.14f, emissiveG = 0.14f, emissiveB = 0.14f, textureId = boardTexId)
+        drawBoxPart(shader, stack, vpMatrix, x, boardCy, z + 0.06f, width, height, 0.06f)
+    }
+
+    /**
+     * High-clearance overhead Bangladeshi highway/location gantry signboard centered over the road
+     * (x = 0, bottom clearance = 4.25m — well above buses, trucks & train roofs, immune to edge clipping
+     * and roadside building/tree occlusion on portrait screens!).
+     */
+    fun drawOverheadLocationGantry(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        z: Float,
+        boardTexId: Int,
+        width: Float = 4.2f,
+        height: Float = 1.65f
+    ) {
+        if (boardTexId == 0) return
+        val bottomY = 4.25f
+        val topBeamY = bottomY + height * 0.5f
+        val spanHalf = 3.92f
+        shader.setMaterial(0.38f, 0.42f, 0.48f, roughness = 0.40f, metallic = 0.78f)
+        drawBoxPart(shader, stack, vpMatrix, -spanHalf, (bottomY + height + 0.25f) * 0.5f, z - 0.06f, 0.22f, bottomY + height + 0.25f, 0.22f)
+        drawBoxPart(shader, stack, vpMatrix, spanHalf, (bottomY + height + 0.25f) * 0.5f, z - 0.06f, 0.22f, bottomY + height + 0.25f, 0.22f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, topBeamY, z - 0.10f, spanHalf * 2f + 0.2f, 0.18f, 0.18f)
+        drawBengaliLocationSign(shader, stack, vpMatrix, 0f, bottomY, z + 0.02f, boardTexId, width, height, withPosts = false)
     }
 
     /**
@@ -1934,62 +1983,67 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     floatArrayOf(0.95f, 0.62f, 0.08f)
                 )
                 for (side in floatArrayOf(-1f, 1f)) {
-                    val sx = side * 6.8f
+                    // Push market stalls back clear of signboard corridor so awnings never clip sign text
+                    val sx = side * 7.8f
                     val ac = awningColors[kotlin.math.abs(segIdx + if (side < 0) 0 else 2) % awningColors.size]
                     shader.setMaterial(0.82f, 0.76f, 0.68f, roughness = 0.85f)
-                    drawBoxPart(shader, stack, vpMatrix, sx, 1.35f, segZ, 2.8f, 2.7f, 4.6f)
+                    drawBoxPart(shader, stack, vpMatrix, sx, 1.35f, segZ, 2.8f, 2.7f, 4.4f)
                     shader.setMaterial(ac[0], ac[1], ac[2], roughness = 0.58f)
-                    drawBoxPart(shader, stack, vpMatrix, sx - side * 1.15f, 2.25f, segZ, 1.9f, 0.16f, 4.8f)
-                    drawVillageNpc(shader, stack, vpMatrix, side * 4.9f, segZ + 1.2f, animTime, segIdx + if (side < 0) 0 else 3)
-                    drawVillageNpc(shader, stack, vpMatrix, side * 5.2f, segZ - 1.4f, animTime, segIdx + 1, sitting = segIdx % 2 == 0)
+                    drawBoxPart(shader, stack, vpMatrix, sx - side * 1.15f, 2.25f, segZ, 1.8f, 0.16f, 4.6f)
+                    drawVillageNpc(shader, stack, vpMatrix, side * 5.2f, segZ + 0.8f, animTime, segIdx + if (side < 0) 0 else 3)
+                    drawVillageNpc(shader, stack, vpMatrix, side * 5.4f, segZ - 1.6f, animTime, segIdx + 1, sitting = segIdx % 2 == 0)
                 }
                 if (segIdx % 3 == 0) {
-                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.2f, 1.6f, segZ + 2.2f, boardTex1, 3.2f, 1.55f)
+                    // Overhead bazar arch sign — 100% readable above awnings, NPCs & stalls from portrait camera!
+                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.2f, boardTex1, 4.2f, 1.65f)
                 }
             }
             com.example.friendsfight.game.LocationStyle.DUAL_VILLA -> {
-                // ছব্দার ভিলা (LEFT) & আব্দুল ভিলা (RIGHT) — two large neighboring houses side-by-side!
-                // Left house: Chobdar Villa (mint-white 2-storey concrete villa)
+                // ছব্দার ভিলা (LEFT) & আব্দুল ভিলা (RIGHT) — pushed back clear of roadside signposts!
+                // Left house: Chobdar Villa (wall spans X = [-11.3, -6.5], Z = [segZ - 3.4, segZ + 3.4])
                 shader.setMaterial(0.86f, 0.94f, 0.88f, roughness = 0.72f)
-                drawBoxPart(shader, stack, vpMatrix, -7.8f, 2.6f, segZ, 5.4f, 5.2f, 7.6f)
+                drawBoxPart(shader, stack, vpMatrix, -8.9f, 2.6f, segZ, 4.8f, 5.2f, 6.8f)
                 shader.setMaterial(0.10f, 0.48f, 0.28f, roughness = 0.62f)
-                drawBoxPart(shader, stack, vpMatrix, -7.8f, 5.35f, segZ, 5.7f, 0.36f, 7.9f)
-                drawBengaliLocationSign(shader, stack, vpMatrix, -5.4f, 1.85f, segZ + 2.2f, boardTex1, 3.1f, 1.5f)
-                drawVillageNpc(shader, stack, vpMatrix, -4.6f, segZ - 1.2f, animTime, 2, sitting = true)
+                drawBoxPart(shader, stack, vpMatrix, -8.9f, 5.35f, segZ, 5.1f, 0.36f, 7.1f)
+                // Chobdar Villa board cleanly IN FRONT of house wall (+Z = segZ + 4.45) & elevated above NPCs!
+                drawBengaliLocationSign(shader, stack, vpMatrix, -4.45f, 2.35f, segZ + 4.45f, boardTex1, 2.65f, 1.30f)
+                drawVillageNpc(shader, stack, vpMatrix, -5.6f, segZ + 1.4f, animTime, 2, sitting = true)
 
-                // Right house: Abdul Villa (warm cream-terracotta 2-storey concrete villa)
+                // Right house: Abdul Villa (wall spans X = [+6.5, +11.3], Z = [segZ - 3.4, segZ + 3.4])
                 shader.setMaterial(0.96f, 0.90f, 0.80f, roughness = 0.72f)
-                drawBoxPart(shader, stack, vpMatrix, 7.8f, 2.7f, segZ, 5.4f, 5.4f, 7.6f)
+                drawBoxPart(shader, stack, vpMatrix, 8.9f, 2.7f, segZ, 4.8f, 5.4f, 6.8f)
                 shader.setMaterial(0.68f, 0.28f, 0.14f, roughness = 0.62f)
-                drawBoxPart(shader, stack, vpMatrix, 7.8f, 5.55f, segZ, 5.7f, 0.36f, 7.9f)
-                drawBengaliLocationSign(shader, stack, vpMatrix, 5.4f, 1.85f, segZ + 2.2f, boardTex2, 3.1f, 1.5f)
-                drawVillageNpc(shader, stack, vpMatrix, 4.6f, segZ - 1.2f, animTime, 4, sitting = true)
+                drawBoxPart(shader, stack, vpMatrix, 8.9f, 5.55f, segZ, 5.1f, 0.36f, 7.1f)
+                // Abdul Villa board cleanly IN FRONT of house wall (+Z = segZ + 4.45) & elevated above NPCs!
+                drawBengaliLocationSign(shader, stack, vpMatrix, 4.45f, 2.35f, segZ + 4.45f, boardTex2, 2.65f, 1.30f)
+                drawVillageNpc(shader, stack, vpMatrix, 5.6f, segZ + 1.4f, animTime, 4, sitting = true)
             }
             com.example.friendsfight.game.LocationStyle.RESIDENTIAL_BARI -> {
-                // বিশ্বাস বাড়ি / মালিপাড়া / শান্তিনগর — stately traditional Bangladeshi bari!
+                // বিশ্বাস বাড়ি / মালিপাড়া / শান্তিনগর — house set back to X = [-11.2, -6.4] clear of sign!
                 shader.setMaterial(0.92f, 0.88f, 0.78f, roughness = 0.78f)
-                drawBoxPart(shader, stack, vpMatrix, -7.6f, 2.3f, segZ, 4.8f, 4.6f, 6.8f)
+                drawBoxPart(shader, stack, vpMatrix, -8.8f, 2.3f, segZ, 4.8f, 4.6f, 6.6f)
                 shader.setMaterial(0.76f, 0.28f, 0.18f, roughness = 0.65f)
-                drawBoxPart(shader, stack, vpMatrix, -7.6f, 4.75f, segZ, 5.1f, 0.32f, 7.1f)
+                drawBoxPart(shader, stack, vpMatrix, -8.8f, 4.75f, segZ, 5.1f, 0.32f, 6.9f)
                 if (segIdx % 3 == 0) {
-                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.2f, 1.7f, segZ + 2.2f, boardTex1, 3.2f, 1.55f)
+                    drawBengaliLocationSign(shader, stack, vpMatrix, -4.40f, 2.35f, segZ + 4.35f, boardTex1, 2.70f, 1.32f)
                 }
-                drawVillageNpc(shader, stack, vpMatrix, -4.8f, segZ - 1.0f, animTime, segIdx, sitting = true)
-                drawVillageNpc(shader, stack, vpMatrix, 4.8f, segZ + 0.8f, animTime, segIdx + 2, sitting = false)
+                drawVillageNpc(shader, stack, vpMatrix, -5.5f, segZ + 0.8f, animTime, segIdx, sitting = true)
+                drawVillageNpc(shader, stack, vpMatrix, 5.3f, segZ + 0.6f, animTime, segIdx + 2, sitting = false)
             }
             com.example.friendsfight.game.LocationStyle.RIVER_TOWN,
             com.example.friendsfight.game.LocationStyle.RIVER_SWIM_WIDE,
             com.example.friendsfight.game.LocationStyle.RIVER_SWIM_SMALL -> {
                 if (segIdx % 3 == 0) {
-                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.5f, 1.7f, segZ + 2.0f, boardTex1, 3.2f, 1.55f)
+                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.0f, boardTex1, 4.2f, 1.65f)
                 }
             }
             else -> {
                 if (segIdx % 4 == 0) {
-                    drawBengaliLocationSign(shader, stack, vpMatrix, -5.3f, 1.8f, segZ + 2.0f, boardTex1, 3.1f, 1.5f)
+                    // Overhead gantry keeps every Dhaka/Gazipur/Chattogram/Rangpur/Rural sign 100% unoccluded & centered
+                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.0f, boardTex1, 4.2f, 1.65f)
                 }
                 if (loc.style == com.example.friendsfight.game.LocationStyle.RURAL_VILLAGE && segIdx % 2 == 0) {
-                    drawVillageNpc(shader, stack, vpMatrix, 5.1f, segZ, animTime, segIdx)
+                    drawVillageNpc(shader, stack, vpMatrix, 5.4f, segZ, animTime, segIdx)
                 }
             }
         }
