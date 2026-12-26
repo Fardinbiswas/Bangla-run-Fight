@@ -358,6 +358,9 @@ class CityRunEngine(
     var missionAwaitingBrakeStop by mutableStateOf(false)
     @Volatile var missionAccelHeld: Boolean = false
     @Volatile var missionBrakeHeld: Boolean = false
+    @Volatile var missionSafeDockActive: Boolean = false
+    @Volatile var missionDestinationZ: Float = -0.35f
+    private var missionHazardSpawnAccum = 0f
     private val triggeredStoryMissionIds = mutableSetOf<String>()
     private var boatVelocityX = 0f
 
@@ -1302,26 +1305,64 @@ class CityRunEngine(
         if (mode == InteractiveMissionMode.NONE) return
         interactiveMission = mode
         missionDrivingProgress = 0f
-        missionSpeedKmh = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) 0f else 18f
+        missionSpeedKmh = when (mode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 22f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 20f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 16f
+            InteractiveMissionMode.NONE -> 0f
+        }
         missionRescuedCount = 0
         missionStrandedTarget = 3
         missionAwaitingBrakeStop = false
         missionAccelHeld = false
         missionBrakeHeld = false
+        missionSafeDockActive = false
+        missionDestinationZ = -0.45f
+        missionHazardSpawnAccum = 0f
         boatVelocityX = 0f
+        // Clear any leftover run/jump/power-up state so hero NEVER stays stuck in JUMPING/arms-up!
+        runnerState = RunnerState.RUNNING
+        hudRunnerState = RunnerState.RUNNING
+        duckTimer = 0f
+        landingStateTimer = 0f
+        jumpBufferTimer = 0f
+        coyoteTimer = 0f
+        activePowerUp = null
+        powerUpTimeRemaining = 0f
+        activeBonusPowerUp = null
+        bonusPowerUpTimeRemaining = 0f
+        bonusShieldHitsLeft = 0
+        isLandingFromFlight = false
+        landingProtectionActive = false
+        landingProtectionTimer = 0f
         isSwimming = false
         onTrainRoof = false
         companionNpcActive = false
+        playerLane = LANE_CENTER
+        visualLanePos = LANE_CENTER.toFloat()
+        laneTilt = 0f
         playerY = 0f
         playerVelocityY = 0f
+        currentSupportY = 0f
         synchronized(entityLock) {
             obstacleList.clear()
             trainList.clear()
+            coinList.clear()
+            powerUpList.clear()
             rescueMarkerList.clear()
-            if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
-                for (k in 0 until missionStrandedTarget) {
-                    rescueMarkerList.add(RescueMarker(nextRescueId++, (k + 1) % 3, -0.05f - k * 0.28f))
+            when (mode) {
+                InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
+                    // Place first stranded passenger immediately visible ahead on Kaptai Lake!
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, LANE_CENTER, 0.36f))
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, LANE_LEFT, 0.04f))
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, LANE_RIGHT, -0.28f))
                 }
+                InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, LANE_RIGHT, 0.30f))
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, LANE_LEFT, -0.05f))
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, LANE_CENTER, -0.40f))
+                }
+                else -> {}
             }
         }
         showEventBanner(mode.storyBn, 3.6f)
@@ -1345,17 +1386,23 @@ class CityRunEngine(
     }
 
     fun triggerMissionRescue() {
-        if (interactiveMission != InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) return
+        if (interactiveMission != InteractiveMissionMode.RANGAMATI_BOAT_RESCUE &&
+            interactiveMission != InteractiveMissionMode.DHAKA_BUS_RESCUE
+        ) return
         synchronized(entityLock) {
             for (i in 0 until rescueMarkerList.size) {
                 val rm = rescueMarkerList[i]
-                if (!rm.collected && rm.laneIndex == playerLane && rm.z in (PLAYER_Z - 0.16f)..(PLAYER_Z + 0.14f)) {
+                val laneDist = abs(rm.laneIndex - playerLane)
+                val inRange = (laneDist == 0 && rm.z in (PLAYER_Z - 0.30f)..(PLAYER_Z + 0.14f)) ||
+                    (laneDist == 1 && rm.z in (PLAYER_Z - 0.18f)..(PLAYER_Z + 0.10f))
+                if (!rm.collected && inRange) {
                     rescueMarkerList[i] = rm.copy(collected = true)
                     missionRescuedCount++
                     bonusScoreAccum += 150
                     playSfx("powerup_pickup")
                     spawnDustParticles(visualLanePos, rm.z, Color(0xFF69F0AE), 12)
-                    showEventBanner("উদ্ধার সম্পন্ন: $missionRescuedCount / $missionStrandedTarget", 1.8f)
+                    val verb = if (interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) "উদ্ধার" else "যাত্রী উঠলো"
+                    showEventBanner("$verb: $missionRescuedCount / $missionStrandedTarget", 1.8f)
                     break
                 }
             }
@@ -1378,7 +1425,7 @@ class CityRunEngine(
         }
         val accelRate = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 26f else 34f
         val brakeRate = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 42f else 54f
-        val coastDrag = 8f
+        val coastDrag = 6.5f
 
         when {
             missionBrakeHeld -> missionSpeedKmh = (missionSpeedKmh - brakeRate * dt).coerceAtLeast(0f)
@@ -1386,12 +1433,12 @@ class CityRunEngine(
             else -> missionSpeedKmh = (missionSpeedKmh - coastDrag * dt).coerceAtLeast(0f)
         }
 
-        // Boat inertia steering vs lane steering
+        // Boat inertia steering vs crisp lane steering for train/bus
         val targetLaneFloat = playerLane.toFloat()
         if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
             val delta = targetLaneFloat - visualLanePos
             boatVelocityX += delta * 18f * dt
-            boatVelocityX *= exp(-6.5f * dt)
+            boatVelocityX *= exp(-6.2f * dt)
             visualLanePos = (visualLanePos + boatVelocityX * dt).coerceIn(0f, 2f)
             laneTilt = (boatVelocityX * 0.45f).coerceIn(-1f, 1f)
         } else {
@@ -1404,36 +1451,71 @@ class CityRunEngine(
         val dz = dMeters * 0.028f
         distanceMeters += dMeters
         missionDrivingProgress += dMeters
-        runSpeedZ = (dz / dt).coerceIn(0f, 0.72f)
+        runSpeedZ = if (dt > 0f) (dz / dt).coerceIn(0f, 0.72f) else 0f
         score = ((distanceMeters * 2f).toInt() + (coinsCollected * 10) + bonusScoreAccum)
 
-        // Move stranded passengers / track hazards using player-driven speed dz
+        // Update approaching 3D destination platform / bus stop / safe rescue jetty position
+        val remaining = (mode.goalMeters - missionDrivingProgress).coerceAtLeast(0f)
+        missionDestinationZ = (PLAYER_Z - remaining * 0.028f).coerceIn(-0.45f, PLAYER_Z + 0.12f)
+
+        // Spawn gentle steering hazards during Bus & Boat rescue so LEFT/RIGHT steering matters!
+        if ((mode == InteractiveMissionMode.DHAKA_BUS_RESCUE || mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) && dz > 0f) {
+            missionHazardSpawnAccum += dz
+            if (missionHazardSpawnAccum >= 0.48f && obstacleList.size < 4 && remaining > 45f) {
+                missionHazardSpawnAccum = 0f
+                val hazardLane = (0..2).random()
+                val hType = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) ObstacleType.FLOATING_LOG else listOf(ObstacleType.CNG, ObstacleType.RICKSHAW).random()
+                synchronized(entityLock) {
+                    val busyNear = rescueMarkerList.any { !it.collected && it.laneIndex == hazardLane && it.z < 0.22f }
+                    if (!busyNear) obstacleList.add(RunObstacle(nextObstacleId++, hazardLane, -0.06f, hType))
+                }
+            }
+        }
+
+        // Move stranded passengers, boarding stops & hazards strictly at player-driven speed dz
         if (dz > 0.0001f) {
             synchronized(entityLock) {
-                if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+                if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE || mode == InteractiveMissionMode.DHAKA_BUS_RESCUE) {
                     for (i in 0 until rescueMarkerList.size) {
                         val rm = rescueMarkerList[i]
                         if (rm.collected) continue
                         var nextZ = rm.z + dz
                         if (nextZ > 1.08f && missionRescuedCount < missionStrandedTarget) {
-                            // Respawn missed stranded person ahead on water until rescued!
+                            // Respawn missed stranded passenger ahead until rescued!
                             nextZ = -0.18f
                         }
-                        val col = rm.laneIndex == playerLane && nextZ in (PLAYER_Z - 0.07f)..(PLAYER_Z + 0.07f)
+                        val col = rm.laneIndex == playerLane && nextZ in (PLAYER_Z - 0.06f)..(PLAYER_Z + 0.06f)
                         if (col) {
                             missionRescuedCount++
                             bonusScoreAccum += 150
                             playSfx("powerup_pickup")
                             spawnDustParticles(visualLanePos, nextZ, Color(0xFF69F0AE), 12)
-                            showEventBanner("উদ্ধার: $missionRescuedCount / $missionStrandedTarget", 1.8f)
+                            val verb = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) "উদ্ধার" else "যাত্রী উঠলো"
+                            showEventBanner("$verb: $missionRescuedCount / $missionStrandedTarget", 1.8f)
                         }
                         rescueMarkerList[i] = rm.copy(z = nextZ, collected = col)
                     }
                 }
+                var writeObs = 0
+                for (i in 0 until obstacleList.size) {
+                    val obs = obstacleList[i]
+                    val nextZ = obs.z + dz
+                    var passed = obs.passed
+                    if (!passed && obs.laneIndex == playerLane && nextZ in (PLAYER_Z - 0.04f)..(PLAYER_Z + 0.04f)) {
+                        passed = true
+                        missionSpeedKmh = (missionSpeedKmh * 0.45f).coerceAtLeast(6f)
+                        playSfx("hit")
+                        spawnDustParticles(visualLanePos, nextZ, Color(0xFFFFAB00), 8)
+                    }
+                    if (nextZ <= 1.18f) {
+                        obstacleList[writeObs++] = obs.copy(z = nextZ, passed = passed)
+                    }
+                }
+                while (obstacleList.size > writeObs) obstacleList.removeAt(obstacleList.lastIndex)
             }
         }
 
-        // Mission completion checks (player MUST brake & stop at station/stop for Train & Bus!)
+        // Mission completion checks (NEVER fake complete before reaching destination / rescuing passengers!)
         when (mode) {
             InteractiveMissionMode.RAJBARI_TRAIN_RESCUE, InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
                 if (missionDrivingProgress >= mode.goalMeters) {
@@ -1444,8 +1526,15 @@ class CityRunEngine(
                 }
             }
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
-                if (missionRescuedCount >= missionStrandedTarget && missionDrivingProgress >= mode.goalMeters * 0.55f) {
-                    finishInteractiveMission(completed = true)
+                if (missionRescuedCount >= missionStrandedTarget) {
+                    if (!missionSafeDockActive) {
+                        missionSafeDockActive = true
+                        showEventBanner("সবাই উদ্ধার! নিরাপদ জেটিতে পৌঁছাও!", 2.4f)
+                    }
+                    val targetMeters = mode.goalMeters * 0.65f
+                    if (missionDrivingProgress >= targetMeters) {
+                        finishInteractiveMission(completed = true)
+                    }
                 }
             }
             InteractiveMissionMode.NONE -> {}
@@ -1454,6 +1543,7 @@ class CityRunEngine(
         hudSyncAccum += dt
         if (hudSyncAccum >= 0.08f) {
             hudSyncAccum = 0f
+            hudRunnerState = runnerState
             hudDistanceMeters = distanceMeters.toInt()
             hudScore = score
             hudCoins = coinsCollected
@@ -1466,11 +1556,23 @@ class CityRunEngine(
         missionAccelHeld = false
         missionBrakeHeld = false
         missionAwaitingBrakeStop = false
+        missionSafeDockActive = false
         missionDrivingProgress = 0f
         missionSpeedKmh = 0f
         runSpeedZ = computeSpeedForDistance(distanceMeters)
         runnerState = RunnerState.RUNNING
-        synchronized(entityLock) { rescueMarkerList.clear() }
+        hudRunnerState = RunnerState.RUNNING
+        playerY = 0f
+        playerVelocityY = 0f
+        currentSupportY = 0f
+        visualLanePos = playerLane.toFloat()
+        laneTilt = 0f
+        invulnerableTimer = 1.6f
+        spawnDistanceAccum = 0f
+        synchronized(entityLock) {
+            rescueMarkerList.clear()
+            obstacleList.clear()
+        }
         if (completed) {
             val totalCoins = prefs.getInt("total_coins", 100) + finished.rewardCoins
             prefs.edit { putInt("total_coins", totalCoins) }

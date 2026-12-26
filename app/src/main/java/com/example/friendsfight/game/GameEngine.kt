@@ -20,6 +20,20 @@ enum class MatchStatus {
     READY, FIGHTING, ROUND_OVER
 }
 
+enum class AiCombatState {
+    IDLE,
+    APPROACH,
+    ATTACK,
+    BLOCK,
+    DODGE,
+    JUMP_ESCAPE,
+    COUNTERATTACK,
+    STAGGER,
+    KNOCKDOWN,
+    RECOVERY,
+    REPOSITION
+}
+
 data class HitEffect(
     val id: Long,
     val x: Float,
@@ -44,10 +58,17 @@ class GameEngine(
 
     private val arenaCenterX = 500f
     private val spawnOffset = 150f
+    private val arenaMinX = 75f
+    private val arenaMaxX = 925f
+    private val cornerZoneWidth = 135f
+    val heroSpawnX: Float get() = arenaCenterX - spawnOffset   // STRICT LEFT = 350f
+    val enemySpawnX: Float get() = arenaCenterX + spawnOffset  // STRICT RIGHT = 650f
 
-    private val initialPlayer = statsRepo.createUpgradedPlayerFighter(arenaCenterX - spawnOffset)
+    private val initialPlayer = statsRepo.createUpgradedPlayerFighter(heroSpawnX).copy(
+        facingRight = true
+    )
     private val initialOpponent = selectedVillain.copy(
-        x = arenaCenterX + spawnOffset,
+        x = enemySpawnX,
         y = 0f,
         health = selectedVillain.maxHealth,
         maxHealth = selectedVillain.maxHealth,
@@ -61,14 +82,21 @@ class GameEngine(
     val playerSkillSet: CharacterSkillSet = CharacterSkillRegistry.forFighter(initialPlayer)
     val opponentSkillSet: CharacterSkillSet = CharacterSkillRegistry.forFighter(initialOpponent)
     val opponentCombatStyle: EnemyCombatStyle = EnemyCombatProfile.styleFor(initialOpponent)
+    var currentAiState: AiCombatState = AiCombatState.IDLE
     private var opponentJumpOverActive = false
     private var opponentJumpOverDir = -1f
     private var opponentJumpOverCooldown = 0f
     private var opponentJumpOverFollowUp = false
     private var opponentWeaponVoiceCooldown = 0f
-    // Realistic balance, anti-stunlock hit streak & knockdown recovery
+    private var aiRepositionTimer = 0f
+    private var aiPostRecoveryGuardTimer = 0f
+    private var playerRecentPunchCount = 0
+    private var playerRecentPunchWindow = 0f
+    // Realistic balance, stamina, anti-stunlock hit streak & knockdown recovery with i-frames
     var playerBalance: Float = 100f
     var opponentBalance: Float = 100f
+    var playerStamina: Float = 100f
+    var opponentStamina: Float = 100f
     private var opponentHitStreak = 0
     private var playerHitStreak = 0
     private var opponentHitStreakTimer = 0f
@@ -161,7 +189,7 @@ class GameEngine(
         player = initialPlayer.copy(
             health = initialPlayer.maxHealth,
             energy = 0f,
-            x = arenaCenterX - spawnOffset,
+            x = heroSpawnX,
             y = 0f,
             velocityX = 0f,
             velocityY = 0f,
@@ -174,7 +202,7 @@ class GameEngine(
         opponent = initialOpponent.copy(
             health = initialOpponent.maxHealth,
             energy = 0f,
-            x = arenaCenterX + spawnOffset,
+            x = enemySpawnX,
             y = 0f,
             velocityX = 0f,
             velocityY = 0f,
@@ -194,13 +222,20 @@ class GameEngine(
         aiDecisionTimer = 0f
         aiComboQueued = 0
         aiCounterPending = false
+        currentAiState = AiCombatState.IDLE
         opponentJumpOverActive = false
         opponentJumpOverDir = -1f
-        opponentJumpOverCooldown = 3.0f
+        opponentJumpOverCooldown = 2.2f
         opponentJumpOverFollowUp = false
         opponentWeaponVoiceCooldown = 0f
+        aiRepositionTimer = 0f
+        aiPostRecoveryGuardTimer = 0f
+        playerRecentPunchCount = 0
+        playerRecentPunchWindow = 0f
         playerBalance = 100f
         opponentBalance = 100f
+        playerStamina = 100f
+        opponentStamina = 100f
         opponentHitStreak = 0
         playerHitStreak = 0
         opponentHitStreakTimer = 0f
@@ -319,11 +354,24 @@ class GameEngine(
             playerHitStreakTimer -= dtReal
             if (playerHitStreakTimer <= 0f) playerHitStreak = 0
         }
+        if (aiRepositionTimer > 0f) aiRepositionTimer = (aiRepositionTimer - dtReal).coerceAtLeast(0f)
+        if (aiPostRecoveryGuardTimer > 0f) aiPostRecoveryGuardTimer = (aiPostRecoveryGuardTimer - dtReal).coerceAtLeast(0f)
+        if (playerRecentPunchWindow > 0f) {
+            playerRecentPunchWindow -= dtReal
+            if (playerRecentPunchWindow <= 0f) playerRecentPunchCount = 0
+        }
         if (playerBalance < 100f && player.state != FighterState.HURT && player.state != FighterState.STAGGERED) {
-            playerBalance = (playerBalance + 10f * dtReal).coerceAtMost(100f)
+            playerBalance = (playerBalance + 12f * dtReal).coerceAtMost(100f)
         }
         if (opponentBalance < 100f && opponent.state != FighterState.HURT && opponent.state != FighterState.STAGGERED) {
-            opponentBalance = (opponentBalance + 10f * dtReal).coerceAtMost(100f)
+            opponentBalance = (opponentBalance + 14f * dtReal).coerceAtMost(100f)
+        }
+        // Stamina recovery when not actively attacking
+        if (!isAttackingState(player.state)) {
+            playerStamina = (playerStamina + 26f * dtReal).coerceAtMost(100f)
+        }
+        if (!isAttackingState(opponent.state)) {
+            opponentStamina = (opponentStamina + 28f * dtReal).coerceAtMost(100f)
         }
 
         // Passive Energy Recovery (unique per character + upgrade)
@@ -386,30 +434,30 @@ class GameEngine(
         }
 
         if (player.state != FighterState.KO) {
-            player.facingRight = player.x <= opponent.x
+            player.facingRight = if (player.x == opponent.x) true else player.x < opponent.x
         }
         if (opponent.state != FighterState.KO) {
-            opponent.facingRight = opponent.x <= player.x
+            opponent.facingRight = if (opponent.x == player.x) false else opponent.x < player.x
         }
 
         playerActionAccum = updateFighterPhysics(player, dt60, playerActionAccum)
         opponentActionAccum = updateFighterPhysics(opponent, dt60, opponentActionAccum)
 
-        player.x = player.x.coerceIn(75f, 925f)
-        opponent.x = opponent.x.coerceIn(75f, 925f)
+        player.x = player.x.coerceIn(arenaMinX, arenaMaxX)
+        opponent.x = opponent.x.coerceIn(arenaMinX, arenaMaxX)
 
         // Prevent fighters from overlapping awkwardly (SKIP lateral push while enemy is actively jumping OVER player!)
-        val airborneClearance = (opponentJumpOverActive && opponent.y > 72f) || (player.y > 95f && opponent.y < 10f)
+        val airborneClearance = (opponentJumpOverActive && opponent.y > 55f) || (player.y > 85f && opponent.y < 10f)
         val minSpacing = 92f
         val gap = player.x - opponent.x
         if (!airborneClearance && abs(gap) < minSpacing) {
             val push = (minSpacing - abs(gap)) * 0.5f
             if (player.x <= opponent.x) {
-                player.x = (player.x - push).coerceIn(75f, 925f)
-                opponent.x = (opponent.x + push).coerceIn(75f, 925f)
+                player.x = (player.x - push).coerceIn(arenaMinX, arenaMaxX)
+                opponent.x = (opponent.x + push).coerceIn(arenaMinX, arenaMaxX)
             } else {
-                player.x = (player.x + push).coerceIn(75f, 925f)
-                opponent.x = (opponent.x - push).coerceIn(75f, 925f)
+                player.x = (player.x + push).coerceIn(arenaMinX, arenaMaxX)
+                opponent.x = (opponent.x - push).coerceIn(arenaMinX, arenaMaxX)
             }
         }
 
@@ -489,14 +537,20 @@ class GameEngine(
                             opponentHitStreak = 0
                         }
                     } else if (fighter.state == FighterState.RECOVERING) {
-                        // Brief escape hop away after standing up so nobody stays trapped in corner!
+                        // Brief escape hop toward arena center after standing up so nobody stays trapped in a corner!
+                        val centerDir = if (fighter.x < arenaCenterX) 1f else -1f
                         val awayDir = if (fighter.isPlayer) {
-                            if (player.x <= opponent.x) -1f else 1f
+                            if (isNearCorner(fighter.x)) centerDir else if (player.x <= opponent.x) -1f else 1f
                         } else {
-                            if (opponent.x >= player.x) 1f else -1f
+                            if (isNearCorner(fighter.x)) centerDir else if (opponent.x >= player.x) 1f else -1f
                         }
-                        fighter.velocityX = awayDir * 8.2f
+                        fighter.velocityX = awayDir * 9.8f
                         fighter.state = FighterState.IDLE
+                        if (!fighter.isPlayer) {
+                            aiPostRecoveryGuardTimer = 0.45f
+                            aiRepositionTimer = 0.60f
+                            currentAiState = AiCombatState.REPOSITION
+                        }
                     } else {
                         fighter.state = if (fighter.y > 0f) FighterState.JUMPING else FighterState.IDLE
                     }
@@ -508,19 +562,39 @@ class GameEngine(
         return accum
     }
 
+    private fun isNearCorner(x: Float): Boolean =
+        x <= arenaMinX + cornerZoneWidth || x >= arenaMaxX - cornerZoneWidth
+
     private fun updateAiBehavior(dt60: Float) {
-        if (opponent.state == FighterState.KO || opponent.state == FighterState.HURT ||
-            opponent.state == FighterState.STAGGERED || opponent.state == FighterState.RECOVERING ||
-            opponent.state == FighterState.VICTORY
-        ) {
+        if (opponent.state == FighterState.KO || opponent.state == FighterState.VICTORY) {
             aiComboQueued = 0
+            currentAiState = AiCombatState.IDLE
             return
         }
-        if (isAttackingState(opponent.state) && opponent.actionTimer > 2) return
+        if (opponent.state == FighterState.HURT) {
+            aiComboQueued = 0
+            currentAiState = AiCombatState.STAGGER
+            return
+        }
+        if (opponent.state == FighterState.STAGGERED) {
+            aiComboQueued = 0
+            currentAiState = if (opponentKnockedDown) AiCombatState.KNOCKDOWN else AiCombatState.STAGGER
+            return
+        }
+        if (opponent.state == FighterState.RECOVERING) {
+            aiComboQueued = 0
+            currentAiState = AiCombatState.RECOVERY
+            return
+        }
+        if (isAttackingState(opponent.state) && opponent.actionTimer > 2) {
+            currentAiState = AiCombatState.ATTACK
+            return
+        }
 
         val dist = abs(player.x - opponent.x)
+        val inCorner = isNearCorner(opponent.x)
         val phaseBonus = if (opponent.isBoss) (bossPhase - 1) * 0.08f else 0f
-        val diff = (opponent.aiDifficulty + phaseBonus).coerceIn(0.15f, 1.0f)
+        val diff = (opponent.aiDifficulty + phaseBonus).coerceIn(0.22f, 1.0f)
         val style = opponentCombatStyle
         val hasWeapon = !opponent.equippedWeaponId.isNullOrBlank()
         val engageRange = when {
@@ -530,29 +604,53 @@ class GameEngine(
         }
 
         // Continue active jump-over side-switch cleanly without cutting off mid-air arc
-        if (opponentJumpOverActive && opponent.y > 0f) return
+        if (opponentJumpOverActive && opponent.y > 0f) {
+            currentAiState = AiCombatState.JUMP_ESCAPE
+            return
+        }
 
-        // Tactical follow-up immediately after landing behind player from a jump-over!
+        // Anti-corner-lock immediate escape: NEVER stay trapped getting punched in a corner!
+        if (inCorner && dist <= engageRange + 36f && opponent.y == 0f &&
+            (opponentHitStreak >= 1 || playerRecentPunchCount >= 2 || isAttackingState(player.state))
+        ) {
+            if (triggerEnemyCornerEscape()) return
+        }
+
+        // Tactical counter kick immediately after landing behind player from a jump-over!
         if (opponentJumpOverFollowUp && opponent.y == 0f && attackCooldownOpponent <= 0f) {
             opponentJumpOverFollowUp = false
-            opponent.facingRight = opponent.x <= player.x
+            opponent.facingRight = if (opponent.x == player.x) false else opponent.x < player.x
+            currentAiState = AiCombatState.COUNTERATTACK
             val followMove = when {
                 hasWeapon -> WeaponCatalog.attackStateFor(opponent.equippedWeaponId, isHeavy = Random.nextFloat() < 0.45f)
-                Random.nextFloat() < 0.55f -> FighterState.ROUNDHOUSE_KICK
-                else -> FighterState.STRONG_PUNCH
+                Random.nextFloat() < 0.65f -> FighterState.ROUNDHOUSE_KICK
+                else -> FighterState.HEAVY_KICK
             }
             executeAttack(opponent, followMove, getAdjustedActionFrames(opponent, followMove))
             return
         }
 
-        // Execute immediate counterattack after blocking or queued combo strike
-        if (aiCounterPending && attackCooldownOpponent <= 0f && dist <= engageRange + 28f) {
+        // Reposition smoothly back toward arena center after escaping a corner
+        if (aiRepositionTimer > 0f && opponent.y == 0f && abs(opponent.x - arenaCenterX) > 105f && dist > 110f) {
+            currentAiState = AiCombatState.REPOSITION
+            val toCenter = if (opponent.x < arenaCenterX) 1f else -1f
+            opponent.velocityX = toCenter * (6.2f + diff * 2.4f)
+            opponent.state = FighterState.WALKING
+            return
+        }
+
+        // Execute immediate counterattack after blocking or recognizing repeated player punches!
+        if ((aiCounterPending || (playerRecentPunchCount >= 3 && dist <= engageRange + 28f)) &&
+            attackCooldownOpponent <= 0f && opponent.y == 0f
+        ) {
             aiCounterPending = false
+            playerRecentPunchCount = 0
+            currentAiState = AiCombatState.COUNTERATTACK
             val counterMove = when {
-                hasWeapon -> WeaponCatalog.attackStateFor(opponent.equippedWeaponId, isHeavy = Random.nextFloat() < 0.5f)
+                hasWeapon -> WeaponCatalog.attackStateFor(opponent.equippedWeaponId, isHeavy = true)
                 opponent.isBoss && bossPhase >= 2 -> FighterState.UPPERCUT
-                Random.nextFloat() < 0.50f -> FighterState.ROUNDHOUSE_KICK
-                else -> FighterState.COUNTERING
+                Random.nextFloat() < 0.65f -> FighterState.ROUNDHOUSE_KICK
+                else -> FighterState.HEAVY_KICK
             }
             executeAttack(opponent, counterMove, getAdjustedActionFrames(opponent, counterMove))
             return
@@ -560,6 +658,7 @@ class GameEngine(
 
         if (aiComboQueued > 0 && attackCooldownOpponent <= 0f && dist <= engageRange + 24f) {
             aiComboQueued--
+            currentAiState = AiCombatState.ATTACK
             val nextMove = if (hasWeapon && Random.nextFloat() < style.weaponBias) {
                 WeaponCatalog.attackStateFor(opponent.equippedWeaponId, isHeavy = aiComboQueued == 0 && Random.nextFloat() < 0.55f)
             } else {
@@ -576,69 +675,74 @@ class GameEngine(
         }
 
         aiDecisionTimer += dt60
-        val decisionInterval = (24f - diff * 17f).coerceIn(5.0f, 24f)
+        val decisionInterval = (18f - diff * 12f).coerceIn(4.5f, 18f)
 
         if (aiDecisionTimer >= decisionInterval) {
             aiDecisionTimer = 0f
             val rand = Random.nextFloat()
 
-            // Defensive reaction scaled by combat style (Defensive fighters block & counter aggressively!)
-            val playerAttackingNear = isAttackingState(player.state) && dist < engageRange + 40f
-            if (playerAttackingNear && rand < diff * (0.45f + style.blockBias * 0.45f) && opponent.y == 0f) {
-                val isAgile = opponent.archetype == EnemyArchetype.FAST_ATTACKER ||
-                    opponent.archetype == EnemyArchetype.ALIEN_SCOUT ||
-                    opponent.archetype == EnemyArchetype.ALIEN_ASSASSIN ||
-                    opponent.archetype == EnemyArchetype.CREATURE_SHADOW ||
-                    style == EnemyCombatStyle.TACTICAL
-                if (opponentJumpOverCooldown <= 0f && isAgile && rand < EnemyCombatProfile.jumpOverProbability(opponent.aiDifficulty.times(150).toInt(), style, opponent.isBoss)) {
+            // Defensive reaction scaled by combat style + recent player spam recognition!
+            val playerAttackingNear = (isAttackingState(player.state) || aiPostRecoveryGuardTimer > 0f) && dist < engageRange + 44f
+            if (playerAttackingNear && rand < (diff * (0.48f + style.blockBias * 0.42f) + if (playerRecentPunchCount >= 2) 0.25f else 0f) && opponent.y == 0f) {
+                if (opponentJumpOverCooldown <= 0f && (inCorner || playerRecentPunchCount >= 2 || rand < diff * 0.36f)) {
                     triggerEnemyJumpOver()
                     return
-                } else if ((player.state == FighterState.KICKING || player.state == FighterState.FRONT_KICK) && rand < diff * 0.28f) {
-                    opponent.velocityY = 16.5f
+                } else if ((player.state == FighterState.KICKING || player.state == FighterState.FRONT_KICK) && rand < diff * 0.32f) {
+                    currentAiState = AiCombatState.JUMP_ESCAPE
+                    opponent.velocityY = 17.5f
                     opponent.y = 1f
                     opponent.state = FighterState.JUMPING
                     audioManager.playSoundEffect("jump")
-                } else if (isAgile && rand < diff * 0.35f) {
-                    val awayDir = if (opponent.x > player.x) 1f else -1f
+                } else if (rand < diff * 0.42f) {
+                    currentAiState = AiCombatState.DODGE
+                    val awayDir = if (inCorner) (if (opponent.x < arenaCenterX) 1f else -1f) else (if (opponent.x > player.x) 1f else -1f)
                     opponent.state = FighterState.DODGING
                     opponent.actionTimer = 14
-                    opponent.velocityX = awayDir * 9.5f
+                    opponent.velocityX = awayDir * 10.5f
                     audioManager.playSoundEffect("dodge")
                 } else {
+                    currentAiState = AiCombatState.BLOCK
                     opponent.state = FighterState.BLOCKING
                     opponent.actionTimer = (14 + (diff * 12).toInt())
                     opponent.velocityX = 0f
+                    aiCounterPending = true
                 }
                 return
             }
 
             // Proactive Jump-Over & Side-Switching maneuver when player holds guard or at mid-range!
-            val canJumpOver = opponentJumpOverCooldown <= 0f && opponent.y == 0f && dist in 105f..255f
-            if (canJumpOver && rand < EnemyCombatProfile.jumpOverProbability((diff * 200).toInt(), style, opponent.isBoss) * 0.52f) {
+            val canJumpOver = opponentJumpOverCooldown <= 0f && opponent.y == 0f && dist in 100f..255f
+            if (canJumpOver && (inCorner || rand < EnemyCombatProfile.jumpOverProbability((diff * 200).toInt(), style, opponent.isBoss) * 0.60f)) {
                 triggerEnemyJumpOver()
                 return
             }
 
             if (dist > engageRange) {
+                currentAiState = AiCombatState.APPROACH
                 val speedMult = (if (opponent.archetype == EnemyArchetype.ALIEN_SCOUT || opponent.archetype == EnemyArchetype.CREATURE_QUADRUPED) 1.22f else 1.0f) *
                     (if (style == EnemyCombatStyle.AGGRESSIVE) 1.12f else 1.0f)
-                val moveSpeed = (3.9f + diff * 3.1f) * speedMult
+                val moveSpeed = (4.2f + diff * 3.1f) * speedMult
                 opponent.velocityX = if (opponent.x > player.x) -moveSpeed else moveSpeed
                 if (opponent.y == 0f) opponent.state = FighterState.WALKING
             } else {
                 opponent.velocityX = 0f
-                if (attackCooldownOpponent > 0f) return
+                if (attackCooldownOpponent > 0f) {
+                    currentAiState = AiCombatState.IDLE
+                    return
+                }
 
-                if (rand > 0.42f + diff * style.aggression * 0.58f) {
+                if (rand > 0.56f + diff * style.aggression * 0.44f) {
+                    currentAiState = AiCombatState.IDLE
                     opponent.state = FighterState.IDLE
                     return
                 }
 
-                // Queue multi-hit combo chain on Normal+ difficulties or Boss Phases 2-3
-                if (rand < diff * 0.55f) {
-                    aiComboQueued = if (opponent.isBoss && bossPhase >= 2) 2 else if (diff > 0.78f) 2 else 1
+                // Queue multi-hit combo chain
+                if (rand < diff * 0.62f) {
+                    aiComboQueued = if (opponent.isBoss && bossPhase >= 2) 2 else if (diff > 0.72f) 2 else 1
                 }
 
+                currentAiState = AiCombatState.ATTACK
                 // Weapon Specialist / armed enemies use REAL weapon animations & blade hitboxes!
                 if (hasWeapon && rand < style.weaponBias) {
                     val isHeavySwing = (style == EnemyCombatStyle.HEAVY_WEAPON && Random.nextFloat() < 0.65f) || Random.nextFloat() < 0.36f
@@ -674,26 +778,59 @@ class GameEngine(
         }
     }
 
+    private fun triggerEnemyCornerEscape(): Boolean {
+        val dirToCenter = if (opponent.x < arenaCenterX) 1f else -1f
+        // Primary escape: vault OVER the hero toward the center of the arena (never clips through walls!)
+        if (opponentJumpOverCooldown <= 0f) {
+            opponentJumpOverActive = true
+            opponentJumpOverDir = dirToCenter
+            opponentJumpOverCooldown = 1.8f
+            opponentJumpOverFollowUp = true
+            aiRepositionTimer = 0.65f
+            currentAiState = AiCombatState.JUMP_ESCAPE
+            opponent = opponent.copy(
+                y = 3f,
+                velocityY = 23.6f,
+                velocityX = dirToCenter * 15.2f,
+                state = FighterState.JUMPING,
+                actionTimer = 0
+            )
+            audioManager.playSoundEffect("jump")
+            return true
+        }
+        // Fallback when jump-over is cooling down: block & queue immediate counter-kick!
+        currentAiState = AiCombatState.BLOCK
+        opponent = opponent.copy(state = FighterState.BLOCKING, actionTimer = 14, velocityX = 0f)
+        aiCounterPending = true
+        return true
+    }
+
     private fun triggerEnemyJumpOver() {
         val dirToPlayer = if (opponent.x <= player.x) 1f else -1f
         val dist = abs(player.x - opponent.x)
-        // Ensure destination behind player stays cleanly inside arena bounds
+        // Always allow jump-over back TOWARD arena center even from tight corners!
         val projectedLandX = player.x + dirToPlayer * 150f
-        if (projectedLandX !in 95f..905f) {
-            opponent.velocityX = -dirToPlayer * 8.5f
-            opponent.state = FighterState.DODGING
-            opponent.actionTimer = 14
-            audioManager.playSoundEffect("dodge")
-            opponentJumpOverCooldown = 2.8f
+        if (projectedLandX !in (arenaMinX + 18f)..(arenaMaxX - 18f)) {
+            val centerDir = if (opponent.x < arenaCenterX) 1f else -1f
+            opponentJumpOverActive = true
+            opponentJumpOverDir = centerDir
+            opponentJumpOverCooldown = 2.4f
+            aiRepositionTimer = 0.6f
+            currentAiState = AiCombatState.JUMP_ESCAPE
+            opponent.y = 3f
+            opponent.velocityY = 23.4f
+            opponent.velocityX = centerDir * 14.2f
+            opponent.state = FighterState.JUMPING
+            audioManager.playSoundEffect("jump")
             return
         }
         opponentJumpOverActive = true
         opponentJumpOverDir = dirToPlayer
-        opponentJumpOverCooldown = (5.2f - opponent.aiDifficulty * 2.2f).coerceIn(2.6f, 5.2f)
+        opponentJumpOverCooldown = (4.2f - opponent.aiDifficulty * 1.8f).coerceIn(2.0f, 4.2f)
+        currentAiState = AiCombatState.JUMP_ESCAPE
         opponent.y = 2f
         opponent.velocityY = 22.8f // Clears hero head cleanly without clipping!
-        // Scale horizontal launch velocity by distance so landing cleanly crosses behind hero (with 0.96 air drag)
-        opponent.velocityX = dirToPlayer * (((dist + 145f) * 0.04f) / 0.86f).coerceIn(9.2f, 16.5f)
+        opponent.velocityX = dirToPlayer * (((dist + 145f) * 0.04f) / 0.86f).coerceIn(9.8f, 16.8f)
         opponent.state = FighterState.JUMPING
         audioManager.playSoundEffect("jump")
     }
@@ -882,14 +1019,25 @@ class GameEngine(
             hasAppliedHitThisAttack = false,
             velocityX = lunge
         )
+        val staminaCost = when (attackState) {
+            FighterState.SPECIAL, FighterState.HEAVY_WEAPON_SWING -> 16f
+            FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> 12f
+            else -> 7f
+        }
         if (attacker.isPlayer) {
             player = updated
+            playerStamina = (playerStamina - staminaCost).coerceAtLeast(0f)
+            playerRecentPunchCount++
+            playerRecentPunchWindow = 1.6f
             val wSpd = getWeaponStats(attacker)?.attackSpeedMult ?: 1.0f
-            attackCooldownPlayer = (6f / wSpd).coerceIn(3f, 7f)
+            val fatiguePenalty = if (playerStamina < 10f) 8f else 0f
+            attackCooldownPlayer = ((8.5f / wSpd) + fatiguePenalty).coerceIn(4f, 16f)
             // No robotic "Special Attack" / "Ultimate Attack" voice spam!
         } else {
             opponent = updated
-            attackCooldownOpponent = (13f - attacker.aiDifficulty * 6f).coerceIn(6f, 13f)
+            opponentStamina = (opponentStamina - staminaCost * 0.8f).coerceAtLeast(0f)
+            val fatiguePenalty = if (opponentStamina < 10f) 6f else 0f
+            attackCooldownOpponent = ((12f - attacker.aiDifficulty * 5.5f) + fatiguePenalty).coerceIn(5.5f, 18f)
         }
 
         when (attackState) {
@@ -941,6 +1089,15 @@ class GameEngine(
 
     private fun checkAndApplyHit(attacker: Fighter, defender: Fighter) {
         val markedAttacker = attacker.copy(hasAppliedHitThisAttack = true)
+
+        // Recovery & knockdown immunity: prevents infinite ground-punching or corner stun-locks!
+        val isKnockedDownOrRecovering = defender.state == FighterState.RECOVERING ||
+            (defender.state == FighterState.STAGGERED && (if (defender.isPlayer) playerKnockedDown else opponentKnockedDown))
+        if (isKnockedDownOrRecovering) {
+            assignFighters(markedAttacker, defender)
+            addHitEffect(defender.x, 150f, "PROTECTED", Color(0xFF80D8FF))
+            return
+        }
 
         if (defender.state == FighterState.DODGING) {
             assignFighters(markedAttacker, defender)
@@ -1096,33 +1253,55 @@ class GameEngine(
             playerBalance = (playerBalance - balanceLoss).coerceAtLeast(0f)
             playerHitStreak++
             playerHitStreakTimer = 1.6f
+            // Strong kicks knock hero back & down when balance breaks!
             if (playerBalance <= 0f && newDefenderHp > 0f) {
                 shouldKnockdown = true
                 playerKnockedDown = true
+                isHoldingLeft = false
+                isHoldingRight = false
             }
         } else {
             opponentBalance = (opponentBalance - balanceLoss).coerceAtLeast(0f)
             opponentHitStreak++
-            opponentHitStreakTimer = 1.6f
-            if (opponentBalance <= 0f && newDefenderHp > 0f) {
+            opponentHitStreakTimer = 1.7f
+            val cornerHitsLimit = if (isNearCorner(defender.x)) 2 else 3
+            if (opponentHitStreak >= cornerHitsLimit && newDefenderHp > 0f) {
+                // Guaranteed corner/anti-stunlock escape jump toward arena center!
+                shouldEscapeBack = true
+                opponentHitStreak = 0
+            } else if (opponentBalance <= 0f && newDefenderHp > 0f) {
                 shouldKnockdown = true
                 opponentKnockedDown = true
-            } else if (opponentHitStreak >= 3 && newDefenderHp > 0f) {
-                // Enemy jumps/dodges away after 3 chained hits instead of being stun-locked forever!
-                shouldEscapeBack = true
                 opponentHitStreak = 0
             }
         }
 
-        val awayDir = if (attacker.x < defender.x) 1f else -1f
+        val centerDir = if (defender.x < arenaCenterX) 1f else -1f
+        val awayDir = if (shouldEscapeBack && isNearCorner(defender.x)) {
+            centerDir
+        } else if (attacker.x < defender.x) {
+            1f
+        } else {
+            -1f
+        }
         val knockback = when {
-            shouldKnockdown -> 19f
-            shouldEscapeBack -> 15f
-            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING -> 16f
-            attacker.state == FighterState.UPPERCUT || attacker.state == FighterState.ROUNDHOUSE_KICK || attacker.state == FighterState.SWORD_SLASH -> 14f
-            attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.HEAVY_KICK || attacker.state == FighterState.COUNTERING || attacker.state == FighterState.STICK_SWING -> 13f
-            attacker.state == FighterState.KICKING || attacker.state == FighterState.HOOK_LEFT || attacker.state == FighterState.HOOK_RIGHT || attacker.state == FighterState.KNIFE_SLASH -> 11f
-            else -> 8f
+            shouldKnockdown -> 21f
+            shouldEscapeBack -> 17.5f
+            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING -> 17f
+            attacker.state == FighterState.UPPERCUT || attacker.state == FighterState.ROUNDHOUSE_KICK || attacker.state == FighterState.SWORD_SLASH -> 15.5f
+            attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.HEAVY_KICK || attacker.state == FighterState.COUNTERING || attacker.state == FighterState.STICK_SWING -> 14.5f
+            attacker.state == FighterState.KICKING || attacker.state == FighterState.HOOK_LEFT || attacker.state == FighterState.HOOK_RIGHT || attacker.state == FighterState.KNIFE_SLASH -> 12f
+            else -> 9f
+        }
+        if (shouldEscapeBack && !defender.isPlayer) {
+            opponentJumpOverActive = true
+            opponentJumpOverDir = awayDir
+            opponentJumpOverFollowUp = true
+            opponentJumpOverCooldown = 1.8f
+            aiRepositionTimer = 0.65f
+            currentAiState = AiCombatState.JUMP_ESCAPE
+        } else if (shouldKnockdown && !defender.isPlayer) {
+            currentAiState = AiCombatState.KNOCKDOWN
         }
         val updatedAttacker = markedAttacker.copy(energy = newAttackerEnergy)
         val updatedDefender = defender.copy(
@@ -1130,19 +1309,19 @@ class GameEngine(
             state = when {
                 newDefenderHp <= 0f -> FighterState.KO
                 shouldKnockdown -> FighterState.STAGGERED
-                shouldEscapeBack -> FighterState.DODGING
+                shouldEscapeBack -> FighterState.JUMPING
                 isHeavyStrike -> FighterState.STAGGERED
                 else -> FighterState.HURT
             },
             actionTimer = when {
                 newDefenderHp <= 0f -> 0
                 shouldKnockdown -> 30
-                shouldEscapeBack -> 14
+                shouldEscapeBack -> 0
                 isHeavyStrike -> 18
-                else -> 12
+                else -> 11
             },
             velocityX = awayDir * knockback,
-            velocityY = if (shouldEscapeBack && defender.y == 0f) 11.5f else defender.velocityY
+            velocityY = if (shouldEscapeBack && defender.y == 0f) 21.8f else defender.velocityY
         )
         assignFighters(updatedAttacker, updatedDefender)
 

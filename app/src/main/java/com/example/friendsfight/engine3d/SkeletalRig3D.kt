@@ -41,7 +41,8 @@ enum class CharacterAnimState {
     BICYCLE_RIDING,
     MOTORCYCLE_RIDING,
     FLYING,
-    SWIMMING
+    SWIMMING,
+    DRIVING
 }
 
 /**
@@ -182,7 +183,8 @@ class SkeletalAnimator3D {
             CharacterAnimState.SLIDING,
             CharacterAnimState.DODGING,
             CharacterAnimState.RECOVERING,
-            CharacterAnimState.BLOCKING -> 22f
+            CharacterAnimState.BLOCKING,
+            CharacterAnimState.DRIVING -> 22f
             else -> 14f
         }
         val alpha = 1f - kotlin.math.exp(-blendSpeed * dt.coerceIn(0.001f, 0.05f))
@@ -752,6 +754,22 @@ class SkeletalAnimator3D {
                     // Rapid flutter kick
                     out.lHipRx = 12f + kick * 24f; out.lKneeRx = 16f + maxOf(0f, -kick) * 20f
                     out.rHipRx = 12f - kick * 24f; out.rKneeRx = 16f + maxOf(0f, kick) * 20f
+                }
+                CharacterAnimState.DRIVING -> {
+                    // Seated driver posture gripping wheel/throttle/helm with natural steering lean
+                    val sway = sin(animTime * 4.2f) * 2.0f
+                    out.pelvisY = -0.22f
+                    out.pelvisRz = -laneTilt * 10f
+                    out.spineRx = 8f + sway * 0.4f
+                    out.spineRy = -laneTilt * 16f
+                    out.headRx = -6f
+                    out.headRy = -laneTilt * 10f
+                    // Hands gripping forward steering wheel / control lever
+                    out.lShoulderRx = -70f + laneTilt * 14f; out.lShoulderRz = 16f; out.lElbowRx = -46f
+                    out.rShoulderRx = -70f - laneTilt * 14f; out.rShoulderRz = -16f; out.rElbowRx = -46f
+                    // Seated bent legs inside cab/boat cockpit
+                    out.lHipRx = -80f; out.lHipRz = 8f; out.lKneeRx = 86f; out.lAnkleRx = -6f
+                    out.rHipRx = -80f; out.rHipRz = -8f; out.rKneeRx = 86f; out.rAnkleRx = -6f
                 }
             }
         }

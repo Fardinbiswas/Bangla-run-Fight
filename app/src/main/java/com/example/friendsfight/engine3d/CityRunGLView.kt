@@ -107,6 +107,9 @@ private class CityRunRenderer(
     private var elapsedTime = 0f
     private var smoothCamX = 0f
     private var smoothCamY = 3.25f
+    private var smoothCamZ = 5.85f
+    private var smoothLookY = 1.35f
+    private var smoothLookZ = -12f
     private var prevPlayerY = 0f
     private var landingTimer = 0f
     private var aspectRatio = 0.56f
@@ -265,20 +268,46 @@ private class CityRunRenderer(
         prevPlayerY = engine.playerY
         if (landingTimer > 0f) landingTimer = (landingTimer - dt).coerceAtLeast(0f)
 
-        val camLerp = 1f - kotlin.math.exp(-9f * dt)
-        smoothCamX += (playerWorldX * 0.52f - smoothCamX) * camLerp
-        val targetCamY = 3.25f + playerWorldY * 0.72f
-        smoothCamY += (targetCamY - smoothCamY) * camLerp
-
-        val camZ = if (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.JETPACK) {
-            if (aspectRatio < 0.75f) 6.35f else 5.85f
-        } else {
-            if (aspectRatio < 0.75f) 5.85f else 5.35f
+        val missionMode = engine.interactiveMission
+        val camLerp = 1f - kotlin.math.exp(-7.5f * dt)
+        smoothCamX += (playerWorldX * (if (missionMode != InteractiveMissionMode.NONE) 0.68f else 0.52f) - smoothCamX) * camLerp
+        val targetCamY = when (missionMode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 4.95f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 4.35f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 3.85f
+            InteractiveMissionMode.NONE -> 3.25f + playerWorldY * 0.72f
         }
+        val targetCamZ = when (missionMode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (aspectRatio < 0.75f) 9.6f else 8.6f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> if (aspectRatio < 0.75f) 8.1f else 7.2f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> if (aspectRatio < 0.75f) 7.2f else 6.4f
+            InteractiveMissionMode.NONE -> if (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.JETPACK) {
+                if (aspectRatio < 0.75f) 6.35f else 5.85f
+            } else {
+                if (aspectRatio < 0.75f) 5.85f else 5.35f
+            }
+        }
+        val targetLookY = when (missionMode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.55f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 1.45f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 1.15f
+            InteractiveMissionMode.NONE -> 1.35f + playerWorldY * 0.65f
+        }
+        val targetLookZ = when (missionMode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> -15f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> -13.5f
+            else -> -12f
+        }
+        smoothCamY += (targetCamY - smoothCamY) * camLerp
+        smoothCamZ += (targetCamZ - smoothCamZ) * camLerp
+        smoothLookY += (targetLookY - smoothLookY) * camLerp
+        smoothLookZ += (targetLookZ - smoothLookZ) * camLerp
+
+        val camZ = smoothCamZ
         Matrix.setLookAtM(
             viewMatrix, 0,
             smoothCamX, smoothCamY, camZ,
-            playerWorldX * 0.65f, 1.35f + playerWorldY * 0.65f, -12f,
+            playerWorldX * 0.65f, smoothLookY, smoothLookZ,
             0f, 1f, 0f
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
@@ -349,44 +378,100 @@ private class CityRunRenderer(
             }
         }
 
-        // Draw Rajbari Station Rescue Markers (glowing golden-green gift beacon!)
+        // Draw Rescue Markers / Stranded Passengers (drawn ONCE, tailored to active mission!)
         for (i in 0 until tempRescueSnap.size) {
             val rm = tempRescueSnap[i]
-            if (!rm.collected && rm.z in -0.15f..1.12f) {
+            if (!rm.collected && rm.z in -0.22f..1.14f) {
                 val wx = (rm.laneIndex - 1f) * LANE_SPACING
                 val wz = (rm.z - CityRunEngine.PLAYER_Z) * Z_SCALE
-                pr.drawRescueMarker(sh, stack, vpMatrix, wx, wz, elapsedTime)
+                when (missionMode) {
+                    InteractiveMissionMode.RANGAMATI_BOAT_RESCUE ->
+                        pr.drawStrandedPassenger(sh, stack, vpMatrix, wx, wz, elapsedTime, i, onWater = true)
+                    InteractiveMissionMode.DHAKA_BUS_RESCUE ->
+                        pr.drawStrandedPassenger(sh, stack, vpMatrix, wx, wz, elapsedTime, i, onWater = false)
+                    else ->
+                        pr.drawRescueMarker(sh, stack, vpMatrix, wx, wz, elapsedTime)
+                }
             }
         }
 
-        // Draw Runner Character (+ Motorcycle / Bicycle / Jetpack)
+        // Draw Approaching Destination Station / Bus Stop / Safe Jetty Dock during Interactive Missions
+        if (missionMode != InteractiveMissionMode.NONE &&
+            (missionMode != InteractiveMissionMode.RANGAMATI_BOAT_RESCUE || engine.missionSafeDockActive)
+        ) {
+            val destWz = (engine.missionDestinationZ - CityRunEngine.PLAYER_Z) * Z_SCALE
+            pr.drawMissionDestinationZone(
+                sh, stack, vpMatrix, destWz,
+                isBoatJetty = missionMode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE,
+                isRailway = missionMode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE
+            )
+        }
+
+        // Draw Player-Controlled 3D Train / Bus / Boat (ALWAYS visible & physically anchored!)
+        when (missionMode) {
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
+                pr.drawMissionRiverBoat(
+                    sh, stack, vpMatrix, playerWorldX, 0f,
+                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionRescuedCount
+                )
+            }
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
+                pr.drawMissionBus(
+                    sh, stack, vpMatrix, playerWorldX, 0f,
+                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld, engine.missionRescuedCount
+                )
+            }
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> {
+                pr.drawMissionTrain(
+                    sh, stack, vpMatrix, playerWorldX, 0f,
+                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld
+                )
+            }
+            InteractiveMissionMode.NONE -> {}
+        }
+
+        // Draw Runner Character (+ Motorcycle / Bicycle / Jetpack, OR seated inside Train / Bus / Boat!)
         val animState = resolveRunnerAnimState()
         val pose = runnerAnimator.updateAndEvaluate(
             state = animState,
             dt = dt,
             animTime = elapsedTime,
+            actionProgress = 0.5f,
             isCombatStance = false,
             isFardin = engine.character.id == "fardin",
             laneTilt = engine.laneTilt
         )
 
-        val rideHeightOffset = when (engine.activePowerUp) {
-            PowerUpType.MOTORBIKE -> 0.24f
-            PowerUpType.BICYCLE -> 0.30f
-            else -> 0f
+        val rideHeightOffset = when (missionMode) {
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.28f + kotlin.math.sin(elapsedTime * 3.4f) * 0.04f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.92f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.96f
+            InteractiveMissionMode.NONE -> when (engine.activePowerUp) {
+                PowerUpType.MOTORBIKE -> 0.24f
+                PowerUpType.BICYCLE -> 0.30f
+                else -> 0f
+            }
+        }
+        val rideZOffset = when (missionMode) {
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.20f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> -1.15f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.18f
+            InteractiveMissionMode.NONE -> 0f
         }
         engine.activePowerUp?.let { pType ->
-            pr.drawActiveVehicleOrGear(
-                shader = sh,
-                stack = stack,
-                vpMatrix = vpMatrix,
-                powerUp = pType,
-                worldX = playerWorldX,
-                worldY = playerWorldY,
-                worldZ = 0f,
-                laneTilt = engine.laneTilt,
-                animTime = elapsedTime
-            )
+            if (missionMode == InteractiveMissionMode.NONE) {
+                pr.drawActiveVehicleOrGear(
+                    shader = sh,
+                    stack = stack,
+                    vpMatrix = vpMatrix,
+                    powerUp = pType,
+                    worldX = playerWorldX,
+                    worldY = playerWorldY,
+                    worldZ = 0f,
+                    laneTilt = engine.laneTilt,
+                    animTime = elapsedTime
+                )
+            }
         }
 
         // Facing away from camera (-Z) -> yaw = 180°
@@ -400,7 +485,7 @@ private class CityRunRenderer(
                 pose = pose,
                 worldX = playerWorldX,
                 worldY = playerWorldY + rideHeightOffset,
-                worldZ = 0f,
+                worldZ = rideZOffset,
                 yawDeg = runnerYaw,
                 scale = 1.0f,
                 animTime = elapsedTime
@@ -413,7 +498,7 @@ private class CityRunRenderer(
                 pose = pose,
                 worldX = playerWorldX,
                 worldY = playerWorldY + rideHeightOffset,
-                worldZ = 0f,
+                worldZ = rideZOffset,
                 yawDeg = runnerYaw,
                 scale = 1.0f,
                 animTime = elapsedTime
@@ -426,7 +511,7 @@ private class CityRunRenderer(
                 pose = pose,
                 worldX = playerWorldX,
                 worldY = playerWorldY + rideHeightOffset,
-                worldZ = 0f,
+                worldZ = rideZOffset,
                 yawDeg = runnerYaw,
                 scale = 1.0f,
                 animTime = elapsedTime,
@@ -471,23 +556,8 @@ private class CityRunRenderer(
             )
         }
 
-        // Draw Player-Controlled Boat / Bus / Train Cabin cue during Interactive Story Missions
-        when (engine.interactiveMission) {
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
-                pr.drawRiverBoat(sh, stack, vpMatrix, playerWorldX, 0f, elapsedTime)
-            }
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
-                stack.push()
-                stack.translate(playerWorldX, 0.05f, 0f)
-                stack.scale(1.05f, 1.05f, 1.05f)
-                pr.drawObstacle(sh, stack, vpMatrix, ObstacleType.BUS, 0f, 0f, 0)
-                stack.pop()
-            }
-            else -> {}
-        }
-
         // Draw AVI Dog Chase Sequence
-        if (engine.dogZ < 1.24f) {
+        if (engine.dogZ < 1.24f && missionMode == InteractiveMissionMode.NONE) {
             val dogWorldZ = (engine.dogZ - CityRunEngine.PLAYER_Z) * 24f
             pr.drawAviDog(
                 shader = sh,
@@ -498,18 +568,6 @@ private class CityRunRenderer(
                 runnerState = engine.runnerState,
                 animTime = elapsedTime
             )
-        }
-
-        // Render rescue boat/passenger beacons while Rangamati Boat Rescue is active
-        if (engine.interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
-            for (i in 0 until tempRescueSnap.size) {
-                val rm = tempRescueSnap[i]
-                if (!rm.collected && rm.z in -0.20f..1.12f) {
-                    val wx = (rm.laneIndex - 1f) * LANE_SPACING
-                    val wz = (rm.z - CityRunEngine.PLAYER_Z) * Z_SCALE
-                    pr.drawRescueMarker(sh, stack, vpMatrix, wx, wz, elapsedTime)
-                }
-            }
         }
 
         // Draw Friends Play Remote Rival Runners on the exact same road
@@ -622,7 +680,10 @@ private class CityRunRenderer(
                     }
                 }
             }
-            val isSwimSeg = locAtSeg?.isSwimmingZone == true || engine.interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
+            val isSwimSeg = (locAtSeg?.isSwimmingZone == true && engine.interactiveMission == InteractiveMissionMode.NONE) ||
+                engine.interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
+            val isMissionTrainSeg = engine.interactiveMission == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE
+            val isMissionBusSeg = engine.interactiveMission == InteractiveMissionMode.DHAKA_BUS_RESCUE
 
             // Per-segment ground wings (left & right of road deck) at each segment's true height!
             when {
@@ -719,8 +780,13 @@ private class CityRunRenderer(
                     }
                 }
             }
-            if (segKind.isTrainZone || hasTrainOnSeg) {
+            if (segKind.isTrainZone || hasTrainOnSeg || isMissionTrainSeg) {
                 pr.drawRailwayTracks(sh, stack, vpMatrix, segZ, LANE_SPACING)
+            }
+            // Keep bus mission strictly on Dhaka asphalt road (no surprise viaducts blocking hero)
+            if (isMissionBusSeg && segKind.isRiverZone) {
+                sh.setMaterial(1f, 1f, 1f, roughness = 0.70f, metallic = 0.06f, textureId = asphaltTex)
+                stack.push(); stack.translate(0f, 0.02f, segZ); roadSegmentMesh?.draw(sh, stack, vpMatrix); stack.pop()
             }
 
             // Per-segment architecture / elevated structures / river bridges / village scenery!
@@ -876,6 +942,9 @@ private class CityRunRenderer(
     }
 
     private fun resolveRunnerAnimState(): CharacterAnimState {
+        if (engine.interactiveMission != InteractiveMissionMode.NONE) {
+            return CharacterAnimState.DRIVING
+        }
         return when (engine.runnerState) {
             RunnerState.TRIPPED -> CharacterAnimState.HURT
             RunnerState.CAUGHT_BY_DOG, RunnerState.GAME_OVER -> CharacterAnimState.FALLING

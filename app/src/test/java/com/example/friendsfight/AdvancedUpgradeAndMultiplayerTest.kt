@@ -709,4 +709,38 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertTrue(InteractiveMissionMode.DHAKA_BUS_RESCUE.goalMeters > 300f)
         assertTrue(InteractiveMissionMode.RANGAMATI_BOAT_RESCUE.goalMeters > 300f)
     }
+
+    @Test
+    fun testDrivingPoseAndAiCombatStates() {
+        val anim = com.example.friendsfight.engine3d.SkeletalAnimator3D()
+        val drivingPose = anim.updateAndEvaluate(
+            state = com.example.friendsfight.engine3d.CharacterAnimState.DRIVING,
+            dt = 0.05f,
+            animTime = 1.0f,
+            isCombatStance = false,
+            isFardin = true,
+            laneTilt = 0.4f
+        )
+        // Driving pose must have seated bent knees & forward steering arms (NOT arms straight overhead like JUMPING!)
+        assertTrue("Seated knees should be bent", drivingPose.lKneeRx > 40f && drivingPose.rKneeRx > 40f)
+        assertTrue("Seated hips should be flexed forward", drivingPose.lHipRx < -30f && drivingPose.rHipRx < -30f)
+        assertTrue("Arms should grip wheel forward, not overhead", drivingPose.lShoulderRx > -100f && drivingPose.rShoulderRx > -100f)
+
+        val states = AiCombatState.entries.toSet()
+        for (req in listOf(
+            AiCombatState.IDLE,
+            AiCombatState.APPROACH,
+            AiCombatState.ATTACK,
+            AiCombatState.BLOCK,
+            AiCombatState.DODGE,
+            AiCombatState.JUMP_ESCAPE,
+            AiCombatState.COUNTERATTACK,
+            AiCombatState.STAGGER,
+            AiCombatState.KNOCKDOWN,
+            AiCombatState.RECOVERY,
+            AiCombatState.REPOSITION
+        )) {
+            assertTrue("Missing AiCombatState.$req", req in states)
+        }
+    }
 }

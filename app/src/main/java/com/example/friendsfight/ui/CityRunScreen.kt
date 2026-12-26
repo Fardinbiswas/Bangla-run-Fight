@@ -480,9 +480,9 @@ fun CityRunScreen(
         }
         } // end CompositionLocalProvider(LocalDensity provides clampedDensity)
 
-        // 3. Temporary non-clickable swipe instructions (auto-hides after 5s OR once gestures performed)
+        // 3. Temporary non-clickable swipe instructions (auto-hides after 5s OR during vehicle missions)
         AnimatedVisibility(
-            visible = !tutorialComplete && engine.tutorialActive && engine.hudRunnerState != RunnerState.GAME_OVER && !showPauseMenu,
+            visible = !tutorialComplete && engine.tutorialActive && engine.interactiveMission == InteractiveMissionMode.NONE && engine.hudRunnerState != RunnerState.GAME_OVER && !showPauseMenu,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -570,8 +570,12 @@ fun CityRunScreen(
                             Text(
                                 text = when {
                                     engine.missionAwaitingBrakeStop -> "স্টেশন/স্টপেজ সামনে! BRAKE চেপে থামাও!"
+                                    mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE && engine.missionSafeDockActive ->
+                                        "সবাই উদ্ধার! নিরাপদ জেটিতে পৌঁছাও!"
                                     mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE ->
                                         "উদ্ধার: ${engine.missionRescuedCount}/${engine.missionStrandedTarget} • নৌকা চালিয়ে যাত্রীদের কাছে যাও"
+                                    mode == InteractiveMissionMode.DHAKA_BUS_RESCUE ->
+                                        "যাত্রী: ${engine.missionRescuedCount}/${engine.missionStrandedTarget} • ${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
                                     else -> "${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
                                 },
                                 fontSize = 10.sp,
