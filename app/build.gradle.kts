@@ -38,8 +38,10 @@ android {
 
     defaultConfig {
         applicationId = "com.example.friendsfight"
+        // minSdk 24 supports Android 7.0+ including Android 8.0 Oreo (API 26) through Android 16 (API 36)
         minSdk = 24
-        targetSdk = 37
+        // Finalized stable targetSdk 35 avoids Android 17 (API 37) preview quirks on Android 8–16 installers
+        targetSdk = 35
         versionCode = overrideVersionCode ?: 3
         versionName = overrideVersionName ?: "3.0"
 
@@ -47,13 +49,27 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(releaseStorePath!!)
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
         }
     }
 
@@ -84,10 +100,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.accompanist.permissions)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.core)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
     implementation(libs.androidx.compose.adaptive)
     implementation(libs.androidx.compose.adaptive.layout)
     implementation(libs.androidx.compose.adaptive.navigation3)
@@ -116,7 +128,6 @@ dependencies {
     implementation(libs.material)
     implementation(libs.moshi.kotlin)
     implementation(libs.okhttp)
-    implementation(libs.play.services.location)
     implementation(libs.retrofit)
     testImplementation(libs.androidx.core)
     testImplementation(libs.androidx.junit)
