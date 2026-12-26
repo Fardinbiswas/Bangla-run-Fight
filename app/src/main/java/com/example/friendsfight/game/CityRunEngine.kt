@@ -308,6 +308,17 @@ class CityRunEngine(
     private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
     val missionRepo = RunMissionRepository(context)
     val customRepo = CustomizationRepository(context)
+    val graphicsRepo = GraphicsSettingsRepository(context)
+    var graphicsMode by mutableStateOf(graphicsRepo.getMode())
+    var showLowFpsGraphicsWarning by mutableStateOf(false)
+
+    fun setGraphicsQuality(mode: GraphicsQualityMode) {
+        graphicsRepo.setMode(mode)
+        graphicsMode = mode
+        if (mode == GraphicsQualityMode.EXISTING) {
+            showLowFpsGraphicsWarning = false
+        }
+    }
     val audioManager = AudioManager(context)
     var playerOutfit by mutableStateOf(customRepo.getOutfit())
 

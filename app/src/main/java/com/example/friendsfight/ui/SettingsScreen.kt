@@ -1,7 +1,9 @@
 package com.example.friendsfight.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -16,12 +18,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.friendsfight.R
 import com.example.friendsfight.game.AudioManager
+import com.example.friendsfight.game.GraphicsQualityMode
+import com.example.friendsfight.game.GraphicsSettingsRepository
 import com.example.friendsfight.game.PlayerStatsRepository
 import com.example.friendsfight.update.GitHubUpdateChecker
 import com.example.friendsfight.update.UpdateCheckResult
@@ -34,6 +44,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val repository = remember { PlayerStatsRepository(context) }
     val audioManager = remember { AudioManager(context) }
+    val graphicsRepo = remember { GraphicsSettingsRepository(context) }
+    var selectedGraphicsMode by remember { mutableStateOf(graphicsRepo.getMode()) }
+    val lowRamWarning = remember { graphicsRepo.getLowEndWarning() }
 
     var musicMuted by remember { mutableStateOf(audioManager.isMusicMuted()) }
     var soundMuted by remember { mutableStateOf(audioManager.isSoundMuted()) }
@@ -216,6 +229,84 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.Edit, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("EDIT", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Graphics Settings Card: Existing Graphics vs Super Graphics (with real preview images!)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF161D36)),
+                border = BorderStroke(1.2.dp, Color(0xFFFFD700).copy(alpha = 0.65f))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFFFFD700))
+                        Column {
+                            Text(
+                                text = "GRAPHICS SETTINGS",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFFFD700),
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Switch anytime • Saves permanently without losing game progress",
+                                fontSize = 11.sp,
+                                color = Color.LightGray
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GraphicsModeOptionCard(
+                            mode = GraphicsQualityMode.EXISTING,
+                            previewResId = R.drawable.graphics_preview_existing,
+                            selected = selectedGraphicsMode == GraphicsQualityMode.EXISTING,
+                            onClick = {
+                                selectedGraphicsMode = GraphicsQualityMode.EXISTING
+                                graphicsRepo.setMode(GraphicsQualityMode.EXISTING)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GraphicsModeOptionCard(
+                            mode = GraphicsQualityMode.SUPER,
+                            previewResId = R.drawable.graphics_preview_super,
+                            selected = selectedGraphicsMode == GraphicsQualityMode.SUPER,
+                            onClick = {
+                                selectedGraphicsMode = GraphicsQualityMode.SUPER
+                                graphicsRepo.setMode(GraphicsQualityMode.SUPER)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (selectedGraphicsMode == GraphicsQualityMode.SUPER && lowRamWarning != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0x55FF8F00),
+                            border = BorderStroke(1.dp, Color(0xFFFFCA28)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "⚠ $lowRamWarning",
+                                fontSize = 11.sp,
+                                color = Color(0xFFFFE082),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -432,6 +523,71 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GraphicsModeOptionCard(
+    mode: GraphicsQualityMode,
+    previewResId: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = if (selected) Color(0xFFFFD700) else Color.White.copy(alpha = 0.22f)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) Color(0xFF1E2D52) else Color(0xFF0E1528),
+        border = BorderStroke(if (selected) 2.2.dp else 1.dp, borderColor),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(9.dp))) {
+                Image(
+                    painter = painterResource(id = previewResId),
+                    contentDescription = mode.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (mode == GraphicsQualityMode.SUPER) Color(0xFFE94560) else Color(0xCC263238),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                ) {
+                    Text(
+                        text = mode.badge,
+                        fontSize = 8.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (selected) Color(0xFF69F0AE) else Color.Gray,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = mode.title,
+                    fontSize = 12.sp,
+                    color = if (selected) Color(0xFFFFD700) else Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = mode.subtitle,
+                fontSize = 9.5.sp,
+                color = Color.LightGray,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 12.sp
+            )
         }
     }
 }

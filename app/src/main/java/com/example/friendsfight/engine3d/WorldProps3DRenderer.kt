@@ -2414,6 +2414,243 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         }
     }
 
+    // =========================================================================
+    // SUPER GRAPHICS ONLY: Detailed Realistic Bangladeshi 3D Scenery & Landmarks
+    // Keeps Existing Graphics methods untouched when GraphicsQualityMode.EXISTING.
+    // =========================================================================
+    fun drawSuperVillageSegment(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldX: Float,
+        segZ: Float,
+        index: Int,
+        animTime: Float,
+        bambooTex: Int,
+        thatchTex: Int,
+        waterTex: Int,
+        isFarLod: Boolean
+    ) {
+        val isLeft = worldX < 0f
+        val sideSign = if (isLeft) -1f else 1f
+        val sway = sin(animTime * 1.9f + index * 0.8f) * 3.0f
+        stack.push()
+        stack.translate(worldX, 0f, segZ)
+
+        // Detailed rustic split-bamboo fence hugging road shoulder
+        drawWoodenVillageFence(shader, stack, vpMatrix, -sideSign * 0.36f)
+        if (!isFarLod) {
+            drawMarigoldFlowerBed(shader, stack, vpMatrix, sideSign * 0.25f, 2.5f)
+            drawMarigoldFlowerBed(shader, stack, vpMatrix, sideSign * 0.25f, -2.5f)
+        }
+
+        // Electric concrete utility pole & sagging overhead power line every 3rd segment
+        if (isLeft && index % 3 == 0) {
+            drawSuperElectricPoleAndWires(shader, stack, vpMatrix, -0.15f, 0f, spanRight = true, drawWires = !isFarLod)
+        }
+
+        // Distant iconic white Bangladeshi village Mosque minaret silhouette on right side!
+        if (!isLeft && index % 9 == 4) {
+            drawSuperMosqueLandmark(shader, stack, vpMatrix, 9.2f, -1.5f)
+        } else if (!isLeft && index % 4 == 1) {
+            // Shimmering rural canal with moored Nouka boat & lush riverbank palms
+            shader.setMaterial(0.84f, 0.96f, 1.0f, roughness = 0.08f, metallic = 0.56f, textureId = waterTex)
+            drawBoxPart(shader, stack, vpMatrix, 5.2f, -0.02f, 0f, 8.2f, 0.06f, 12.2f)
+            if (!isFarLod) drawSideCanalBoat(shader, stack, vpMatrix, 4.6f, 0.6f, animTime + index)
+            drawSuperCoconutTree(shader, stack, vpMatrix, 9.2f, -2.2f, 1f, sway)
+        } else {
+            when (index % 5) {
+                0 -> {
+                    drawSuperBambooHouse(shader, stack, vpMatrix, sideSign * 3.1f, 0f, isLeft, bambooTex, thatchTex)
+                    if (!isFarLod) drawVillageNpc(shader, stack, vpMatrix, sideSign * 1.1f, 1.8f, animTime, index)
+                }
+                1 -> {
+                    drawSuperTeaStall(shader, stack, vpMatrix, sideSign * 2.8f, 0f, isLeft, bambooTex)
+                    if (!isFarLod) {
+                        stack.push()
+                        stack.translate(sideSign * 1.15f, 0f, -2.2f)
+                        stack.rotate(if (isLeft) 28f else -28f, 0f, 1f, 0f)
+                        draw3DRickshaw(shader, stack, vpMatrix)
+                        stack.pop()
+                        drawVillageNpc(shader, stack, vpMatrix, sideSign * 1.55f, 0.6f, animTime, index + 2, sitting = true)
+                    }
+                }
+                2 -> {
+                    drawSuperMangoTree(shader, stack, vpMatrix, sideSign * 1.6f, 0.8f, sway * 0.6f)
+                    drawBananaTree(shader, stack, vpMatrix, sideSign * 3.2f, -2.6f, sway)
+                    drawHaystack(shader, stack, vpMatrix, sideSign * 4.4f, 2.2f)
+                }
+                3 -> {
+                    drawTinRoofHouse(shader, stack, vpMatrix, sideSign * 3.4f, 0f, isLeft)
+                    drawSuperCoconutTree(shader, stack, vpMatrix, sideSign * 1.2f, -1.6f, sideSign, sway)
+                    if (!isFarLod) drawBambooGrove(shader, stack, vpMatrix, sideSign * 2.4f, 3.4f, sway)
+                }
+                else -> {
+                    drawSuperCoconutTree(shader, stack, vpMatrix, sideSign * 1.0f, 0.4f, sideSign, sway)
+                    drawDatePalmTree(shader, stack, vpMatrix, sideSign * 2.6f, -2.8f, sideSign, sway * 0.9f)
+                    if (!isFarLod) drawVillageNpc(shader, stack, vpMatrix, sideSign * 0.9f, -1.0f, animTime, index + 1)
+                }
+            }
+        }
+        drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 0.45f, 1.4f)
+        drawVillageGrassTuft(shader, stack, vpMatrix, sideSign * 0.52f, -2.4f)
+        stack.pop()
+    }
+
+    private fun drawSuperBambooHouse(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        isLeft: Boolean,
+        bambooTex: Int,
+        thatchTex: Int
+    ) {
+        drawGroundShadowAt(shader, stack, vpMatrix, x, z, 4.2f, 5.0f)
+        stack.push()
+        stack.translate(x, 0f, z)
+        // Raised earthen plinth
+        shader.setMaterial(0.54f, 0.40f, 0.26f, roughness = 0.95f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.16f, 0f, 3.4f, 0.32f, 4.4f)
+        // Split-bamboo woven cottage walls
+        shader.setMaterial(1.0f, 0.96f, 0.90f, roughness = 0.88f, textureId = bambooTex)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.24f, 0f, 2.95f, 1.92f, 3.9f)
+        // Shaded doorway & veranda posts facing road
+        val face = if (isLeft) 1.5f else -1.5f
+        shader.setMaterial(0.18f, 0.12f, 0.08f, roughness = 0.9f)
+        drawBoxPart(shader, stack, vpMatrix, face, 0.98f, 0f, 0.06f, 1.38f, 0.82f)
+        shader.setMaterial(0.40f, 0.28f, 0.16f, roughness = 0.88f)
+        for (vz in floatArrayOf(-1.7f, -0.55f, 0.55f, 1.7f)) {
+            drawBoxPart(shader, stack, vpMatrix, face + (if (isLeft) 0.5f else -0.5f), 1.02f, vz, 0.12f, 2.04f, 0.12f)
+        }
+        // Layered overhanging thatched golden-brown straw roof
+        shader.setMaterial(1.0f, 0.96f, 0.90f, roughness = 0.94f, textureId = thatchTex)
+        stack.push(); stack.translate(if (isLeft) 0.18f else -0.18f, 2.68f, 0f); stack.scale(4.15f, 1.28f, 4.95f); cone.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawSuperTeaStall(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        isLeft: Boolean,
+        bambooTex: Int
+    ) {
+        drawGroundShadowAt(shader, stack, vpMatrix, x, z, 3.4f, 4.2f)
+        val side = if (isLeft) 1f else -1f
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.92f, 0.88f, 0.80f, roughness = 0.86f, textureId = bambooTex)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.05f, 0f, 2.2f, 2.1f, 3.4f)
+        // Weathered corrugated overhang awning + wooden counter + bench
+        shader.setMaterial(0.76f, 0.78f, 0.80f, roughness = 0.45f, metallic = 0.58f, textureId = texTinRoof)
+        stack.push(); stack.translate(side * 0.92f, 2.15f, 0f); stack.rotate(side * -10f, 0f, 0f, 1f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 2.4f, 0.12f, 3.9f); stack.pop()
+        shader.setMaterial(0.42f, 0.28f, 0.16f, roughness = 0.86f)
+        drawBoxPart(shader, stack, vpMatrix, side * 1.15f, 0.88f, 0f, 0.55f, 0.12f, 2.6f)
+        drawBoxPart(shader, stack, vpMatrix, side * 1.72f, 0.44f, 0f, 0.34f, 0.10f, 2.2f)
+        drawBoxPart(shader, stack, vpMatrix, side * 1.72f, 0.22f, -0.85f, 0.10f, 0.44f, 0.10f)
+        drawBoxPart(shader, stack, vpMatrix, side * 1.72f, 0.22f, 0.85f, 0.10f, 0.44f, 0.10f)
+        // Warm glowing evening lantern under stall eaves
+        shader.setMaterial(1.0f, 0.88f, 0.44f, roughness = 0.1f, emissiveR = 1.0f, emissiveG = 0.76f, emissiveB = 0.25f)
+        stack.push(); stack.translate(side * 1.35f, 1.75f, 0f); stack.scale(0.18f, 0.22f, 0.18f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawSuperMosqueLandmark(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float
+    ) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        // White & mint Bangladeshi rural mosque building + dome + tall minaret
+        shader.setMaterial(0.95f, 0.96f, 0.94f, roughness = 0.74f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 2.2f, 0f, 5.2f, 4.4f, 5.8f)
+        shader.setMaterial(0.12f, 0.54f, 0.34f, roughness = 0.48f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 4.5f, 0f, 5.45f, 0.35f, 6.0f)
+        // Dome + finial
+        shader.setMaterial(0.96f, 0.98f, 0.96f, roughness = 0.38f)
+        stack.push(); stack.translate(0f, 5.3f, 0f); stack.scale(2.8f, 2.2f, 2.8f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        // Tall slender minaret tower
+        shader.setMaterial(0.94f, 0.95f, 0.92f, roughness = 0.65f)
+        stack.push(); stack.translate(-2.1f, 5.4f, 2.4f); stack.scale(0.95f, 10.8f, 0.95f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        shader.setMaterial(0.12f, 0.54f, 0.34f, roughness = 0.42f)
+        stack.push(); stack.translate(-2.1f, 11.2f, 2.4f); stack.scale(1.15f, 1.35f, 1.15f); cone.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+    }
+
+    private fun drawSuperMangoTree(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        sway: Float
+    ) {
+        drawGroundShadowAt(shader, stack, vpMatrix, x, z, 3.8f, 3.8f)
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.32f, 0.21f, 0.13f, roughness = 0.94f)
+        stack.push(); stack.translate(0f, 1.8f, 0f); stack.scale(0.46f, 3.6f, 0.46f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, 3.7f, 0f); stack.rotate(sway, 0f, 0f, 1f)
+        shader.setMaterial(0.10f, 0.42f, 0.14f, roughness = 0.84f)
+        stack.push(); stack.scale(2.9f, 2.1f, 2.9f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        shader.setMaterial(0.16f, 0.54f, 0.18f, roughness = 0.80f)
+        stack.push(); stack.translate(-0.9f, 0.55f, 0.5f); stack.scale(1.85f, 1.5f, 1.85f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        shader.setMaterial(0.24f, 0.64f, 0.20f, roughness = 0.78f)
+        stack.push(); stack.translate(0.95f, 0.45f, -0.4f); stack.scale(1.75f, 1.4f, 1.75f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        stack.pop()
+        stack.pop()
+    }
+
+    private fun drawSuperCoconutTree(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        sideSign: Float,
+        sway: Float
+    ) {
+        drawGroundShadowAt(shader, stack, vpMatrix, x, z, 2.4f, 2.4f)
+        drawCoconutTree(shader, stack, vpMatrix, x, z, sideSign, sway)
+    }
+
+    fun drawSuperElectricPoleAndWires(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        x: Float,
+        z: Float,
+        spanRight: Boolean = false,
+        drawWires: Boolean = true
+    ) {
+        stack.push()
+        stack.translate(x, 0f, z)
+        shader.setMaterial(0.54f, 0.56f, 0.58f, roughness = 0.84f)
+        stack.push(); stack.translate(0f, 3.6f, 0f); stack.scale(0.18f, 7.2f, 0.18f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        // Steel crossarm & porcelain insulators
+        shader.setMaterial(0.30f, 0.34f, 0.38f, roughness = 0.4f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 6.8f, 0f, 1.5f, 0.10f, 0.10f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 6.3f, 0f, 1.3f, 0.08f, 0.08f)
+        if (drawWires) {
+            // Overhead sagging power wires reaching forward along road (-Z)
+            shader.setMaterial(0.08f, 0.09f, 0.11f, roughness = 0.6f)
+            for (wx in floatArrayOf(-0.58f, 0.58f)) {
+                drawBoxPart(shader, stack, vpMatrix, wx, 6.55f, -6.0f, 0.03f, 0.03f, 12.2f)
+            }
+            if (spanRight) {
+                drawBoxPart(shader, stack, vpMatrix, 4.4f, 6.6f, 0f, 8.8f, 0.025f, 0.025f)
+            }
+        }
+        stack.pop()
+    }
+
     fun release() {
         cube.release()
         sphere.release()

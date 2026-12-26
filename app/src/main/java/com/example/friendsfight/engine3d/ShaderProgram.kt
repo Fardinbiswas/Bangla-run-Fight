@@ -26,6 +26,8 @@ class LitShaderProgram {
     val uCameraPosLocation: Int
     val uFogColorLocation: Int
     val uFogDensityLocation: Int
+    val uSuperModeLocation: Int
+    val uWorldScrollZLocation: Int
 
     init {
         val vs = compileShader(GLES30.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -51,6 +53,8 @@ class LitShaderProgram {
         uCameraPosLocation = GLES30.glGetUniformLocation(programId, "uCameraPos")
         uFogColorLocation = GLES30.glGetUniformLocation(programId, "uFogColor")
         uFogDensityLocation = GLES30.glGetUniformLocation(programId, "uFogDensity")
+        uSuperModeLocation = GLES30.glGetUniformLocation(programId, "uSuperMode")
+        uWorldScrollZLocation = GLES30.glGetUniformLocation(programId, "uWorldScrollZ")
     }
 
     fun use() {
@@ -91,7 +95,9 @@ class LitShaderProgram {
         rimR: Float, rimG: Float, rimB: Float,
         camX: Float, camY: Float, camZ: Float,
         fogR: Float, fogG: Float, fogB: Float,
-        fogDensity: Float
+        fogDensity: Float,
+        superMode: Float = 0f,
+        worldScrollZ: Float = 0f
     ) {
         val len = kotlin.math.sqrt(lightDirX * lightDirX + lightDirY * lightDirY + lightDirZ * lightDirZ).coerceAtLeast(0.001f)
         GLES30.glUniform3f(uLightDirLocation, lightDirX / len, lightDirY / len, lightDirZ / len)
@@ -102,6 +108,8 @@ class LitShaderProgram {
         GLES30.glUniform3f(uCameraPosLocation, camX, camY, camZ)
         GLES30.glUniform3f(uFogColorLocation, fogR, fogG, fogB)
         GLES30.glUniform1f(uFogDensityLocation, fogDensity)
+        GLES30.glUniform1f(uSuperModeLocation, superMode.coerceIn(0f, 1f))
+        GLES30.glUniform1f(uWorldScrollZLocation, worldScrollZ)
     }
 
     fun release() {
@@ -153,8 +161,27 @@ uniform vec3 uRimColor;
 uniform vec3 uCameraPos;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uSuperMode;
+uniform float uWorldScrollZ;
 
 out vec4 fragColor;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 
 void main() {
     vec3 N = normalize(vNormal);
@@ -166,9 +193,31 @@ void main() {
     vec3 albedo = uBaseColor.rgb * texSample.rgb;
     float alpha = uBaseColor.a * texSample.a;
 
+    // SUPER GRAPHICS ONLY (zero change when uSuperMode == 0.0):
+    // Ground ambient occlusion, dappled palm-leaf sunlight shadows & realistic wet puddle reflections!
+    float shadowMask = 1.0;
+    float ao = 1.0;
+    float puddleReflect = 0.0;
+    if (uSuperMode > 0.5) {
+        // Soft base-to-top contact ambient occlusion grounding walls, trunks & stalls
+        ao = mix(0.76, 1.0, smoothstep(0.0, 1.05, max(vWorldPos.y, 0.0)));
+        if (N.y > 0.72 && vWorldPos.y < 0.28 && abs(vWorldPos.x) < 12.0) {
+            vec2 sp = vec2(vWorldPos.x * 0.42, (vWorldPos.z - uWorldScrollZ) * 0.24);
+            // Diagonal dappled frond shadows across sunlit village/urban road
+            float canopy = valueNoise(sp * 0.9 + vec2(1.4, 0.0)) * 0.65 + valueNoise(sp * 2.7 + vec2(sp.y * 0.4, -sp.x * 0.3)) * 0.35;
+            float sideBias = smoothstep(0.6, 3.6, abs(vWorldPos.x));
+            shadowMask = mix(1.0, 0.56, smoothstep(0.46, 0.76, canopy) * (0.45 + 0.55 * sideBias));
+            // Subtle sunlit roadside rain puddles reflecting sky dome
+            float puddleNoise = valueNoise(vec2(vWorldPos.x * 0.55 + 3.1, (vWorldPos.z - uWorldScrollZ) * 0.16));
+            float roadMask = smoothstep(3.8, 1.6, abs(vWorldPos.x));
+            puddleReflect = smoothstep(0.76, 0.88, puddleNoise) * roadMask * step(0.18, uRoughness);
+            albedo = mix(albedo, albedo * 0.68, puddleReflect);
+        }
+    }
+
     // Hemisphere ambient lighting (natural sky + bounce ground light)
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * albedo;
+    vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * albedo * ao;
 
     // Soft wrap diffuse + warm subsurface fill bounce for lifelike skin & clothing depth
     float NdotL = dot(N, L);
@@ -176,31 +225,34 @@ void main() {
     float wrapDiff = max((NdotL + 0.34) / 1.34, 0.0) * 0.34;
     vec3 fillDir = normalize(vec3(-L.x, 0.28, 0.65));
     float fillDiff = max(dot(N, fillDir), 0.0) * 0.16 * (1.0 - uMetallic * 0.5);
-    vec3 diffuse = ((diff + wrapDiff * (1.0 - uMetallic)) * uLightColor + fillDiff * uAmbientSky) * albedo * (1.0 - uMetallic * 0.55);
+    vec3 diffuse = (((diff * shadowMask) + wrapDiff * (1.0 - uMetallic)) * uLightColor + fillDiff * uAmbientSky) * albedo * (1.0 - uMetallic * 0.55);
 
     // Specular highlight controlled by roughness & metallic (GGX-inspired tight core + soft sheen)
-    float shininess = mix(128.0, 9.0, clamp(uRoughness, 0.04, 1.0));
+    float effRough = mix(uRoughness, 0.07, puddleReflect * 0.88);
+    float shininess = mix(128.0, 9.0, clamp(effRough, 0.04, 1.0));
     float specFactor = pow(max(dot(N, H), 0.0), shininess);
-    float specStrength = mix(0.11, 1.02, uMetallic) + (1.0 - uRoughness) * 0.42;
+    float specStrength = mix(0.11, 1.02, uMetallic) + (1.0 - effRough) * 0.42;
     vec3 specTint = mix(vec3(1.0), albedo, uMetallic);
-    vec3 specular = specFactor * specStrength * specTint * uLightColor;
+    vec3 specular = specFactor * specStrength * specTint * uLightColor * mix(1.0, shadowMask, 0.45);
 
-    // Fresnel rim light for crisp 3D depth separation & sunlit silhouette edges
+    // Fresnel rim light + subtle sky reflection on wet puddles
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
-    vec3 rim = fresnel * uRimColor * (0.34 + 0.48 * (1.0 - uRoughness));
+    vec3 rim = fresnel * uRimColor * (0.34 + 0.48 * (1.0 - effRough));
+    vec3 skyReflect = uAmbientSky * puddleReflect * (0.36 + 0.52 * fresnel);
 
-    vec3 color = ambient + diffuse + specular + rim + uEmissive;
+    vec3 color = ambient + diffuse + specular + rim + skyReflect + uEmissive;
 
-    // Gentle distant atmospheric horizon fog (keeps foreground & mid-range crystal sharp)
+    // Gentle distant atmospheric horizon fog (warm golden haze scattering in Super mode)
     float dist = max(length(uCameraPos - vWorldPos) - 14.0, 0.0);
     float fogFactor = clamp(exp(-pow(dist * uFogDensity, 1.5)), 0.0, 1.0);
-    color = mix(uFogColor, color, fogFactor);
+    vec3 effFog = uSuperMode > 0.5 ? mix(uFogColor, uFogColor * vec3(1.05, 1.02, 0.96), 0.35) : uFogColor;
+    color = mix(effFog, color, fogFactor);
 
     // Punchy ACES-style S-curve tone mapping for rich, vibrant, non-washed-out colors
     vec3 a = color * (color + 0.0245786) - 0.000090537;
     vec3 b = color * (0.983729 * color + 0.4329510) + 0.238081;
     color = clamp(a / b, 0.0, 1.0);
-    color = pow(color, vec3(0.94));
+    color = pow(color, vec3(uSuperMode > 0.5 ? 0.90 : 0.94));
 
     fragColor = vec4(color, alpha);
 }

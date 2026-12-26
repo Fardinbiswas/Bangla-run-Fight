@@ -1396,6 +1396,209 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
         return id
     }
 
+    // =====================================================================
+    // SUPER GRAPHICS ONLY: High-detail 1024px organic procedural textures
+    // Existing textures above remain 100% unchanged for Classic/Existing mode.
+    // =====================================================================
+    fun prewarmSuperTextures() {
+        getSuperDirtRoadTexture()
+        getSuperAsphaltRoadTexture()
+        getSuperBambooWallTexture()
+        getSuperThatchRoofTexture()
+        getSuperPaddyFieldTexture()
+        getSuperWaterTexture()
+    }
+
+    fun getSuperDirtRoadTexture(): Int {
+        cache["super_dirt_road"]?.let { return it }
+        val w = 512; val h = 1024
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Warm golden-ochre sunlit rural Bangladesh dirt road with rich grassy shoulder fade
+        c.drawColor(Color.rgb(206, 172, 114))
+        val shoulderGradL = LinearGradient(0f, 0f, w * 0.22f, 0f, Color.rgb(66, 118, 42), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        p.shader = shoulderGradL; c.drawRect(0f, 0f, w * 0.24f, h.toFloat(), p)
+        val shoulderGradR = LinearGradient(w.toFloat(), 0f, w * 0.78f, 0f, Color.rgb(66, 118, 42), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        p.shader = shoulderGradR; c.drawRect(w * 0.76f, 0f, w.toFloat(), h.toFloat(), p)
+        p.shader = null
+        // Subtle worn tire/cart ruts along the three lanes
+        for (rx in floatArrayOf(w * 0.29f, w * 0.44f, w * 0.56f, w * 0.71f)) {
+            p.color = Color.argb(46, 118, 86, 48)
+            c.drawRect(rx - 14f, 0f, rx + 14f, h.toFloat(), p)
+            p.color = Color.argb(26, 232, 206, 154)
+            c.drawRect(rx - 22f, 0f, rx - 14f, h.toFloat(), p)
+        }
+        val rng = java.util.Random(7104L)
+        // Fine sandy pebbles, packed soil mottling & scattered dry bamboo leaves
+        for (i in 0 until 2400) {
+            val x = rng.nextFloat() * w
+            val y = rng.nextFloat() * h
+            val r = 1.2f + rng.nextFloat() * 5.2f
+            p.color = when (rng.nextInt(5)) {
+                0 -> Color.argb(38, 134, 96, 52)
+                1 -> Color.argb(32, 238, 214, 166)
+                2 -> Color.argb(44, 108, 78, 44)
+                3 -> Color.argb(34, 174, 140, 88)
+                else -> Color.argb(56, 82, 128, 46)
+            }
+            c.drawCircle(x, y, r, p)
+        }
+        // Subtle edge grass tufts
+        for (i in 0 until 420) {
+            val onLeft = rng.nextBoolean()
+            val x = if (onLeft) rng.nextFloat() * w * 0.16f else w - rng.nextFloat() * w * 0.16f
+            val y = rng.nextFloat() * h
+            p.color = if (rng.nextBoolean()) Color.argb(135, 58, 126, 36) else Color.argb(120, 86, 152, 48)
+            c.drawOval(RectF(x - 6f, y - 3f, x + 6f, y + 3f), p)
+        }
+        val id = uploadBitmap(bmp, repeat = true)
+        cache["super_dirt_road"] = id
+        return id
+    }
+
+    fun getSuperAsphaltRoadTexture(): Int {
+        cache["super_asphalt_road"]?.let { return it }
+        val w = 512; val h = 1024
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(Color.rgb(54, 58, 64))
+        val rng = java.util.Random(9207L)
+        // Micro aggregate tarmac grain
+        for (i in 0 until 3200) {
+            val v = 38 + rng.nextInt(46)
+            p.color = Color.argb(65, v, v + 2, v + 5)
+            c.drawCircle(rng.nextFloat() * w, rng.nextFloat() * h, 1f + rng.nextFloat() * 3.0f, p)
+        }
+        // Darkened damp tire wear bands
+        for (lx in floatArrayOf(w * 0.18f, w * 0.50f, w * 0.82f)) {
+            p.color = Color.argb(58, 28, 30, 34)
+            c.drawRect(lx - 28f, 0f, lx + 28f, h.toFloat(), p)
+        }
+        // Crisp yellow edge lines & weathered white dashed lane dividers
+        p.color = Color.rgb(232, 192, 42)
+        c.drawRect(14f, 0f, 24f, h.toFloat(), p)
+        c.drawRect(w - 24f, 0f, w - 14f, h.toFloat(), p)
+        p.color = Color.argb(235, 240, 242, 244)
+        for (yy in 0 until h step 128) {
+            c.drawRect(w * 0.33f - 5f, yy + 20f, w * 0.33f + 5f, yy + 84f, p)
+            c.drawRect(w * 0.67f - 5f, yy + 20f, w * 0.67f + 5f, yy + 84f, p)
+        }
+        val id = uploadBitmap(bmp, repeat = true)
+        cache["super_asphalt_road"] = id
+        return id
+    }
+
+    fun getSuperBambooWallTexture(): Int {
+        cache["super_bamboo_wall"]?.let { return it }
+        val w = 512; val h = 512
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(Color.rgb(92, 66, 38))
+        val rng = java.util.Random(3112L)
+        // Vertical split-bamboo slats with shadow seams & horizontal tie rails
+        var x = 0f
+        while (x < w) {
+            val slatW = 14f + rng.nextFloat() * 10f
+            val tone = 0.85f + rng.nextFloat() * 0.30f
+            p.color = Color.rgb((152 * tone).toInt().coerceAtMost(255), (114 * tone).toInt().coerceAtMost(255), (68 * tone).toInt().coerceAtMost(255))
+            c.drawRect(x + 1.5f, 0f, x + slatW - 1.5f, h.toFloat(), p)
+            p.color = Color.argb(72, 245, 214, 152)
+            c.drawRect(x + 3f, 0f, x + slatW * 0.42f, h.toFloat(), p)
+            p.color = Color.rgb(48, 34, 18)
+            c.drawRect(x, 0f, x + 2f, h.toFloat(), p)
+            x += slatW
+        }
+        // Horizontal woven bamboo brace rails
+        for (ry in floatArrayOf(96f, 256f, 412f)) {
+            p.color = Color.rgb(122, 86, 48)
+            c.drawRect(0f, ry - 8f, w.toFloat(), ry + 8f, p)
+            p.color = Color.rgb(54, 38, 20)
+            c.drawRect(0f, ry + 8f, w.toFloat(), ry + 13f, p)
+        }
+        val id = uploadBitmap(bmp, repeat = true)
+        cache["super_bamboo_wall"] = id
+        return id
+    }
+
+    fun getSuperThatchRoofTexture(): Int {
+        cache["super_thatch_roof"]?.let { return it }
+        val w = 512; val h = 512
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(Color.rgb(108, 76, 40))
+        val rng = java.util.Random(4409L)
+        for (row in 0 until 18) {
+            val yBase = row * (h / 18f)
+            p.color = Color.argb(90, 48, 32, 16)
+            c.drawRect(0f, yBase + 22f, w.toFloat(), yBase + 30f, p)
+            for (s in 0 until 140) {
+                val sx = rng.nextFloat() * w
+                val shade = rng.nextFloat()
+                p.color = Color.rgb((138 + shade * 68).toInt(), (98 + shade * 52).toInt(), (48 + shade * 28).toInt())
+                p.strokeWidth = 2.5f + rng.nextFloat() * 2.5f
+                c.drawLine(sx, yBase, sx + (rng.nextFloat() - 0.5f) * 14f, yBase + 34f, p)
+            }
+        }
+        val id = uploadBitmap(bmp, repeat = true)
+        cache["super_thatch_roof"] = id
+        return id
+    }
+
+    fun getSuperPaddyFieldTexture(): Int {
+        cache["super_paddy_field"]?.let { return it }
+        val w = 512; val h = 512
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(Color.rgb(58, 128, 36))
+        val rng = java.util.Random(5518L)
+        // Lush planted emerald rice rows with sunlit tips & dark irrigated soil gaps
+        for (i in 0 until 2000) {
+            val x = rng.nextFloat() * w
+            val y = rng.nextFloat() * h
+            val r = rng.nextFloat()
+            p.color = when {
+                r < 0.35f -> Color.argb(145, 76, 164, 42)
+                r < 0.70f -> Color.argb(135, 118, 188, 52)
+                r < 0.88f -> Color.argb(115, 38, 96, 26)
+                else -> Color.argb(85, 142, 198, 212) // water glint between stalks
+            }
+            c.drawOval(RectF(x - 3f, y - 9f, x + 3f, y + 9f), p)
+        }
+        val id = uploadBitmap(bmp, repeat = true)
+        cache["super_paddy_field"] = id
+        return id
+    }
+
+    fun getSuperWaterTexture(): Int {
+        cache["super_water"]?.let { return it }
+        val w = 512; val h = 512
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(Color.rgb(22, 108, 134))
+        val rng = java.util.Random(6281L)
+        for (i in 0 until 520) {
+            val x = rng.nextFloat() * w
+            val y = rng.nextFloat() * h
+            val rw = 26f + rng.nextFloat() * 78f
+            p.color = when (rng.nextInt(4)) {
+                0 -> Color.argb(88, 16, 78, 102)
+                1 -> Color.argb(72, 68, 174, 196)
+                2 -> Color.argb(56, 210, 244, 255) // sunlit specular caustic
+                else -> Color.argb(58, 34, 138, 152)
+            }
+            c.drawOval(RectF(x - rw * 0.5f, y - 3.5f, x + rw * 0.5f, y + 3.5f), p)
+        }
+        val id = uploadBitmap(bmp, repeat = true)
+        cache["super_water"] = id
+        return id
+    }
+
     fun releaseAll() {
         if (createdIds.isNotEmpty()) {
             GLES30.glDeleteTextures(createdIds.size, createdIds.toIntArray(), 0)

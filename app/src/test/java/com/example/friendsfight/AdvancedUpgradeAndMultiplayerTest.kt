@@ -743,4 +743,14 @@ class AdvancedUpgradeAndMultiplayerTest {
             assertTrue("Missing AiCombatState.$req", req in states)
         }
     }
+
+    @Test
+    fun testGraphicsQualityModesAndStorageKeys() {
+        assertEquals(GraphicsQualityMode.EXISTING, GraphicsQualityMode.fromStorageKey(null))
+        assertEquals(GraphicsQualityMode.EXISTING, GraphicsQualityMode.fromStorageKey("unknown"))
+        assertEquals(GraphicsQualityMode.EXISTING, GraphicsQualityMode.fromStorageKey("existing"))
+        assertEquals(GraphicsQualityMode.SUPER, GraphicsQualityMode.fromStorageKey("super"))
+        assertEquals(GraphicsQualityMode.SUPER, GraphicsQualityMode.fromStorageKey("SUPER"))
+        assertEquals(2, GraphicsQualityMode.entries.size)
+    }
 }

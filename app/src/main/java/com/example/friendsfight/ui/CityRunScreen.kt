@@ -477,6 +477,29 @@ fun CityRunScreen(
                     )
                 }
             }
+
+            // Gentle automatic low-FPS safety notice when Super Graphics runs slowly
+            AnimatedVisibility(
+                visible = engine.showLowFpsGraphicsWarning && engine.graphicsMode == GraphicsQualityMode.SUPER && engine.hudRunnerState != RunnerState.GAME_OVER,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xDDE65100),
+                    border = BorderStroke(1.dp, Color(0xFFFFD700))
+                ) {
+                    Text(
+                        text = "Low FPS • Pause → Switch to EXISTING GFX for smoother play",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        fontSize = 9.5.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         } // end CompositionLocalProvider(LocalDensity provides clampedDensity)
 
@@ -688,6 +711,32 @@ fun CityRunScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.LightGray
                         )
+                        // Live mid-run Graphics Switcher (preserves position, coins, distance & missions!)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            GraphicsQualityMode.entries.forEach { gMode ->
+                                val isSel = engine.graphicsMode == gMode
+                                Button(
+                                    onClick = { engine.setGraphicsQuality(gMode) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isSel) Color(0xFFFFB300) else Color(0xFF1A2746)
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (gMode == GraphicsQualityMode.SUPER) "SUPER GFX" else "EXISTING",
+                                        color = if (isSel) Color.Black else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                         Button(
                             onClick = {
                                 showPauseMenu = false

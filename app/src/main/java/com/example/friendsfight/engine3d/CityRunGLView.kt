@@ -120,6 +120,15 @@ private class CityRunRenderer(
     private var cachedPaddyTex = 0
     private var cachedWaterTex = 0
     private var cachedFacadeTex1 = 0
+    private var superTexturesReady = false
+    private var cachedSuperDirtTex = 0
+    private var cachedSuperAsphaltTex = 0
+    private var cachedSuperBambooTex = 0
+    private var cachedSuperThatchTex = 0
+    private var cachedSuperPaddyTex = 0
+    private var cachedSuperWaterTex = 0
+    private var fpsAccumTime = 0f
+    private var fpsAccumFrames = 0
     private val blendedMood = EnvMood(0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0.004f, 0.7f)
     private val tempObsSnap = ArrayList<RunObstacle>(24)
     private val tempTrainSnap = ArrayList<TrainCarriage>(16)
@@ -160,6 +169,10 @@ private class CityRunRenderer(
         cachedPaddyTex = texMgr.getPaddyFieldTexture()
         cachedWaterTex = texMgr.getWaterTexture()
         cachedFacadeTex1 = texMgr.getBuildingFacadeVariantTexture(1)
+        superTexturesReady = false
+        if (engine.graphicsMode == GraphicsQualityMode.SUPER) {
+            ensureSuperTextures(texMgr)
+        }
         humanRenderer = HumanCharacter3DRenderer(texMgr)
         alienRenderer = AlienCharacter3DRenderer(texMgr)
         creatureRenderer = CreatureCharacter3DRenderer(texMgr)
@@ -230,6 +243,26 @@ private class CityRunRenderer(
 
         val city = engine.city
         val em = engine.envManager
+        val isSuper = engine.graphicsMode == GraphicsQualityMode.SUPER
+        if (isSuper && !superTexturesReady) {
+            textures?.let { ensureSuperTextures(it) }
+        }
+        // Automatic FPS safety check for Super Graphics (warns gently if sustained < 24 FPS)
+        if (isSuper && !engine.isPaused) {
+            fpsAccumTime += dt
+            fpsAccumFrames++
+            if (fpsAccumTime >= 3.2f) {
+                val avgFps = fpsAccumFrames / fpsAccumTime
+                if (avgFps < 24f && !engine.showLowFpsGraphicsWarning) {
+                    engine.showLowFpsGraphicsWarning = true
+                }
+                fpsAccumTime = 0f
+                fpsAccumFrames = 0
+            }
+        } else {
+            fpsAccumTime = 0f
+            fpsAccumFrames = 0
+        }
         // Smooth seamless crossfade between previous -> current -> next environment moods (ZERO GC!)
         val currMood = moodForKind(em.currentKind, city)
         val entryT = em.computeEntrySettleBlend(engine.distanceMeters)
@@ -237,6 +270,11 @@ private class CityRunRenderer(
         blendMoodInto(tempEntryMood, moodForKind(em.previousKind, city), currMood, entryT)
         blendMoodInto(blendedMood, tempEntryMood, moodForKind(em.nextKind, city), exitT * 0.65f)
         val mood = blendedMood
+        val sunWarmR = if (isSuper) (mood.sunR * 1.06f).coerceAtMost(1f) else mood.sunR
+        val sunWarmG = if (isSuper) mood.sunG * 0.96f else mood.sunG
+        val sunWarmB = if (isSuper) mood.sunB * 0.84f else mood.sunB
+        val fogDens = if (isSuper) (mood.fogDensity * 1.28f).coerceAtMost(0.011f) else mood.fogDensity
+        val scrollOffset = (engine.distanceMeters * WORLD_UNITS_PER_METER) % 12f
 
         GLES30.glClearColor(mood.horizonR, mood.horizonG, mood.horizonB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
@@ -245,11 +283,11 @@ private class CityRunRenderer(
         skyShader?.draw(
             zenithR = mood.zenithR, zenithG = mood.zenithG, zenithB = mood.zenithB,
             horizonR = mood.horizonR, horizonG = mood.horizonG, horizonB = mood.horizonB,
-            sunR = mood.sunR, sunG = mood.sunG, sunB = mood.sunB,
+            sunR = sunWarmR, sunG = sunWarmG, sunB = sunWarmB,
             sunScreenX = if (city == CityType.DHAKA) 0.74f else 0.68f,
-            sunScreenY = 0.80f,
-            cloudR = 0.98f, cloudG = 0.99f, cloudB = 1.0f,
-            cloudAmount = mood.cloudAmount,
+            sunScreenY = if (isSuper) 0.76f else 0.80f,
+            cloudR = if (isSuper) 1.0f else 0.98f, cloudG = if (isSuper) 0.98f else 0.99f, cloudB = if (isSuper) 0.94f else 1.0f,
+            cloudAmount = if (isSuper) (mood.cloudAmount + 0.12f).coerceAtMost(0.95f) else mood.cloudAmount,
             time = elapsedTime,
             aspect = aspectRatio
         )
@@ -317,17 +355,21 @@ private class CityRunRenderer(
             lightDirX = if (city == CityType.DHAKA) -2.4f else 2.8f,
             lightDirY = 6.6f,
             lightDirZ = 3.2f,
-            lightR = mood.lightR, lightG = mood.lightG, lightB = mood.lightB,
+            lightR = if (isSuper) mood.lightR * 1.12f else mood.lightR,
+            lightG = if (isSuper) mood.lightG * 1.06f else mood.lightG,
+            lightB = if (isSuper) mood.lightB * 0.95f else mood.lightB,
             skyR = mood.skyAmbR, skyG = mood.skyAmbG, skyB = mood.skyAmbB,
             groundR = mood.gndAmbR, groundG = mood.gndAmbG, groundB = mood.gndAmbB,
-            rimR = mood.sunR, rimG = mood.sunG, rimB = mood.sunB,
+            rimR = sunWarmR, rimG = sunWarmG, rimB = sunWarmB,
             camX = smoothCamX, camY = smoothCamY, camZ = camZ,
             fogR = mood.fogR, fogG = mood.fogG, fogB = mood.fogB,
-            fogDensity = mood.fogDensity
+            fogDensity = fogDens,
+            superMode = if (isSuper) 1f else 0f,
+            worldScrollZ = scrollOffset
         )
 
         stack.reset()
-        drawEnvironmentAndRoad(sh, pr, city, exitT)
+        drawEnvironmentAndRoad(sh, pr, city, exitT, isSuper)
 
         // Draw Obstacles, Trains, Coins, Power-Ups & Particles from zero-GC thread-safe snapshots
         synchronized(engine.entityLock) {
@@ -618,14 +660,25 @@ private class CityRunRenderer(
         }
     }
 
-    private fun drawEnvironmentAndRoad(sh: LitShaderProgram, pr: WorldProps3DRenderer, city: CityType, exitBlend: Float) {
+    private fun ensureSuperTextures(texMgr: TextureManager) {
+        texMgr.prewarmSuperTextures()
+        cachedSuperDirtTex = texMgr.getSuperDirtRoadTexture()
+        cachedSuperAsphaltTex = texMgr.getSuperAsphaltRoadTexture()
+        cachedSuperBambooTex = texMgr.getSuperBambooWallTexture()
+        cachedSuperThatchTex = texMgr.getSuperThatchRoofTexture()
+        cachedSuperPaddyTex = texMgr.getSuperPaddyFieldTexture()
+        cachedSuperWaterTex = texMgr.getSuperWaterTexture()
+        superTexturesReady = true
+    }
+
+    private fun drawEnvironmentAndRoad(sh: LitShaderProgram, pr: WorldProps3DRenderer, city: CityType, exitBlend: Float, isSuper: Boolean) {
         val em = engine.envManager
-        val asphaltTex = cachedAsphaltTex
-        val dirtTex = cachedDirtTex
+        val asphaltTex = if (isSuper && superTexturesReady) cachedSuperAsphaltTex else cachedAsphaltTex
+        val dirtTex = if (isSuper && superTexturesReady) cachedSuperDirtTex else cachedDirtTex
         val curbTex = cachedCurbTex
         val concreteTex = cachedConcreteTex
-        val paddyTex = cachedPaddyTex
-        val waterTex = cachedWaterTex
+        val paddyTex = if (isSuper && superTexturesReady) cachedSuperPaddyTex else cachedPaddyTex
+        val waterTex = if (isSuper && superTexturesReady) cachedSuperWaterTex else cachedWaterTex
         val scrollOffset = (engine.distanceMeters * WORLD_UNITS_PER_METER) % 12f
         val baseSegIdx = (engine.distanceMeters * WORLD_UNITS_PER_METER / 12f).toInt()
 
@@ -837,12 +890,17 @@ private class CityRunRenderer(
                             locAtSeg.style == LocationStyle.RESIDENTIAL_BARI
                         )
                     if (!hasDedicatedLandmark) {
-                        val isDatePalmSeg = (segIdx % 8) in 0..2
-                        val isPaddySeg = (segIdx % 8) in 3..4
-                        stack.push(); stack.translate(0f, 0f, segZ)
-                        pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.6f, segIdx, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
-                        pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.6f, segIdx + 1, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
-                        stack.pop()
+                        if (isSuper && superTexturesReady) {
+                            pr.drawSuperVillageSegment(sh, stack, vpMatrix, -4.6f, segZ, segIdx, elapsedTime, cachedSuperBambooTex, cachedSuperThatchTex, waterTex, isFar)
+                            pr.drawSuperVillageSegment(sh, stack, vpMatrix, 4.6f, segZ, segIdx + 1, elapsedTime, cachedSuperBambooTex, cachedSuperThatchTex, waterTex, isFar)
+                        } else {
+                            val isDatePalmSeg = (segIdx % 8) in 0..2
+                            val isPaddySeg = (segIdx % 8) in 3..4
+                            stack.push(); stack.translate(0f, 0f, segZ)
+                            pr.drawVillageRoadsideProp(sh, stack, vpMatrix, -4.6f, segIdx, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
+                            pr.drawVillageRoadsideProp(sh, stack, vpMatrix, 4.6f, segIdx + 1, elapsedTime, isDatePalmSeg, isPaddySeg, isFar)
+                            stack.pop()
+                        }
                     }
                     // Draw a concrete rural mini-bridge across the right canal right ahead of river transitions!
                     if (nextSegKind.isRiverZone && !isFar) {
@@ -855,6 +913,9 @@ private class CityRunRenderer(
                     } else 1.0f
                     pr.drawRoadsideProp(sh, stack, vpMatrix, city, -5.2f, segZ, segIdx, elapsedTime, density)
                     pr.drawRoadsideProp(sh, stack, vpMatrix, city, 5.2f, segZ, segIdx + 1, elapsedTime, density)
+                    if (isSuper && segIdx % 3 == 0 && segZ > -54f) {
+                        pr.drawSuperElectricPoleAndWires(sh, stack, vpMatrix, -4.55f, segZ, spanRight = (city == CityType.DHAKA || city == CityType.GAZIPUR), drawWires = segZ > -42f)
+                    }
                     if (city == CityType.DHAKA && segIdx % 6 == 0 && segZ < -24f) {
                         pr.drawOverheadFootbridge(sh, stack, vpMatrix, segZ, isRailwayStyle = false)
                     }
