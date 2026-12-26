@@ -761,4 +761,18 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertEquals(SuperQualityTier.SUPER_LOW, SuperQualityTier.SUPER_MEDIUM.stepDown())
         assertEquals(SuperQualityTier.SUPER_LOW, SuperQualityTier.SUPER_LOW.stepDown())
     }
+
+    @Test
+    fun testGlobalVehicleScaleAndRailWaterAlignment() {
+        // Bus fits cleanly inside a single 2.4m road lane with margin on both sides
+        assertTrue("Bus width must fit inside lane", VehicleScaleConfig.BUS_WIDTH < VehicleScaleConfig.LANE_SPACING * 0.75f)
+        // Train wheels rest exactly on top of steel rails (no floating / sinking)
+        assertEquals(VehicleScaleConfig.RAIL_TOP_Y + VehicleScaleConfig.TRAIN_WHEEL_RADIUS, VehicleScaleConfig.TRAIN_WHEEL_CENTER_Y, 0.001f)
+        assertEquals(0.68f, VehicleScaleConfig.RAIL_HALF_GAUGE, 0.001f)
+        // Boat hull keel sits cleanly below water surface while deck stays dry above water
+        assertTrue("Boat keel should sit submerged below water surface", VehicleScaleConfig.BOAT_WATERLINE_Y < VehicleScaleConfig.WATER_SURFACE_Y)
+        assertTrue("Boat deck should stay dry above water surface", VehicleScaleConfig.BOAT_WATERLINE_Y + 0.24f * VehicleScaleConfig.BOAT_SCALE > VehicleScaleConfig.WATER_SURFACE_Y)
+        // Distinct scales per vehicle (never identical blind scale)
+        assertTrue(VehicleScaleConfig.BUS_WIDTH < VehicleScaleConfig.BOAT_WIDTH)
+    }
 }

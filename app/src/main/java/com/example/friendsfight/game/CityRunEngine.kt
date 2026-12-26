@@ -41,6 +41,41 @@ enum class CityType(val cityName: String, val description: String, val primaryCo
     )
 }
 
+object VehicleScaleConfig {
+    // Consistent world-space dimensions anchored to ROAD_WIDTH=7.4m, LANE_SPACING=2.4m, RAIL_HALF_GAUGE=0.68m
+    const val LANE_SPACING = 2.4f
+    const val ROAD_WIDTH = 7.4f
+    const val RAIL_HALF_GAUGE = 0.68f
+    const val RAIL_TOP_Y = 0.11f
+    const val WATER_SURFACE_Y = 0.01f
+
+    // Passenger Bus (Dhaka BRTC-inspired): ~65% of 2.4m lane width so road & adjacent lanes remain visible
+    const val BUS_SCALE = 0.78f
+    const val BUS_WIDTH = 2.02f * BUS_SCALE       // ~1.58m
+    const val BUS_LENGTH = 5.25f * BUS_SCALE      // ~4.10m
+    const val BUS_WHEEL_RADIUS = 0.36f
+    const val BUS_HIT_HALF_Z = 0.032f
+
+    // Bangladesh Railway Diesel Locomotive + Coupled Coach: exact gauge match to steel rails (±0.68m)
+    const val TRAIN_SCALE = 0.80f
+    const val TRAIN_BODY_WIDTH = 1.66f
+    const val TRAIN_WHEEL_RADIUS = 0.25f
+    const val TRAIN_WHEEL_CENTER_Y = RAIL_TOP_Y + TRAIN_WHEEL_RADIUS // 0.36f — rests flush on top of rail!
+    const val TRAIN_HIT_HALF_Z = 0.044f
+
+    // Rangamati Kaptai Lake Rescue Launch: balanced draft sitting right in the water surface
+    const val BOAT_SCALE = 0.82f
+    const val BOAT_WIDTH = 2.08f * BOAT_SCALE     // ~1.71m
+    const val BOAT_LENGTH = 5.40f * BOAT_SCALE    // ~4.43m
+    const val BOAT_WATERLINE_Y = -0.08f           // keel submerged ~6.4cm, chine flush at +0.01m water surface
+    const val BOAT_HIT_HALF_Z = 0.034f
+
+    // Consistent hero proportions inside each vehicle cabin/cockpit
+    const val HERO_BUS_SCALE = 0.76f
+    const val HERO_TRAIN_SCALE = 0.78f
+    const val HERO_BOAT_SCALE = 0.82f
+}
+
 enum class InteractiveMissionMode(
     val titleBn: String,
     val storyBn: String,
@@ -1532,11 +1567,18 @@ class CityRunEngine(
                     val obs = obstacleList[i]
                     val nextZ = obs.z + dz
                     var passed = obs.passed
-                    if (!passed && obs.laneIndex == playerLane && nextZ in (PLAYER_Z - 0.04f)..(PLAYER_Z + 0.04f)) {
-                        passed = true
-                        missionSpeedKmh = (missionSpeedKmh * 0.45f).coerceAtLeast(6f)
-                        playSfx("hit")
-                        spawnDustParticles(visualLanePos, nextZ, Color(0xFFFFAB00), 8)
+                    if (!passed && obs.laneIndex == playerLane) {
+                        val hitHalfZ = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+                            VehicleScaleConfig.BOAT_HIT_HALF_Z
+                        } else {
+                            VehicleScaleConfig.BUS_HIT_HALF_Z
+                        }
+                        if (nextZ in (PLAYER_Z - hitHalfZ)..(PLAYER_Z + hitHalfZ)) {
+                            passed = true
+                            missionSpeedKmh = (missionSpeedKmh * 0.45f).coerceAtLeast(6f)
+                            playSfx("hit")
+                            spawnDustParticles(visualLanePos, nextZ, Color(0xFFFFAB00), 8)
+                        }
                     }
                     if (nextZ <= 1.18f) {
                         obstacleList[writeObs++] = obs.copy(z = nextZ, passed = passed)

@@ -7,6 +7,7 @@ import com.example.friendsfight.game.RunnerState
 import com.example.friendsfight.game.TrainCarriage
 import com.example.friendsfight.game.TrainKind
 import com.example.friendsfight.game.TrainMovement
+import com.example.friendsfight.game.VehicleScaleConfig
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -1155,9 +1156,9 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     /**
-     * Player-controlled sculpted Rangamati Kaptai Lake wooden rescue launch floating AT water surface.
-     * Uses curved multi-station lofted hull mesh, ribbed cockpit floor, wooden benches, steering wheel,
-     * outboard engine with spinning propeller, life buoys, V-wake, and seated rescued passengers.
+     * Player-controlled sculpted Rangamati Kaptai Lake wooden rescue launch floating AT the real
+     * waterline (`VehicleScaleConfig.BOAT_WATERLINE_Y = -0.08f` with water surface at `+0.01f`).
+     * Uniformly scaled (`BOAT_SCALE = 0.82f`) for realistic passenger & lake proportions.
      */
     fun drawMissionRiverBoat(
         shader: LitShaderProgram,
@@ -1170,25 +1171,27 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         speedKmh: Float,
         rescuedCount: Int
     ) {
-        val bob = sin(animTime * 3.2f) * 0.045f
-        val pitch = sin(animTime * 2.6f) * 1.4f - (speedKmh / 56f) * 2.6f
+        val s = VehicleScaleConfig.BOAT_SCALE
+        val bob = sin(animTime * 3.0f) * 0.024f
+        val pitch = sin(animTime * 2.5f) * 1.1f - (speedKmh / 56f) * 2.0f
         val propSpin = (animTime * (120f + speedKmh * 18f)) % 360f
         stack.push()
-        stack.translate(worldX, 0.02f + bob, worldZ)
+        stack.translate(worldX, VehicleScaleConfig.BOAT_WATERLINE_Y + bob, worldZ)
         stack.rotate(pitch, 1f, 0f, 0f)
-        stack.rotate(-laneTilt * 14f, 0f, 0f, 1f)
-        stack.rotate(-laneTilt * 10f, 0f, 1f, 0f)
+        stack.rotate(-laneTilt * 12f, 0f, 0f, 1f)
+        stack.rotate(-laneTilt * 9f, 0f, 1f, 0f)
+        stack.scale(s, s, s)
 
-        // Dynamic layered V-wake foam trail behind stern (+Z)
+        // Dynamic V-wake foam flush along the waterline (+0.11f local = +0.01f world)
         if (speedKmh > 1.5f) {
-            val wakeLen = (1.8f + speedKmh * 0.07f).coerceAtMost(5.2f)
-            val foamPulse = 0.85f + 0.15f * sin(animTime * 15f)
-            shader.setMaterial(0.88f, 0.97f, 1.0f, a = 0.52f, roughness = 0.2f)
-            stack.push(); stack.translate(-0.75f, 0.02f, 2.8f + wakeLen * 0.42f); stack.rotate(14f, 0f, 1f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.42f * foamPulse, 0.05f, wakeLen); stack.pop()
-            stack.push(); stack.translate(0.75f, 0.02f, 2.8f + wakeLen * 0.42f); stack.rotate(-14f, 0f, 1f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.42f * foamPulse, 0.05f, wakeLen); stack.pop()
+            val wakeLen = (1.6f + speedKmh * 0.06f).coerceAtMost(4.4f)
+            val foamPulse = 0.86f + 0.14f * sin(animTime * 15f)
+            shader.setMaterial(0.88f, 0.97f, 1.0f, a = 0.50f, roughness = 0.2f)
+            stack.push(); stack.translate(-0.72f, 0.115f, 2.75f + wakeLen * 0.42f); stack.rotate(14f, 0f, 1f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.36f * foamPulse, 0.04f, wakeLen); stack.pop()
+            stack.push(); stack.translate(0.72f, 0.115f, 2.75f + wakeLen * 0.42f); stack.rotate(-14f, 0f, 1f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.36f * foamPulse, 0.04f, wakeLen); stack.pop()
         }
 
-        // Sculpted curved wooden hull (emerald rescue paint + teak trim gunwale)
+        // Sculpted curved wooden hull (emerald rescue paint + dark waterline stripe)
         shader.setMaterial(0.08f, 0.46f, 0.36f, roughness = 0.46f, metallic = 0.12f)
         curvedBoatHull.draw(shader, stack, vpMatrix)
         // Teak wood deck floor slats & rear transom plate
@@ -1211,8 +1214,6 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         // Helm console & rotating boat steering wheel right ahead of hero seat
         shader.setMaterial(0.88f, 0.90f, 0.92f, roughness = 0.36f, metallic = 0.25f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.68f, -0.35f, 0.78f, 0.52f, 0.42f)
-        shader.setMaterial(0.18f, 0.38f, 0.54f, a = 0.46f, roughness = 0.08f, metallic = 0.7f)
-        stack.push(); stack.translate(0f, 1.08f, -0.54f); stack.rotate(-28f, 1f, 0f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.86f, 0.38f, 0.04f); stack.pop()
         stack.push()
         stack.translate(0f, 0.90f, -0.10f)
         stack.rotate(-42f, 1f, 0f, 0f)
@@ -1228,7 +1229,7 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             stack.push(); stack.translate(sx, 0.50f, 0.65f); stack.scale(0.10f, 0.34f, 0.34f); sphere.draw(shader, stack, vpMatrix); stack.pop()
         }
 
-        // Outboard motor at stern (+Z) + spinning propeller blades!
+        // Outboard motor at stern (+Z) + spinning propeller blades submerged right at stern
         shader.setMaterial(0.18f, 0.20f, 0.24f, roughness = 0.32f, metallic = 0.72f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.72f, 2.86f, 0.40f, 0.48f, 0.46f)
         shader.setMaterial(0.84f, 0.18f, 0.16f, roughness = 0.36f)
@@ -1263,6 +1264,10 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             shader.setMaterial(0.08f, 0.08f, 0.09f, roughness = 0.8f)
             stack.push(); stack.translate(sx, 1.13f, sz + 0.02f); stack.scale(0.21f, 0.14f, 0.21f); sphere.draw(shader, stack, vpMatrix); stack.pop()
         }
+
+        // Draw tinted helm windshield LAST so depth blending never occludes seated hero/bench
+        shader.setMaterial(0.18f, 0.38f, 0.54f, a = 0.42f, roughness = 0.08f, metallic = 0.7f)
+        stack.push(); stack.translate(0f, 1.08f, -0.54f); stack.rotate(-28f, 1f, 0f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.86f, 0.38f, 0.04f); stack.pop()
         stack.pop()
     }
 
@@ -1326,8 +1331,9 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     /**
-     * Player-controlled Bangladesh Railway diesel locomotive + coupled passenger coach
-     * with aerodynamic sloped nose, rotating flanged wheels, cab interior dashboard, and brake lamps.
+     * Player-controlled Bangladesh Railway diesel locomotive + coupled passenger coach.
+     * Wheels sit EXACTLY on top of the steel rails (`x = ±VehicleScaleConfig.RAIL_HALF_GAUGE = ±0.68m`,
+     * `wheelCenterY = RAIL_TOP_Y + WHEEL_RADIUS = 0.36m`) — zero floating or sinking!
      */
     fun drawMissionTrain(
         shader: LitShaderProgram,
@@ -1341,90 +1347,117 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         isBraking: Boolean,
         wheelSpinDeg: Float = 0f
     ) {
-        val rumble = if (speedKmh > 1f) sin(animTime * (12f + speedKmh * 0.2f)) * 0.022f else 0f
+        val railX = VehicleScaleConfig.RAIL_HALF_GAUGE
+        val wheelD = VehicleScaleConfig.TRAIN_WHEEL_RADIUS * 2f
+        val wheelY = VehicleScaleConfig.TRAIN_WHEEL_CENTER_Y
+        val w = VehicleScaleConfig.TRAIN_BODY_WIDTH // 1.66m proportional to 1.36m track gauge!
+        val rumble = if (speedKmh > 1f) sin(animTime * (12f + speedKmh * 0.2f)) * 0.015f else 0f
         stack.push()
         stack.translate(worldX, rumble, worldZ)
-        stack.rotate(-laneTilt * 4f, 0f, 1f, 0f)
-        drawGroundShadowAt(shader, stack, vpMatrix, 0f, 1.4f, 2.38f, 10.8f)
+        stack.rotate(-laneTilt * 2.5f, 0f, 1f, 0f)
+        drawGroundShadowAt(shader, stack, vpMatrix, 0f, -0.2f, 2.0f, 9.2f)
 
-        // Bogie steel truck frames + visibly rotating wheels riding directly on steel rails
-        shader.setMaterial(0.18f, 0.20f, 0.22f, roughness = 0.5f, metallic = 0.7f)
-        for (bz in floatArrayOf(-2.0f, 1.2f, 4.6f)) {
-            drawBoxPart(shader, stack, vpMatrix, 0f, 0.34f, bz, 1.88f, 0.22f, 2.15f)
+        // Bogie steel truck frames + visibly rotating flanged wheels EXACTLY centered on steel rails (±0.68m)
+        shader.setMaterial(0.18f, 0.20f, 0.22f, roughness = 0.5f, metallic = 0.72f)
+        for (bz in floatArrayOf(-2.6f, -0.2f, 2.6f)) {
+            drawBoxPart(shader, stack, vpMatrix, 0f, wheelY + 0.08f, bz, railX * 2.25f, 0.18f, 1.78f)
         }
-        for (wz in floatArrayOf(-2.7f, -1.3f, 0.5f, 1.9f, 3.9f, 5.3f)) {
-            drawSpinningWheel(shader, stack, vpMatrix, -0.78f, 0.28f, wz, 0.56f, wheelSpinDeg)
-            drawSpinningWheel(shader, stack, vpMatrix, 0.78f, 0.28f, wz, 0.56f, wheelSpinDeg)
+        for (wz in floatArrayOf(-3.15f, -2.05f, -0.75f, 0.35f, 2.05f, 3.15f)) {
+            drawSpinningWheel(shader, stack, vpMatrix, -railX, wheelY, wz, wheelD, wheelSpinDeg)
+            drawSpinningWheel(shader, stack, vpMatrix, railX, wheelY, wz, wheelD, wheelSpinDeg)
+            // Round inner steel wheel flanges hugging inner side of rail head
+            shader.setMaterial(0.68f, 0.72f, 0.76f, roughness = 0.28f, metallic = 0.88f)
+            for (fx in floatArrayOf(-(railX - 0.08f), railX - 0.08f)) {
+                stack.push()
+                stack.translate(fx, wheelY, wz)
+                stack.rotate(wheelSpinDeg, 1f, 0f, 0f)
+                stack.rotate(90f, 0f, 0f, 1f)
+                stack.scale(wheelD * 1.08f, 0.04f, wheelD * 1.08f)
+                wheel.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
         }
 
-        // === FRONT AERODYNAMIC BANGLADESH RAILWAY DIESEL LOCOMOTIVE ===
+        // === FRONT AERODYNAMIC BANGLADESH RAILWAY DIESEL LOCOMOTIVE (centered z = -1.40) ===
+        val chassisTop = wheelY + 0.18f // 0.54f
         shader.setMaterial(0.08f, 0.44f, 0.24f, roughness = 0.34f, metallic = 0.34f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.28f, -0.1f, 2.04f, 1.72f, 4.5f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.72f, -1.0f, w, 1.44f, 3.7f)
         // Sculpted sloped nose hood (-Z front)
-        shader.setMaterial(0.08f, 0.44f, 0.24f, roughness = 0.32f, metallic = 0.38f)
-        stack.push(); stack.translate(0f, 0.54f, -2.55f); slopedTrainNose.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, chassisTop + 0.02f, -2.95f); stack.scale(0.82f, 0.84f, 0.82f); slopedTrainNose.draw(shader, stack, vpMatrix); stack.pop()
         // Golden yellow livery stripe & red cowcatcher apron
         shader.setMaterial(0.96f, 0.78f, 0.16f, roughness = 0.32f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.96f, -0.6f, 2.08f, 0.34f, 5.8f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.34f, -1.4f, w + 0.04f, 0.28f, 4.75f)
         shader.setMaterial(0.84f, 0.14f, 0.16f, roughness = 0.38f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.52f, -3.72f, 2.02f, 0.48f, 0.34f)
-        // Driver cab interior dashboard + throttle lever visible through glass
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop - 0.04f, -3.96f, w - 0.02f, 0.40f, 0.28f)
+        // Driver cab interior dashboard + throttle lever
         shader.setMaterial(0.18f, 0.20f, 0.24f, roughness = 0.6f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.32f, 0.62f, 1.68f, 0.42f, 0.46f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.74f, -0.35f, w - 0.24f, 0.36f, 0.40f)
         shader.setMaterial(0.92f, 0.22f, 0.18f, roughness = 0.35f)
-        drawBoxPart(shader, stack, vpMatrix, 0.28f, 1.62f, 0.62f, 0.06f, 0.32f, 0.06f)
-        // Side radiator louver grilles & safety handrails
+        drawBoxPart(shader, stack, vpMatrix, 0.22f, chassisTop + 0.98f, -0.35f, 0.05f, 0.26f, 0.05f)
+        // Side radiator louver grilles & yellow safety handrails
         shader.setMaterial(0.12f, 0.16f, 0.18f, roughness = 0.4f, metallic = 0.7f)
-        drawBoxPart(shader, stack, vpMatrix, -1.04f, 1.48f, -1.2f, 0.05f, 0.46f, 1.55f)
-        drawBoxPart(shader, stack, vpMatrix, 1.04f, 1.48f, -1.2f, 0.05f, 0.46f, 1.55f)
+        drawBoxPart(shader, stack, vpMatrix, -w * 0.5f - 0.02f, chassisTop + 0.86f, -1.8f, 0.04f, 0.40f, 1.32f)
+        drawBoxPart(shader, stack, vpMatrix, w * 0.5f + 0.02f, chassisTop + 0.86f, -1.8f, 0.04f, 0.40f, 1.32f)
         shader.setMaterial(0.96f, 0.80f, 0.16f, roughness = 0.3f, metallic = 0.5f)
-        drawBoxPart(shader, stack, vpMatrix, -1.08f, 1.12f, -0.5f, 0.04f, 0.05f, 4.2f)
-        drawBoxPart(shader, stack, vpMatrix, 1.08f, 1.12f, -0.5f, 0.04f, 0.05f, 4.2f)
-        // Sleek arched roof + exhaust stack + side & rear cab glass
+        drawBoxPart(shader, stack, vpMatrix, -w * 0.5f - 0.05f, chassisTop + 0.52f, -1.2f, 0.04f, 0.05f, 3.6f)
+        drawBoxPart(shader, stack, vpMatrix, w * 0.5f + 0.05f, chassisTop + 0.52f, -1.2f, 0.04f, 0.05f, 3.6f)
+        // Sleek arched roof + exhaust stack + side windows
         shader.setMaterial(0.84f, 0.86f, 0.88f, roughness = 0.32f, metallic = 0.55f, textureId = texRoof)
-        stack.push(); stack.translate(0f, 2.16f, -0.35f); stack.scale(2.04f, 0.88f, 4.5f); archedRoof.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, chassisTop + 1.46f, -1.0f); stack.scale(w + 0.02f, 0.78f, 3.74f); archedRoof.draw(shader, stack, vpMatrix); stack.pop()
         shader.setMaterial(0.24f, 0.26f, 0.28f, roughness = 0.4f, metallic = 0.8f)
-        stack.push(); stack.translate(0f, 2.48f, -1.5f); stack.scale(0.32f, 0.55f, 0.32f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
-        shader.setMaterial(0.18f, 0.32f, 0.46f, a = 0.34f, roughness = 0.08f, metallic = 0.72f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.72f, 2.16f, 1.66f, 0.72f, 0.05f)
-        drawBoxPart(shader, stack, vpMatrix, -1.03f, 1.72f, 0.95f, 0.04f, 0.62f, 1.25f)
-        drawBoxPart(shader, stack, vpMatrix, 1.03f, 1.72f, 0.95f, 0.04f, 0.62f, 1.25f)
-        // Bright headlights & reactive crimson brake lamps
+        stack.push(); stack.translate(0f, chassisTop + 1.72f, -2.0f); stack.scale(0.24f, 0.44f, 0.24f); cylinder.draw(shader, stack, vpMatrix); stack.pop()
+        // Forward headlight & rear crimson brake lamps
         shader.setMaterial(1.0f, 0.96f, 0.70f, roughness = 0.08f, emissiveR = 1.0f, emissiveG = 0.92f, emissiveB = 0.5f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 2.02f, -3.55f, 0.42f, 0.24f, 0.12f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 1.32f, -3.72f, 0.34f, 0.20f, 0.10f)
         val br = if (isBraking) 1.0f else 0.52f
         val be = if (isBraking) 1.0f else 0.18f
         shader.setMaterial(br, 0.06f, 0.06f, roughness = 0.10f, emissiveR = be)
-        drawBoxPart(shader, stack, vpMatrix, -0.74f, 1.12f, 2.19f, 0.24f, 0.20f, 0.08f)
-        drawBoxPart(shader, stack, vpMatrix, 0.74f, 1.12f, 2.19f, 0.24f, 0.20f, 0.08f)
-        if (speedKmh > 6f) {
-            val puff = 0.5f + 0.5f * sin(animTime * 9f)
-            shader.setMaterial(0.82f, 0.84f, 0.88f, a = 0.30f, roughness = 0.95f)
-            stack.push(); stack.translate(0f, 2.95f + puff * 0.45f, -1.4f + puff * 0.9f); stack.scale(0.45f, 0.36f, 0.55f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+        drawBoxPart(shader, stack, vpMatrix, -0.58f, chassisTop + 0.48f, 0.87f, 0.20f, 0.16f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.58f, chassisTop + 0.48f, 0.87f, 0.20f, 0.16f, 0.06f)
+        // Subtle 3-puff rising exhaust plume trailing backward (+Z) cleanly over the train roof
+        if (speedKmh > 8f) {
+            for (pIdx in 0..2) {
+                val ph = ((animTime * 2.2f + pIdx * 0.33f) % 1f)
+                shader.setMaterial(0.76f, 0.78f, 0.82f, a = (1f - ph) * 0.28f, roughness = 0.95f)
+                val ps = 0.16f + ph * 0.26f
+                stack.push(); stack.translate(0f, chassisTop + 2.02f + ph * 0.65f, -2.0f + ph * 1.45f); stack.scale(ps, ps * 0.8f, ps * 1.1f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            }
         }
 
-        // === FLUSH VESTIBULE COUPLING + CONNECTED PASSENGER COACH ===
+        // === FLUSH VESTIBULE COUPLING + CONNECTED PASSENGER COACH (z = 1.0..4.1) ===
         shader.setMaterial(0.18f, 0.20f, 0.22f, roughness = 0.85f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.18f, 2.42f, 1.48f, 1.62f, 0.55f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.66f, 0.98f, w * 0.72f, 1.32f, 0.34f)
         shader.setMaterial(0.82f, 0.14f, 0.16f, roughness = 0.36f, metallic = 0.28f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.24f, 4.75f, 1.98f, 1.78f, 4.2f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.70f, 2.65f, w - 0.04f, 1.40f, 3.15f)
         shader.setMaterial(0.08f, 0.50f, 0.24f, roughness = 0.40f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.94f, 4.75f, 2.02f, 0.30f, 4.22f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.34f, 2.65f, w, 0.24f, 3.18f)
+        // Rear solid coach end face + centered dark window + twin red tail lamps!
+        shader.setMaterial(0.14f, 0.24f, 0.34f, roughness = 0.14f, metallic = 0.75f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 0.92f, 4.24f, 0.86f, 0.48f, 0.05f)
+        shader.setMaterial(br, 0.06f, 0.06f, roughness = 0.10f, emissiveR = be)
+        drawBoxPart(shader, stack, vpMatrix, -0.56f, chassisTop + 0.42f, 4.24f, 0.18f, 0.16f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.56f, chassisTop + 0.42f, 4.24f, 0.18f, 0.16f, 0.06f)
         shader.setMaterial(0.88f, 0.90f, 0.92f, roughness = 0.34f, metallic = 0.52f, textureId = texRoof)
-        stack.push(); stack.translate(0f, 2.15f, 4.75f); stack.scale(1.98f, 0.82f, 4.24f); archedRoof.draw(shader, stack, vpMatrix); stack.pop()
+        stack.push(); stack.translate(0f, chassisTop + 1.42f, 2.65f); stack.scale(w - 0.02f, 0.74f, 3.18f); archedRoof.draw(shader, stack, vpMatrix); stack.pop()
+        // Side windows on coach
         shader.setMaterial(0.14f, 0.26f, 0.40f, roughness = 0.08f, metallic = 0.80f)
-        for (wz in floatArrayOf(3.55f, 4.75f, 5.95f)) {
-            drawBoxPart(shader, stack, vpMatrix, -1.01f, 1.56f, wz, 0.04f, 0.52f, 0.82f)
-            drawBoxPart(shader, stack, vpMatrix, 1.01f, 1.56f, wz, 0.04f, 0.52f, 0.82f)
+        for (wz in floatArrayOf(1.75f, 2.65f, 3.55f)) {
+            drawBoxPart(shader, stack, vpMatrix, -w * 0.5f, chassisTop + 0.92f, wz, 0.04f, 0.44f, 0.66f)
+            drawBoxPart(shader, stack, vpMatrix, w * 0.5f, chassisTop + 0.92f, wz, 0.04f, 0.44f, 0.66f)
         }
+        // Semi-transparent cab windows drawn LAST
+        shader.setMaterial(0.18f, 0.32f, 0.46f, a = 0.36f, roughness = 0.08f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, chassisTop + 1.06f, 0.85f, w - 0.32f, 0.58f, 0.04f)
+        drawBoxPart(shader, stack, vpMatrix, -w * 0.5f - 0.01f, chassisTop + 1.06f, -0.05f, 0.04f, 0.50f, 1.02f)
+        drawBoxPart(shader, stack, vpMatrix, w * 0.5f + 0.01f, chassisTop + 1.06f, -0.05f, 0.04f, 0.50f, 1.02f)
         stack.pop()
     }
 
     /**
-     * Player-controlled detailed BRTC-inspired Dhaka passenger rescue bus.
-     * Features sculpted rounded roof crown, chassis, 4 rotating/steering wheels, side mirrors,
-     * folding passenger door, blue interior passenger seats, dashboard + rotating steering wheel,
-     * panoramic glass walls, brake lamps, and visible boarded passengers!
+     * Player-controlled realistic BRTC-inspired Dhaka passenger rescue bus.
+     * Uniformly scaled (`BUS_SCALE = 0.78f` → width `1.58m` inside `2.4m` lane, length `4.10m`).
+     * Solid lower rear engine bulkhead, framed tinted rear windshield drawn LAST, brake lamps,
+     * license plate, doors, side mirrors, 4 grounded rotating/steering wheels, and interior seats!
      */
     fun drawMissionBus(
         shader: LitShaderProgram,
@@ -1439,32 +1472,35 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         boardedCount: Int,
         wheelSpinDeg: Float = 0f
     ) {
-        val bounce = if (speedKmh > 1f) sin(animTime * 13f) * 0.022f else 0f
+        val s = VehicleScaleConfig.BUS_SCALE
+        val bounce = if (speedKmh > 1f) sin(animTime * 13f) * 0.018f else 0f
         val steerDeg = (-laneTilt * 22f).coerceIn(-20f, 20f)
         stack.push()
         stack.translate(worldX, bounce, worldZ)
-        stack.rotate(-laneTilt * 9f, 0f, 1f, 0f)
-        stack.rotate(-laneTilt * 4.5f, 0f, 0f, 1f)
-        drawGroundShadowAt(shader, stack, vpMatrix, 0f, 0f, 2.28f, 5.65f)
+        stack.rotate(-laneTilt * 8f, 0f, 1f, 0f)
+        stack.rotate(-laneTilt * 4f, 0f, 0f, 1f)
+        stack.scale(s, s, s)
+        drawGroundShadowAt(shader, stack, vpMatrix, 0f, 0f, 2.22f, 5.5f)
 
-        // Heavy steel chassis frame + dark wheel well arches
+        // Heavy steel chassis frame + 4 grounded spinning tires (wheel bottom touches y = 0.0f exactly!)
         shader.setMaterial(0.14f, 0.15f, 0.18f, roughness = 0.72f, metallic = 0.6f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0f, 1.92f, 0.24f, 5.1f)
-        // 4 spinning rubber tires with metallic rims (front wheels visibly turn!)
-        drawSpinningWheel(shader, stack, vpMatrix, -0.92f, 0.38f, -1.62f, 0.76f, wheelSpinDeg, steerDeg)
-        drawSpinningWheel(shader, stack, vpMatrix, 0.92f, 0.38f, -1.62f, 0.76f, wheelSpinDeg, steerDeg)
-        drawSpinningWheel(shader, stack, vpMatrix, -0.92f, 0.38f, 1.56f, 0.76f, wheelSpinDeg)
-        drawSpinningWheel(shader, stack, vpMatrix, 0.92f, 0.38f, 1.56f, 0.76f, wheelSpinDeg)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0f, 1.88f, 0.22f, 5.05f)
+        val wr = VehicleScaleConfig.BUS_WHEEL_RADIUS
+        drawSpinningWheel(shader, stack, vpMatrix, -0.90f, wr, -1.62f, wr * 2f, wheelSpinDeg, steerDeg)
+        drawSpinningWheel(shader, stack, vpMatrix, 0.90f, wr, -1.62f, wr * 2f, wheelSpinDeg, steerDeg)
+        drawSpinningWheel(shader, stack, vpMatrix, -0.90f, wr, 1.56f, wr * 2f, wheelSpinDeg)
+        drawSpinningWheel(shader, stack, vpMatrix, 0.90f, wr, 1.56f, wr * 2f, wheelSpinDeg)
 
-        // Interior cabin floor + 3 rows of blue passenger seats + driver dashboard + rotating wheel!
-        shader.setMaterial(0.28f, 0.30f, 0.34f, roughness = 0.85f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.58f, 0f, 1.88f, 0.10f, 5.15f)
-        shader.setMaterial(0.12f, 0.36f, 0.72f, roughness = 0.65f)
+        // Interior cabin floor + 3 rows of padded blue passenger seats + RHD dashboard & rotating wheel
+        shader.setMaterial(0.24f, 0.26f, 0.30f, roughness = 0.85f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.56f, 0f, 1.88f, 0.10f, 5.15f)
+        shader.setMaterial(0.10f, 0.34f, 0.70f, roughness = 0.65f)
         for (rz in floatArrayOf(-0.45f, 0.55f, 1.55f)) {
-            drawBoxPart(shader, stack, vpMatrix, -0.58f, 0.98f, rz, 0.56f, 0.68f, 0.24f)
-            drawBoxPart(shader, stack, vpMatrix, 0.58f, 0.98f, rz, 0.56f, 0.68f, 0.24f)
+            drawBoxPart(shader, stack, vpMatrix, -0.58f, 0.86f, rz, 0.56f, 0.24f, 0.44f)
+            drawBoxPart(shader, stack, vpMatrix, -0.58f, 1.12f, rz + 0.16f, 0.56f, 0.44f, 0.12f)
+            drawBoxPart(shader, stack, vpMatrix, 0.58f, 0.86f, rz, 0.56f, 0.24f, 0.44f)
+            drawBoxPart(shader, stack, vpMatrix, 0.58f, 1.12f, rz + 0.16f, 0.56f, 0.44f, 0.12f)
         }
-        // Driver dashboard & rotating steering wheel (right side / RHD Bangladesh standard!)
         shader.setMaterial(0.16f, 0.18f, 0.22f, roughness = 0.58f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 1.18f, -2.18f, 1.82f, 0.42f, 0.48f)
         stack.push()
@@ -1476,62 +1512,71 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.38f, 0.06f, 0.06f)
         stack.pop()
 
-        // Lower body skirt (BRTC red with forest green & golden livery stripe!)
+        // Solid outer lower body skirt + BRTC red/emerald/gold livery
         shader.setMaterial(0.84f, 0.14f, 0.16f, roughness = 0.34f, metallic = 0.22f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.88f, 0f, 2.02f, 0.72f, 5.25f)
+        drawBoxPart(shader, stack, vpMatrix, -0.96f, 0.90f, 0f, 0.12f, 0.78f, 5.25f)
+        drawBoxPart(shader, stack, vpMatrix, 0.96f, 0.90f, 0f, 0.12f, 0.78f, 5.25f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.90f, -2.56f, 2.02f, 0.78f, 0.14f)
+        // SOLID rear engine bulkhead panel (y = 0.50 .. 1.34f) — eliminates hollow box look!
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.92f, 2.58f, 2.02f, 0.84f, 0.14f)
         shader.setMaterial(0.08f, 0.54f, 0.26f, roughness = 0.38f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.78f, 0f, 2.06f, 0.24f, 5.28f)
         shader.setMaterial(0.96f, 0.80f, 0.14f, roughness = 0.36f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.12f, 0f, 2.06f, 0.08f, 5.28f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.18f, 0f, 2.06f, 0.08f, 5.28f)
+        // Rear engine vent louver grille & white license plate
+        shader.setMaterial(0.14f, 0.16f, 0.18f, roughness = 0.55f, metallic = 0.65f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.76f, 2.66f, 0.96f, 0.28f, 0.04f)
+        shader.setMaterial(0.96f, 0.96f, 0.94f, roughness = 0.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.03f, 2.66f, 0.56f, 0.16f, 0.04f)
 
-        // Folding passenger entry door on left flank
+        // Folding passenger entry door & tubular side-view mirrors
         shader.setMaterial(0.76f, 0.78f, 0.82f, roughness = 0.35f, metallic = 0.6f)
         drawBoxPart(shader, stack, vpMatrix, -1.03f, 1.32f, -1.45f, 0.05f, 1.48f, 0.72f)
-        // Extended side-view mirrors on tubular arms
         shader.setMaterial(0.14f, 0.16f, 0.18f, roughness = 0.45f, metallic = 0.7f)
         for (side in floatArrayOf(-1f, 1f)) {
             drawBoxPart(shader, stack, vpMatrix, side * 1.12f, 1.66f, -2.32f, 0.24f, 0.05f, 0.05f)
             drawBoxPart(shader, stack, vpMatrix, side * 1.24f, 1.60f, -2.32f, 0.08f, 0.36f, 0.18f)
         }
 
-        // Sleek slim structural window pillars + semi-transparent panoramic windows (shows hero + seats!)
+        // Solid upper window pillars + dark rubber gasket frame + rear mullion divider + closed brow header
         shader.setMaterial(0.84f, 0.14f, 0.16f, roughness = 0.34f)
-        for (px in floatArrayOf(-0.98f, 0.98f)) {
-            for (pz in floatArrayOf(-2.54f, -1.05f, 0.25f, 1.45f, 2.54f)) {
-                drawBoxPart(shader, stack, vpMatrix, px, 1.72f, pz, 0.10f, 0.98f, 0.12f)
+        for (px in floatArrayOf(-0.97f, 0.97f)) {
+            for (pz in floatArrayOf(-2.54f, -1.05f, 0.25f, 1.45f, 2.56f)) {
+                drawBoxPart(shader, stack, vpMatrix, px, 1.74f, pz, 0.14f, 0.88f, 0.16f)
             }
         }
-        shader.setMaterial(0.20f, 0.38f, 0.54f, a = 0.26f, roughness = 0.06f, metallic = 0.78f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.72f, -2.58f, 1.88f, 0.88f, 0.04f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 1.72f, 2.58f, 1.88f, 0.82f, 0.04f)
-        drawBoxPart(shader, stack, vpMatrix, -1.00f, 1.72f, 0f, 0.04f, 0.84f, 4.92f)
-        drawBoxPart(shader, stack, vpMatrix, 1.00f, 1.72f, 0f, 0.04f, 0.84f, 4.92f)
+        // Solid upper rear brow fascia (closes gap between roof & rear windshield!)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 2.12f, 2.58f, 2.02f, 0.28f, 0.14f)
+        shader.setMaterial(0.12f, 0.14f, 0.16f, roughness = 0.6f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.66f, 2.60f, 0.08f, 0.66f, 0.08f) // center divider mullion
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.98f, 2.60f, 1.88f, 0.07f, 0.08f) // top gasket
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.34f, 2.60f, 1.88f, 0.07f, 0.08f) // bottom gasket
 
-        // Sculpted curved rounded-edge bus roof crown + dual AC pods + chrome trim
+        // Sculpted curved rounded-edge bus roof crown + AC pod + glowing route header bar
         shader.setMaterial(0.92f, 0.93f, 0.95f, roughness = 0.36f, metallic = 0.22f)
         stack.push(); stack.translate(0f, 2.22f, 0f); roundedBusRoof.draw(shader, stack, vpMatrix); stack.pop()
         shader.setMaterial(0.76f, 0.78f, 0.82f, roughness = 0.45f, metallic = 0.35f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 2.38f, 0.55f, 1.18f, 0.18f, 1.35f)
-        // Route LED header bar tucked sleekly at rear brow
         shader.setMaterial(1.0f, 0.82f, 0.14f, roughness = 0.2f, emissiveR = 0.65f, emissiveG = 0.50f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 2.20f, 2.60f, 1.08f, 0.16f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 2.14f, 2.66f, 1.04f, 0.16f, 0.05f)
 
-        // Heavy steel front & rear bumpers
+        // Heavy steel front & rear bumpers + brake lights + amber turn indicators + headlights
         shader.setMaterial(0.18f, 0.20f, 0.22f, roughness = 0.42f, metallic = 0.65f)
         drawBoxPart(shader, stack, vpMatrix, 0f, 0.46f, -2.66f, 2.08f, 0.22f, 0.16f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, 0.46f, 2.66f, 2.08f, 0.22f, 0.16f)
-
-        // Bright reactive crimson brake lights & glowing turn indicators (facing +Z chase camera)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.46f, 2.68f, 2.08f, 0.22f, 0.16f)
         val br = if (isBraking) 1.0f else 0.56f
         val be = if (isBraking) 1.0f else 0.22f
         shader.setMaterial(br, 0.05f, 0.05f, roughness = 0.08f, emissiveR = be)
-        drawBoxPart(shader, stack, vpMatrix, -0.74f, 0.82f, 2.65f, 0.34f, 0.20f, 0.06f)
-        drawBoxPart(shader, stack, vpMatrix, 0.74f, 0.82f, 2.65f, 0.34f, 0.20f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, -0.74f, 0.82f, 2.66f, 0.32f, 0.18f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.74f, 0.82f, 2.66f, 0.32f, 0.18f, 0.06f)
+        shader.setMaterial(1.0f, 0.62f, 0.08f, roughness = 0.12f, emissiveR = 0.45f, emissiveG = 0.25f)
+        drawBoxPart(shader, stack, vpMatrix, -0.74f, 1.02f, 2.66f, 0.24f, 0.10f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.74f, 1.02f, 2.66f, 0.24f, 0.10f, 0.06f)
         shader.setMaterial(1.0f, 0.96f, 0.72f, roughness = 0.08f, emissiveR = 0.95f, emissiveG = 0.88f, emissiveB = 0.5f)
         drawBoxPart(shader, stack, vpMatrix, -0.70f, 0.78f, -2.65f, 0.28f, 0.16f, 0.06f)
         drawBoxPart(shader, stack, vpMatrix, 0.70f, 0.78f, -2.65f, 0.28f, 0.16f, 0.06f)
 
-        // Visibly seated boarded passengers inside the bus cabin!
+        // Visibly seated boarded passengers inside the cabin (drawn BEFORE tinted rear glass!)
         val pColors = arrayOf(
             floatArrayOf(0.92f, 0.34f, 0.24f),
             floatArrayOf(0.24f, 0.78f, 0.46f),
@@ -1545,10 +1590,17 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         for (i in 0 until boardedCount.coerceIn(0, 3)) {
             val px = pSlots[i][0]; val pz = pSlots[i][1]; val pc = pColors[i]
             shader.setMaterial(pc[0], pc[1], pc[2], roughness = 0.7f)
-            stack.push(); stack.translate(px, 1.32f, pz); stack.scale(0.32f, 0.46f, 0.24f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            stack.push(); stack.translate(px, 1.24f, pz); stack.scale(0.32f, 0.44f, 0.24f); sphere.draw(shader, stack, vpMatrix); stack.pop()
             shader.setMaterial(0.68f, 0.50f, 0.36f, roughness = 0.62f)
-            stack.push(); stack.translate(px, 1.66f, pz); stack.scale(0.20f, 0.22f, 0.20f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+            stack.push(); stack.translate(px, 1.58f, pz); stack.scale(0.20f, 0.22f, 0.20f); sphere.draw(shader, stack, vpMatrix); stack.pop()
         }
+
+        // Draw dark reflective tinted glass LAST so interior depth blending reads cleanly!
+        shader.setMaterial(0.10f, 0.22f, 0.34f, a = 0.56f, roughness = 0.06f, metallic = 0.85f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.66f, 2.58f, 1.80f, 0.60f, 0.03f) // framed rear windshield
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.72f, -2.58f, 1.86f, 0.84f, 0.03f) // front windshield
+        drawBoxPart(shader, stack, vpMatrix, -1.00f, 1.72f, 0f, 0.03f, 0.80f, 4.92f)
+        drawBoxPart(shader, stack, vpMatrix, 1.00f, 1.72f, 0f, 0.03f, 0.80f, 4.92f)
         stack.pop()
     }
 
