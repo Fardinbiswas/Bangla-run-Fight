@@ -121,6 +121,14 @@ object BanglaLocationCatalog {
         BanglaLocationDef("rp_medical", "মেডিকেল মোড়", "স্বাগতম —", "বড় সড়ক ও প্রতিষ্ঠান", LocationStyle.URBAN_COMMERCIAL, 1210f, 360f, 3)
     )
 
+    // 7. Rangamati Locations (Kaptai Lake boat rescue & scenic green hills)
+    val rangamatiLocations: List<BanglaLocationDef> = listOf(
+        BanglaLocationDef("rm_town", "রাঙ্গামাটি শহর", "আপনি এখন", "পাহাড়ি জনপদ ও বাজার", LocationStyle.URBAN_MARKET, 55f, 100f, 0),
+        BanglaLocationDef("rm_kaptai", "কাপ্তাই লেক", "মিশন এলাকা —", "নৌকা উদ্ধার অভিযান", LocationStyle.SCENIC_LAKE, 160f, 260f, 1),
+        BanglaLocationDef("rm_jhulonto", "ঝুলন্ত সেতু", "স্বাগতম —", "ঐতিহাসিক ঝুলন্ত ব্রিজ", LocationStyle.RIVER_TOWN, 460f, 280f, 2),
+        BanglaLocationDef("rm_sajek", "সাজেক ভ্যালি পথ", "আপনি এখন", "সবুজ পাহাড়ি রাস্তা", LocationStyle.RURAL_VILLAGE, 780f, 340f, 3)
+    )
+
     fun locationsFor(city: CityType): List<BanglaLocationDef> = when (city) {
         CityType.RAJBARI -> rajbariStations
         CityType.BANGLADESHI_VILLAGE -> villageLocations
@@ -128,6 +136,7 @@ object BanglaLocationCatalog {
         CityType.GAZIPUR -> gazipurLocations
         CityType.CHATTOGRAM -> chattogramLocations
         CityType.RANGPUR -> rangpurLocations
+        CityType.RANGAMATI -> rangamatiLocations
     }
 
     /**

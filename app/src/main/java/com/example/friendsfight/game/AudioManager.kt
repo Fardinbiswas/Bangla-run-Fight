@@ -118,7 +118,6 @@ class AudioManager(val context: Context) {
             "আরও জোরে দৌড়াও!" to "bn_run_faster",
             "আরও জোরে!" to "bn_run_faster",
             "সামনে বাধা! সাবধান!" to "bn_run_danger",
-            "কয়েনগুলো সংগ্রহ করো!" to "bn_run_coins",
             "ওভি কুত্তা পায়ে কামড় দিয়েছে" to "bn_ovi_bite",
             "মার! আরও জোরে মার!" to "bn_fight_attack",
             "সাবধান! শত্রু আক্রমণ করছে!" to "bn_fight_danger",
@@ -129,8 +128,7 @@ class AudioManager(val context: Context) {
             "জিতে গেছিস!" to "bn_fight_win",
             "সামনে ট্রেন! সাবধান!" to "bn_train_warn",
             "চমৎকার! ট্রেনের ছাদে উঠে গেছ!" to "bn_train_roof",
-            "দারুণ! মিশন সম্পন্ন!" to "bn_mission_done",
-            "আরও কয়েন সংগ্রহ করো!" to "bn_more_coins"
+            "দারুণ! মিশন সম্পন্ন!" to "bn_mission_done"
         )
 
         private val BENGALI_PHONETIC_FALLBACK = mapOf(
@@ -192,7 +190,22 @@ class AudioManager(val context: Context) {
          * from `app/src/main/res/raw/<clipName>.mp3|.ogg|.wav` if present.
          * Returns true if played; false falls back to best available Bengali TTS voice.
          */
+        private val PROHIBITED_VOICE_PHRASES = listOf(
+            "কয়েন ধর", "কয়েন ধর", "কয়েনগুলো সংগ্রহ", "আরও কয়েন সংগ্রহ",
+            "সাইকেল চালা", "বাইক চালা", "বাইক নিয়ে দে", "উড়ে যা",
+            "স্পেশাল অ্যাটাক", "Special Attack", "Ultimate Attack"
+        )
+
+        /**
+         * Returns false for unnatural/repetitive voice prompts that must never be spoken aloud.
+         */
+        fun isAllowedVoiceDialogue(text: String): Boolean {
+            if (text.isBlank()) return false
+            return PROHIBITED_VOICE_PHRASES.none { text.contains(it, ignoreCase = true) }
+        }
+
         private fun tryPlayRecordedClip(context: Context, text: String, volume: Float): Boolean {
+            if (!isAllowedVoiceDialogue(text)) return false
             val rawName = BENGALI_RAW_KEYS[text] ?: return false
             val resId = context.resources.getIdentifier(rawName, "raw", context.packageName)
             if (resId == 0) return false
@@ -349,7 +362,7 @@ class AudioManager(val context: Context) {
         }
 
         fun speak(context: Context, text: String, isMuted: Boolean, volume: Float = 1.0f) {
-            if (isMuted || volume <= 0.01f) return
+            if (isMuted || volume <= 0.01f || !isAllowedVoiceDialogue(text)) return
             // Prioritize bundled human-recorded Bangladeshi Bengali clip when available
             if (tryPlayRecordedClip(context, text, volume)) return
             initSharedTts(context)
@@ -375,7 +388,7 @@ class AudioManager(val context: Context) {
     }
 
     fun speakBangla(text: String) {
-        if (isSoundMuted() || !isVoiceAnnouncementsEnabled()) return
+        if (isSoundMuted() || !isVoiceAnnouncementsEnabled() || !isAllowedVoiceDialogue(text)) return
         val voiceVol = getVoiceVolume()
         if (voiceVol <= 0.01f) return
         duckBgmForSpeech(2200L)

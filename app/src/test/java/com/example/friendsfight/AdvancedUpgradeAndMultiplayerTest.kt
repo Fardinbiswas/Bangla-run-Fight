@@ -66,7 +66,8 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertTrue(CityType.entries.contains(CityType.BANGLADESHI_VILLAGE))
         assertTrue(CityType.entries.contains(CityType.CHATTOGRAM))
         assertTrue(CityType.entries.contains(CityType.RANGPUR))
-        assertEquals(6, CityType.entries.size)
+        assertTrue(CityType.entries.contains(CityType.RANGAMATI))
+        assertEquals(7, CityType.entries.size)
         assertTrue(ObstacleType.BICYCLE.requiresJump)
         assertTrue(ObstacleType.MOTORCYCLE.requiresJump)
         assertFalse(ObstacleType.TRACTOR.requiresJump)
@@ -547,7 +548,8 @@ class AdvancedUpgradeAndMultiplayerTest {
             CityType.BANGLADESHI_VILLAGE,
             CityType.GAZIPUR,
             CityType.CHATTOGRAM,
-            CityType.RANGPUR
+            CityType.RANGPUR,
+            CityType.RANGAMATI
         )) {
             val mgr = RunEnvironmentManager(city)
             val seen = mutableSetOf<RunEnvironmentKind>()
@@ -686,5 +688,25 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertFalse(pose.lHipRx.isNaN())
         assertFalse(pose.rHipRx.isNaN())
         assertTrue("Swimming pose should lean horizontally", pose.pelvisRx > 40f)
+    }
+
+    @Test
+    fun testProhibitedVoiceLinesFilteredAndInteractiveMissionsDefined() {
+        assertFalse(AudioManager.isAllowedVoiceDialogue("কয়েন ধর!"))
+        assertFalse(AudioManager.isAllowedVoiceDialogue("সাইকেল চালা!"))
+        assertFalse(AudioManager.isAllowedVoiceDialogue("বাইক নিয়ে দে!"))
+        assertFalse(AudioManager.isAllowedVoiceDialogue("উড়ে যা!"))
+        assertFalse(AudioManager.isAllowedVoiceDialogue("স্পেশাল অ্যাটাক!"))
+        assertFalse(AudioManager.isAllowedVoiceDialogue("Special Attack"))
+        assertFalse(AudioManager.isAllowedVoiceDialogue("Ultimate Attack"))
+        assertTrue(AudioManager.isAllowedVoiceDialogue("দৌড়া পাগলা, দৌড়া!"))
+        assertTrue(AudioManager.isAllowedVoiceDialogue("সাবধানে!"))
+        assertTrue(AudioManager.isAllowedVoiceDialogue("কিরে, কই যাস?"))
+        assertTrue(AudioManager.isAllowedVoiceDialogue("দাঁড়া, আমিও আসতেছি!"))
+
+        assertEquals(4, BanglaLocationCatalog.locationsFor(CityType.RANGAMATI).size)
+        assertTrue(InteractiveMissionMode.RAJBARI_TRAIN_RESCUE.goalMeters > 300f)
+        assertTrue(InteractiveMissionMode.DHAKA_BUS_RESCUE.goalMeters > 300f)
+        assertTrue(InteractiveMissionMode.RANGAMATI_BOAT_RESCUE.goalMeters > 300f)
     }
 }

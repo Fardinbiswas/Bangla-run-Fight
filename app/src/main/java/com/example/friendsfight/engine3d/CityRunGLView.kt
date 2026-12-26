@@ -126,6 +126,7 @@ private class CityRunRenderer(
     private val tempRescueSnap = ArrayList<RescueMarker>(8)
     private val locationBoardTexMap = HashMap<String, Int>()
     private val locationRoute = BanglaLocationCatalog.locationsFor(engine.city)
+    private val companionNpcFighter = createNakib(0f)
 
     fun initContext(ctx: Context) {
         appContext = ctx
@@ -444,6 +445,47 @@ private class CityRunRenderer(
             stack.pop()
         }
 
+        // Draw Running Companion NPC synchronized with Bengali NPC dialogue ("কিরে, কই যাস?" / "দাঁড়া, আমিও আসতেছি!")
+        if (engine.companionNpcActive && engine.companionNpcZ < 1.24f) {
+            val npcWx = (engine.companionNpcLanePos - 1f) * LANE_SPACING
+            val npcWz = (engine.companionNpcZ - CityRunEngine.PLAYER_Z) * Z_SCALE
+            val npcPose = runnerAnimator.updateAndEvaluate(
+                state = CharacterAnimState.RUNNING,
+                dt = 0f,
+                animTime = elapsedTime + 0.35f,
+                isCombatStance = false,
+                isFardin = false
+            )
+            hr.drawCharacter(
+                shader = sh,
+                stack = stack,
+                vpMatrix = vpMatrix,
+                fighter = companionNpcFighter,
+                pose = npcPose,
+                worldX = npcWx,
+                worldY = 0f,
+                worldZ = npcWz,
+                yawDeg = 180f,
+                scale = 0.96f,
+                animTime = elapsedTime
+            )
+        }
+
+        // Draw Player-Controlled Boat / Bus / Train Cabin cue during Interactive Story Missions
+        when (engine.interactiveMission) {
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
+                pr.drawRiverBoat(sh, stack, vpMatrix, playerWorldX, 0f, elapsedTime)
+            }
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
+                stack.push()
+                stack.translate(playerWorldX, 0.05f, 0f)
+                stack.scale(1.05f, 1.05f, 1.05f)
+                pr.drawObstacle(sh, stack, vpMatrix, ObstacleType.BUS, 0f, 0f, 0)
+                stack.pop()
+            }
+            else -> {}
+        }
+
         // Draw AVI Dog Chase Sequence
         if (engine.dogZ < 1.24f) {
             val dogWorldZ = (engine.dogZ - CityRunEngine.PLAYER_Z) * 24f
@@ -456,6 +498,18 @@ private class CityRunRenderer(
                 runnerState = engine.runnerState,
                 animTime = elapsedTime
             )
+        }
+
+        // Render rescue boat/passenger beacons while Rangamati Boat Rescue is active
+        if (engine.interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+            for (i in 0 until tempRescueSnap.size) {
+                val rm = tempRescueSnap[i]
+                if (!rm.collected && rm.z in -0.20f..1.12f) {
+                    val wx = (rm.laneIndex - 1f) * LANE_SPACING
+                    val wz = (rm.z - CityRunEngine.PLAYER_Z) * Z_SCALE
+                    pr.drawRescueMarker(sh, stack, vpMatrix, wx, wz, elapsedTime)
+                }
+            }
         }
 
         // Draw Friends Play Remote Rival Runners on the exact same road
@@ -568,7 +622,7 @@ private class CityRunRenderer(
                     }
                 }
             }
-            val isSwimSeg = locAtSeg?.isSwimmingZone == true
+            val isSwimSeg = locAtSeg?.isSwimmingZone == true || engine.interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
 
             // Per-segment ground wings (left & right of road deck) at each segment's true height!
             when {
@@ -801,6 +855,13 @@ private class CityRunRenderer(
                 for (i in -3..3) {
                     val mh = 6f + (abs(i) % 2) * 3.0f
                     stack.push(); stack.translate(i * 14f, mh * 0.30f, -86f); stack.scale(18f, mh, 10f); sphere?.draw(sh, stack, vpMatrix); stack.pop()
+                }
+            }
+            CityType.RANGAMATI -> {
+                sh.setMaterial(0.10f, 0.46f, 0.38f, roughness = 0.90f)
+                for (i in -3..3) {
+                    val mh = 12f + (abs(i * 3) % 3) * 5.0f
+                    stack.push(); stack.translate(i * 14f, mh * 0.36f, -86f); stack.scale(24f, mh, 14f); sphere?.draw(sh, stack, vpMatrix); stack.pop()
                 }
             }
         }

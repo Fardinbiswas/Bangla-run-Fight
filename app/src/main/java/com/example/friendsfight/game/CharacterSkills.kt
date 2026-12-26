@@ -33,7 +33,7 @@ data class SkillDef(
     val auraColor: Color = Color(0xFFFFD700),
     val rangeBonus: Float = 0f,
     val isUltimate: Boolean = false,
-    val banglaCallout: String = "স্পেশাল অ্যাটাক!"
+    val banglaCallout: String = ""
 )
 
 data class CharacterSkillSet(

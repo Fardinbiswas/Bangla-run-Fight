@@ -219,6 +219,27 @@ private class FightingArenaRenderer(
         val oScale = (o.scaleFactor / 2.8f) * 1.16f
         drawSpeciesCharacter(sh, o, oPose, oWorldX, oWorldY, if (o.facingRight) 74f else -74f, oScale, o.state.name, oProgress)
         drawCombatVfx(sh, o, oWorldX, oWorldY, oScale, oProgress)
+
+        // Brief, non-graphic crimson droplet burst on knife/blade contact
+        val bt = engine.knifeBloodBurstTimer
+        if (bt > 0f) {
+            val alpha = (bt / 0.28f).coerceIn(0f, 1f)
+            val spread = (1f - alpha) * 0.65f
+            sh.setMaterial(0.76f, 0.06f, 0.08f, a = alpha * 0.85f, roughness = 0.25f)
+            for (i in 0..4) {
+                val ang = i * 1.25f + 0.4f
+                stack.push()
+                stack.translate(
+                    engine.knifeBloodX + cos(ang) * spread,
+                    engine.knifeBloodY + sin(ang) * spread * 0.7f,
+                    0.12f
+                )
+                val sz = 0.075f * (0.4f + 0.6f * alpha)
+                stack.scale(sz, sz, sz)
+                sphere?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+        }
     }
 
     private fun drawSpeciesCharacter(

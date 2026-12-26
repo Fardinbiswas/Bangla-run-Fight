@@ -33,6 +33,38 @@ enum class CityType(val cityName: String, val description: String, val primaryCo
         "RANGPUR",
         "জাহাজ কোম্পানি মোড়, সিটি বাজার, ধাপ ও মেডিকেল মোড়",
         Color(0xFF8E24AA)
+    ),
+    RANGAMATI(
+        "RANGAMATI",
+        "কাপ্তাই লেক, ঝুলন্ত সেতু, সবুজ পাহাড় ও নৌকা উদ্ধার মিশন",
+        Color(0xFF00897B)
+    )
+}
+
+enum class InteractiveMissionMode(
+    val titleBn: String,
+    val storyBn: String,
+    val goalMeters: Float,
+    val rewardCoins: Int
+) {
+    NONE("", "", 0f, 0),
+    RAJBARI_TRAIN_RESCUE(
+        "ট্রেন উদ্ধার মিশন",
+        "শত্রুরা চালককে আক্রমণ করেছে! ট্রেনটি চালিয়ে পরবর্তী স্টেশনে থামাও!",
+        420f,
+        240
+    ),
+    DHAKA_BUS_RESCUE(
+        "জরুরি বাস উদ্ধার",
+        "যাত্রীরা বিপদে! বাস চালিয়ে নিরাপদ স্টপেজে পৌঁছে দাও!",
+        420f,
+        220
+    ),
+    RANGAMATI_BOAT_RESCUE(
+        "নৌকা উদ্ধার মিশন",
+        "কাপ্তাই লেকে আটকে পড়া মানুষদের নৌকায় করে উদ্ধার করো!",
+        380f,
+        260
     )
 }
 
@@ -301,17 +333,33 @@ class CityRunEngine(
     var isSwimming by mutableStateOf(false)
     private var swimSplashTimer = 0f
 
-    // Alive Village NPC random Bengali dialogue (rare, non-repetitive shuffle bag)
+    // Alive Village NPC random Bengali dialogue (rare, non-repetitive, paired with VISIBLE running NPC!)
     var npcDialogueText by mutableStateOf("")
     private var npcDialogueTimer = 0f
     private var npcDialogueCooldown = 14f
+    @Volatile var companionNpcActive: Boolean = false
+    @Volatile var companionNpcLanePos: Float = 0f
+    @Volatile var companionNpcZ: Float = 1.25f
+    private var companionNpcTimer = 0f
     private val npcDialoguePool = listOf(
-        "কি রে, কই যাস?",
+        "কিরে, কই যাস?",
         "এই! এত জোরে দৌড়াস কেন?",
-        "দাঁড়া ভাই, আমিও আসতেছি!",
+        "দাঁড়া, আমিও আসতেছি!",
         "সাবধানে যাস!"
     )
     private val npcBag = ArrayDeque<String>()
+
+    // Interactive Player-Controlled Vehicle Missions (Rajbari Train / Dhaka Bus / Rangamati Boat)
+    var interactiveMission by mutableStateOf(InteractiveMissionMode.NONE)
+    var missionDrivingProgress by mutableFloatStateOf(0f)
+    var missionSpeedKmh by mutableFloatStateOf(0f)
+    var missionRescuedCount by mutableIntStateOf(0)
+    var missionStrandedTarget by mutableIntStateOf(3)
+    var missionAwaitingBrakeStop by mutableStateOf(false)
+    @Volatile var missionAccelHeld: Boolean = false
+    @Volatile var missionBrakeHeld: Boolean = false
+    private val triggeredStoryMissionIds = mutableSetOf<String>()
+    private var boatVelocityX = 0f
 
     // Strict 3-lane integer (0 = LEFT, 1 = CENTER, 2 = RIGHT) — volatile for smooth GL thread read
     @Volatile var playerLane: Int = LANE_CENTER
@@ -489,6 +537,7 @@ class CityRunEngine(
     }
 
     private fun announceBangla(text: String, duration: Float = 2.2f, force: Boolean = false) {
+        if (!AudioManager.isAllowedVoiceDialogue(text)) return
         if (!force && banglaSpeechCooldown > 0f) return
         banglaAnnouncementText = text
         banglaTextTimer = duration
@@ -546,6 +595,18 @@ class CityRunEngine(
         npcDialogueTimer = 0f
         npcDialogueCooldown = 12f
         npcBag.clear()
+        companionNpcActive = false
+        companionNpcZ = 1.25f
+        companionNpcTimer = 0f
+        interactiveMission = InteractiveMissionMode.NONE
+        missionDrivingProgress = 0f
+        missionSpeedKmh = 0f
+        missionRescuedCount = 0
+        missionAwaitingBrakeStop = false
+        missionAccelHeld = false
+        missionBrakeHeld = false
+        boatVelocityX = 0f
+        triggeredStoryMissionIds.clear()
 
         trains = emptyList()
         railwaySectionActive = specialChallenge == SpecialChallengeType.RAILWAY_RUSH || specialChallenge == SpecialChallengeType.ROOF_RUNNER
@@ -724,18 +785,20 @@ class CityRunEngine(
         updateBiomesAndRailwaySchedule()
         updateLocationsMissionsAndSwimming(dt)
 
-        // Sparse interval reminder (never spam)
+        // Update interactive player-controlled vehicle mission physics (Train / Bus / Boat)
+        if (interactiveMission != InteractiveMissionMode.NONE) {
+            updateInteractiveMission(dt)
+            return
+        }
+
+        // Sparse interval reminder (natural only, NO coin/power-up spam!)
         if (runnerState == RunnerState.RUNNING || runnerState == RunnerState.JUMPING ||
             runnerState == RunnerState.FALLING || runnerState == RunnerState.LANDING ||
             runnerState == RunnerState.DUCKING
         ) {
             if (animTime >= next10SecInterval) {
-                next10SecInterval += 16f
-                if (!railwaySectionActive && activeMissions.any { !it.completed && it.type == RunMissionType.COLLECT_COINS }) {
-                    announceBangla("আরও কয়েন সংগ্রহ করো!", duration = 1.8f)
-                } else {
-                    announceBangla("আরও জোরে দৌড়াও!", duration = 1.8f)
-                }
+                next10SecInterval += 20f
+                announceBangla("আরও জোরে!", duration = 1.6f)
             }
         }
 
@@ -991,7 +1054,7 @@ class CityRunEngine(
                     )
                     if (coinSpeechCooldown <= 0f && coinsCollected in 20..120 && coinsCollected % 25 == 0) {
                         coinSpeechCooldown = 14.0f
-                        announceBangla("আরও কয়েন সংগ্রহ করো!", duration = 1.6f)
+                        // Prohibited coin voice prompt removed intentionally
                     }
                 }
                 if (!collected && nextZ <= 1.18f) {
@@ -1126,6 +1189,21 @@ class CityRunEngine(
                 announceBangla(entered.fullBannerBn, duration = 2.2f)
             }
 
+            // Trigger Interactive Story Vehicle Missions (Rajbari Train / Dhaka Bus / Rangamati Boat!)
+            if (interactiveMission == InteractiveMissionMode.NONE && entered.id !in triggeredStoryMissionIds) {
+                val modeToLaunch = when {
+                    city == CityType.RAJBARI && entered.id == "rb_khankhanapur" -> InteractiveMissionMode.RAJBARI_TRAIN_RESCUE
+                    city == CityType.DHAKA && (entered.id == "dh_motijheel" || entered.id == "dh_gulistan") -> InteractiveMissionMode.DHAKA_BUS_RESCUE
+                    city == CityType.RANGAMATI && entered.id == "rm_kaptai" -> InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
+                    else -> InteractiveMissionMode.NONE
+                }
+                if (modeToLaunch != InteractiveMissionMode.NONE) {
+                    triggeredStoryMissionIds.add(entered.id)
+                    startInteractiveMission(modeToLaunch)
+                    return
+                }
+            }
+
             // Trigger Rajbari Station Rescue Mission seamlessly right along the corridor!
             if (entered.hasStationMission && city == CityType.RAJBARI && !stationMissionActive) {
                 stationMissionActive = true
@@ -1181,20 +1259,227 @@ class CityRunEngine(
             }
         }
 
-        // Alive Village NPC random Bengali dialogue (rare, non-repetitive)
-        if ((city == CityType.BANGLADESHI_VILLAGE || city == CityType.RAJBARI) &&
+        // Animate synchronized companion NPC running alongside hero before falling behind!
+        if (companionNpcActive) {
+            companionNpcTimer -= dt
+            if (companionNpcTimer > 0f) {
+                // Keep visible alongside hero
+                companionNpcZ += ((PLAYER_Z + 0.01f) - companionNpcZ) * (1f - exp(-5f * dt))
+            } else {
+                // Gradually fall behind off-screen
+                companionNpcZ += 0.16f * dt
+                if (companionNpcZ > 1.24f) {
+                    companionNpcActive = false
+                }
+            }
+        }
+
+        // Alive Village NPC random Bengali dialogue — ONLY fires alongside a VISIBLE running NPC!
+        if ((city == CityType.BANGLADESHI_VILLAGE || city == CityType.RAJBARI || city == CityType.RANGAMATI) &&
             !isSwimming &&
+            !onTrainRoof &&
+            !companionNpcActive &&
             npcDialogueCooldown <= 0f &&
             npcDialogueText.isEmpty() &&
-            distanceMeters > 40f &&
+            distanceMeters > 45f &&
             runnerState == RunnerState.RUNNING
         ) {
             if (npcBag.isEmpty()) npcBag.addAll(npcDialoguePool.shuffled())
             val line = npcBag.removeFirst()
+            val sideLane = if (playerLane == LANE_LEFT) LANE_CENTER.toFloat() else if (playerLane == LANE_RIGHT) LANE_CENTER.toFloat() else (if (Random.nextBoolean()) 0f else 2f)
+            companionNpcActive = true
+            companionNpcLanePos = sideLane
+            companionNpcZ = PLAYER_Z + 0.12f
+            companionNpcTimer = 4.2f
             npcDialogueText = line
             npcDialogueTimer = 2.8f
-            npcDialogueCooldown = 17f + Random.nextFloat() * 7f
+            npcDialogueCooldown = 19f + Random.nextFloat() * 7f
             audioManager.speakBangla(line)
+        }
+    }
+
+    fun startInteractiveMission(mode: InteractiveMissionMode) {
+        if (mode == InteractiveMissionMode.NONE) return
+        interactiveMission = mode
+        missionDrivingProgress = 0f
+        missionSpeedKmh = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) 0f else 18f
+        missionRescuedCount = 0
+        missionStrandedTarget = 3
+        missionAwaitingBrakeStop = false
+        missionAccelHeld = false
+        missionBrakeHeld = false
+        boatVelocityX = 0f
+        isSwimming = false
+        onTrainRoof = false
+        companionNpcActive = false
+        playerY = 0f
+        playerVelocityY = 0f
+        synchronized(entityLock) {
+            obstacleList.clear()
+            trainList.clear()
+            rescueMarkerList.clear()
+            if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+                for (k in 0 until missionStrandedTarget) {
+                    rescueMarkerList.add(RescueMarker(nextRescueId++, (k + 1) % 3, -0.05f - k * 0.28f))
+                }
+            }
+        }
+        showEventBanner(mode.storyBn, 3.6f)
+        announceBangla("সাবধানে!", duration = 1.6f, force = true)
+    }
+
+    fun setMissionAccelerate(held: Boolean) {
+        missionAccelHeld = held
+    }
+
+    fun setMissionBrake(held: Boolean) {
+        missionBrakeHeld = held
+    }
+
+    fun triggerMissionHorn() {
+        if (interactiveMission == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) {
+            audioManager.playSoundEffect("train_horn")
+        } else {
+            audioManager.playSoundEffect("motorcycle_horn")
+        }
+    }
+
+    fun triggerMissionRescue() {
+        if (interactiveMission != InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) return
+        synchronized(entityLock) {
+            for (i in 0 until rescueMarkerList.size) {
+                val rm = rescueMarkerList[i]
+                if (!rm.collected && rm.laneIndex == playerLane && rm.z in (PLAYER_Z - 0.16f)..(PLAYER_Z + 0.14f)) {
+                    rescueMarkerList[i] = rm.copy(collected = true)
+                    missionRescuedCount++
+                    bonusScoreAccum += 150
+                    playSfx("powerup_pickup")
+                    spawnDustParticles(visualLanePos, rm.z, Color(0xFF69F0AE), 12)
+                    showEventBanner("উদ্ধার সম্পন্ন: $missionRescuedCount / $missionStrandedTarget", 1.8f)
+                    break
+                }
+            }
+        }
+    }
+
+    fun skipInteractiveMission() {
+        if (interactiveMission != InteractiveMissionMode.NONE) {
+            finishInteractiveMission(completed = false)
+        }
+    }
+
+    private fun updateInteractiveMission(dt: Float) {
+        val mode = interactiveMission
+        val maxSpeed = when (mode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 92f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 76f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 56f
+            InteractiveMissionMode.NONE -> 0f
+        }
+        val accelRate = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 26f else 34f
+        val brakeRate = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 42f else 54f
+        val coastDrag = 8f
+
+        when {
+            missionBrakeHeld -> missionSpeedKmh = (missionSpeedKmh - brakeRate * dt).coerceAtLeast(0f)
+            missionAccelHeld -> missionSpeedKmh = (missionSpeedKmh + accelRate * dt).coerceAtMost(maxSpeed)
+            else -> missionSpeedKmh = (missionSpeedKmh - coastDrag * dt).coerceAtLeast(0f)
+        }
+
+        // Boat inertia steering vs lane steering
+        val targetLaneFloat = playerLane.toFloat()
+        if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+            val delta = targetLaneFloat - visualLanePos
+            boatVelocityX += delta * 18f * dt
+            boatVelocityX *= exp(-6.5f * dt)
+            visualLanePos = (visualLanePos + boatVelocityX * dt).coerceIn(0f, 2f)
+            laneTilt = (boatVelocityX * 0.45f).coerceIn(-1f, 1f)
+        } else {
+            visualLanePos += (targetLaneFloat - visualLanePos) * (1f - exp(-10f * dt))
+            laneTilt = ((targetLaneFloat - visualLanePos) * 0.7f).coerceIn(-0.6f, 0.6f)
+        }
+
+        val metersPerSec = missionSpeedKmh / 3.6f
+        val dMeters = metersPerSec * dt
+        val dz = dMeters * 0.028f
+        distanceMeters += dMeters
+        missionDrivingProgress += dMeters
+        runSpeedZ = (dz / dt).coerceIn(0f, 0.72f)
+        score = ((distanceMeters * 2f).toInt() + (coinsCollected * 10) + bonusScoreAccum)
+
+        // Move stranded passengers / track hazards using player-driven speed dz
+        if (dz > 0.0001f) {
+            synchronized(entityLock) {
+                if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+                    for (i in 0 until rescueMarkerList.size) {
+                        val rm = rescueMarkerList[i]
+                        if (rm.collected) continue
+                        var nextZ = rm.z + dz
+                        if (nextZ > 1.08f && missionRescuedCount < missionStrandedTarget) {
+                            // Respawn missed stranded person ahead on water until rescued!
+                            nextZ = -0.18f
+                        }
+                        val col = rm.laneIndex == playerLane && nextZ in (PLAYER_Z - 0.07f)..(PLAYER_Z + 0.07f)
+                        if (col) {
+                            missionRescuedCount++
+                            bonusScoreAccum += 150
+                            playSfx("powerup_pickup")
+                            spawnDustParticles(visualLanePos, nextZ, Color(0xFF69F0AE), 12)
+                            showEventBanner("উদ্ধার: $missionRescuedCount / $missionStrandedTarget", 1.8f)
+                        }
+                        rescueMarkerList[i] = rm.copy(z = nextZ, collected = col)
+                    }
+                }
+            }
+        }
+
+        // Mission completion checks (player MUST brake & stop at station/stop for Train & Bus!)
+        when (mode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE, InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
+                if (missionDrivingProgress >= mode.goalMeters) {
+                    missionAwaitingBrakeStop = true
+                    if (missionSpeedKmh <= 12f) {
+                        finishInteractiveMission(completed = true)
+                    }
+                }
+            }
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
+                if (missionRescuedCount >= missionStrandedTarget && missionDrivingProgress >= mode.goalMeters * 0.55f) {
+                    finishInteractiveMission(completed = true)
+                }
+            }
+            InteractiveMissionMode.NONE -> {}
+        }
+
+        hudSyncAccum += dt
+        if (hudSyncAccum >= 0.08f) {
+            hudSyncAccum = 0f
+            hudDistanceMeters = distanceMeters.toInt()
+            hudScore = score
+            hudCoins = coinsCollected
+        }
+    }
+
+    private fun finishInteractiveMission(completed: Boolean) {
+        val finished = interactiveMission
+        interactiveMission = InteractiveMissionMode.NONE
+        missionAccelHeld = false
+        missionBrakeHeld = false
+        missionAwaitingBrakeStop = false
+        missionDrivingProgress = 0f
+        missionSpeedKmh = 0f
+        runSpeedZ = computeSpeedForDistance(distanceMeters)
+        runnerState = RunnerState.RUNNING
+        synchronized(entityLock) { rescueMarkerList.clear() }
+        if (completed) {
+            val totalCoins = prefs.getInt("total_coins", 100) + finished.rewardCoins
+            prefs.edit { putInt("total_coins", totalCoins) }
+            coinsCollected += finished.rewardCoins
+            xpEarnedThisRun += 120
+            missionsCompletedThisRun++
+            audioManager.playSoundEffect("mission_complete")
+            showEventBanner("${finished.titleBn} সম্পন্ন! +${finished.rewardCoins} কয়েন!", 3.0f)
+            announceBangla("দারুণ! মিশন সম্পন্ন!", duration = 2.0f, force = true)
         }
     }
 
@@ -1526,15 +1811,12 @@ class CityRunEngine(
             when (type) {
                 PowerUpType.MOTORBIKE -> {
                     audioManager.playSoundEffect("motorcycle_horn")
-                    announceBangla("বাইক নিয়ে দে!", duration = 2.0f, force = true)
                 }
                 PowerUpType.BICYCLE -> {
                     audioManager.playSoundEffect("bicycle_bell")
-                    announceBangla("সাইকেল চালা!", duration = 2.0f, force = true)
                 }
                 PowerUpType.JETPACK -> {
                     audioManager.playSoundEffect("jetpack")
-                    announceBangla("উড়ে যা!", duration = 2.0f, force = true)
                 }
                 else -> {}
             }
@@ -1758,6 +2040,13 @@ class CityRunEngine(
                 r < 0.62f -> ObstacleType.CNG
                 r < 0.78f -> ObstacleType.CAR
                 r < 0.90f -> ObstacleType.TRACTOR
+                else -> ObstacleType.BARRIER
+            }
+            CityType.RANGAMATI -> when {
+                r < 0.24f -> ObstacleType.BICYCLE
+                r < 0.44f -> ObstacleType.RICKSHAW
+                r < 0.62f -> ObstacleType.CNG
+                r < 0.80f -> ObstacleType.TRACK_CRATE
                 else -> ObstacleType.BARRIER
             }
         }

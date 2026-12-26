@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +28,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -51,6 +55,11 @@ fun CityRunScreen(
     val context = LocalContext.current
     val engine = remember(city, character, specialChallenge) { CityRunEngine(city, character, context, specialChallenge) }
     val density = LocalDensity.current
+    // Clamp game HUD fontScale locally (does NOT touch Android system accessibility settings)
+    // so Android 11–16 devices render identical, non-overlapping HUD proportions.
+    val clampedDensity = remember(density.density, density.fontScale) {
+        Density(density.density, fontScale = density.fontScale.coerceIn(0.85f, 1.00f))
+    }
     val swipeThresholdPx = with(density) { 26.dp.toPx() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -196,15 +205,16 @@ fun CityRunScreen(
             }
         }
 
-        // 2. Compact Portrait Safe-Area HUD (informational + tiny Pause icon only)
+        // 2. Compact Portrait Safe-Area HUD (clamped fontScale, single-line pills — consistent Android 11–16!)
+        CompositionLocalProvider(LocalDensity provides clampedDensity) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .zIndex(20f)
                 .systemBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             CityRunHud(
@@ -215,40 +225,42 @@ fun CityRunScreen(
                 }
             )
 
-            // Authentic Bengali Location Banner (responsive width & padding — never clipped at screen edges!)
+            // Compact Bengali Location Banner — crisp pill below mission bar, never covers view or clips!
             AnimatedVisibility(
                 visible = engine.locationBannerTitleBn.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xEE0B3D2E),
-                    border = BorderStroke(2.dp, Color(0xFFFFD700)),
-                    modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(0.92f)
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xCC0B3D2E),
+                    border = BorderStroke(1.2.dp, Color(0xFFFFD700)),
+                    modifier = Modifier.widthIn(max = 296.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = engine.locationBannerTitleBn,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 13.sp,
                             color = Color(0xFFFFEB3B),
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            softWrap = true
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false
                         )
                         if (engine.locationBannerSubtitleBn.isNotEmpty()) {
                             Text(
                                 text = engine.locationBannerSubtitleBn,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.92f),
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                softWrap = true
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false
                             )
                         }
                     }
@@ -457,13 +469,16 @@ fun CityRunScreen(
                     Text(
                         text = engine.eventBannerText,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
                         color = Color(0xFFFFEB3B),
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
+        } // end CompositionLocalProvider(LocalDensity provides clampedDensity)
 
         // 3. Temporary non-clickable swipe instructions (auto-hides after 5s OR once gestures performed)
         AnimatedVisibility(
@@ -504,6 +519,136 @@ fun CityRunScreen(
                         color = if (didSwipeDown) Color(0xFF69F0AE) else Color.White,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+        }
+
+        // 3.5 Contextual Vehicle Mission Controls (VISIBLE ONLY during Train / Bus / Boat missions!)
+        // Ordinary Run Mode remains 100% swipe-only with ZERO permanent movement buttons.
+        if (engine.interactiveMission != InteractiveMissionMode.NONE && engine.hudRunnerState != RunnerState.GAME_OVER && !showPauseMenu) {
+            val mode = engine.interactiveMission
+            val progRatio = (engine.missionDrivingProgress / mode.goalMeters.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            CompositionLocalProvider(LocalDensity provides clampedDensity) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                        .zIndex(25f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xDD0D1B2A),
+                        border = BorderStroke(1.5.dp, Color(0xFFFFD700)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    text = mode.titleBn,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFFD700),
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "${engine.missionSpeedKmh.toInt()} km/h",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF69F0AE),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progRatio },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                color = Color(0xFF69F0AE),
+                                trackColor = Color.DarkGray
+                            )
+                            Text(
+                                text = when {
+                                    engine.missionAwaitingBrakeStop -> "স্টেশন/স্টপেজ সামনে! BRAKE চেপে থামাও!"
+                                    mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE ->
+                                        "উদ্ধার: ${engine.missionRescuedCount}/${engine.missionStrandedTarget} • নৌকা চালিয়ে যাত্রীদের কাছে যাও"
+                                    else -> "${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
+                                },
+                                fontSize = 10.sp,
+                                color = if (engine.missionAwaitingBrakeStop) Color(0xFFFF5252) else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { engine.moveLeft() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xDD1F4068)),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) { Text("◀ LEFT", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
+                            Button(
+                                onClick = { engine.moveRight() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xDD1F4068)),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) { Text("RIGHT ▶", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+                                Button(
+                                    onClick = { engine.triggerMissionRescue() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                ) { Text("RESCUE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black) }
+                            } else {
+                                Button(
+                                    onClick = { engine.triggerMissionHorn() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF8F00)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                ) { Text("HORN", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black) }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xDDD32F2F),
+                                modifier = Modifier.pointerInput(engine) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        engine.setMissionBrake(true)
+                                        waitForUpOrCancellation()
+                                        engine.setMissionBrake(false)
+                                    }
+                                }
+                            ) {
+                                Text("BRAKE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xDD2E7D32),
+                                modifier = Modifier.pointerInput(engine) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        engine.setMissionAccelerate(true)
+                                        waitForUpOrCancellation()
+                                        engine.setMissionAccelerate(false)
+                                    }
+                                }
+                            ) {
+                                Text("DRIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -798,16 +943,16 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
             }
         }
 
-        // Compact Biome / Mission Progress / Best Score bar
+        // Compact Biome / Mission Progress / Best Score bar (prevents vertical BEST wrap on Android 16!)
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color.Black.copy(alpha = 0.45f),
+            color = Color.Black.copy(alpha = 0.52f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val biomeText = buildString {
                     if (engine.isSwimming) {
@@ -818,42 +963,52 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                         append(engine.currentEnvironmentKind.displayName)
                     }
                     if (engine.onTrainRoof) append(" • TRAIN ROOF")
-                    else if (engine.datePalmRoadActive) append(" • Date Palms")
-                    else if (engine.paddyFieldSectionActive) append(" • Paddy Fields")
+                    else if (engine.datePalmRoadActive) append(" • Palms")
+                    else if (engine.paddyFieldSectionActive) append(" • Paddy")
                 }
                 Text(
                     text = biomeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (engine.onTrainRoof) Color(0xFFFFD700) else Color.White.copy(alpha = 0.92f),
+                    fontSize = 10.sp,
+                    color = if (engine.onTrainRoof) Color(0xFFFFD700) else Color.White.copy(alpha = 0.94f),
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f)
                 )
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Text(
-                        text = "Goal ${engine.missionTargetMeters}m",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "${engine.missionTargetMeters}m",
+                        fontSize = 10.sp,
                         color = Color(0xFF69F0AE),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     LinearProgressIndicator(
                         progress = { engine.missionProgress },
-                        modifier = Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier.width(34.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
                         color = Color(0xFF69F0AE),
                         trackColor = Color.White.copy(alpha = 0.25f)
                     )
                     Text(
                         text = "BEST ${engine.bestScore}",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         color = Color(0xFFFFE082),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
         }
 
-        // Ultra-compact Active Run Missions Strip (3 objectives, top-edge safe area, never covers character!)
-        if (engine.activeMissions.isNotEmpty() && engine.runnerState != RunnerState.GAME_OVER) {
+        // Ultra-compact Active Run Missions Strip (3 equal cards, strictly single-line text)
+        if (engine.activeMissions.isNotEmpty() && engine.hudRunnerState != RunnerState.GAME_OVER) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -861,26 +1016,28 @@ fun CityRunHud(engine: CityRunEngine, onPause: () -> Unit) {
                 engine.activeMissions.take(3).forEach { m ->
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (m.completed) Color(0xCC1B5E20) else Color.Black.copy(alpha = 0.46f),
+                        color = if (m.completed) Color(0xCC1B5E20) else Color.Black.copy(alpha = 0.48f),
                         border = BorderStroke(0.8.dp, if (m.completed) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.22f)),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)) {
                             Text(
                                 text = m.type.title,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 8.5.sp,
                                 color = if (m.completed) Color(0xFF69F0AE) else Color(0xFFFFE082),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.78f
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false
                             )
                             Text(
                                 text = if (m.completed) "DONE!" else m.displayProgress,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
-                                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.76f
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false
                             )
                             LinearProgressIndicator(
                                 progress = { m.ratio },

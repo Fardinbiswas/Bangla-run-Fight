@@ -111,6 +111,12 @@ class RunEnvironmentManager(
                 RunEnvironmentKind.VILLAGE_ROAD,
                 RunEnvironmentKind.INDUSTRIAL_ROAD
             )
+            CityType.RANGAMATI -> listOf(
+                RunEnvironmentKind.HILLS,
+                RunEnvironmentKind.RIVER,
+                RunEnvironmentKind.HILLS,
+                RunEnvironmentKind.VILLAGE_ROAD
+            )
         }
 
         private fun baseLengthFor(kind: RunEnvironmentKind, cycleIndex: Int): Float {

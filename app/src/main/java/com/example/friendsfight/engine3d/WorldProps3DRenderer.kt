@@ -718,6 +718,10 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     if (!isFarLod) drawVillageNpc(shader, stack, vpMatrix, sideSign * 1.4f, 0f, animTime + index, index, sitting = false)
                 }
             }
+            CityType.RANGAMATI -> {
+                val sideSign = if (worldX < 0f) -1f else 1f
+                drawHillSideProp(shader, stack, vpMatrix, sideSign * 0.8f, 0f, index, animTime)
+            }
         }
         stack.pop()
     }
@@ -1893,17 +1897,18 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         vpMatrix: FloatArray,
         z: Float,
         boardTexId: Int,
-        width: Float = 4.2f,
-        height: Float = 1.65f
+        width: Float = 3.25f,
+        height: Float = 1.08f
     ) {
-        if (boardTexId == 0) return
-        val bottomY = 4.25f
+        // Cull gantry BEFORE it nears the camera lens so it NEVER fills the HUD background (Android 16 bug!)
+        if (boardTexId == 0 || z > -14f || z < -62f) return
+        val bottomY = 4.65f
         val topBeamY = bottomY + height * 0.5f
         val spanHalf = 3.92f
         shader.setMaterial(0.38f, 0.42f, 0.48f, roughness = 0.40f, metallic = 0.78f)
-        drawBoxPart(shader, stack, vpMatrix, -spanHalf, (bottomY + height + 0.25f) * 0.5f, z - 0.06f, 0.22f, bottomY + height + 0.25f, 0.22f)
-        drawBoxPart(shader, stack, vpMatrix, spanHalf, (bottomY + height + 0.25f) * 0.5f, z - 0.06f, 0.22f, bottomY + height + 0.25f, 0.22f)
-        drawBoxPart(shader, stack, vpMatrix, 0f, topBeamY, z - 0.10f, spanHalf * 2f + 0.2f, 0.18f, 0.18f)
+        drawBoxPart(shader, stack, vpMatrix, -spanHalf, (bottomY + height + 0.25f) * 0.5f, z - 0.06f, 0.20f, bottomY + height + 0.25f, 0.20f)
+        drawBoxPart(shader, stack, vpMatrix, spanHalf, (bottomY + height + 0.25f) * 0.5f, z - 0.06f, 0.20f, bottomY + height + 0.25f, 0.20f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, topBeamY, z - 0.10f, spanHalf * 2f + 0.2f, 0.16f, 0.16f)
         drawBengaliLocationSign(shader, stack, vpMatrix, 0f, bottomY, z + 0.02f, boardTexId, width, height, withPosts = false)
     }
 
@@ -1994,8 +1999,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                     drawVillageNpc(shader, stack, vpMatrix, side * 5.4f, segZ - 1.6f, animTime, segIdx + 1, sitting = segIdx % 2 == 0)
                 }
                 if (segIdx % 3 == 0) {
-                    // Overhead bazar arch sign — 100% readable above awnings, NPCs & stalls from portrait camera!
-                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.2f, boardTex1, 4.2f, 1.65f)
+                    // Sleek overhead bazar arch — culled before reaching camera lens!
+                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.2f, boardTex1, 3.25f, 1.08f)
                 }
             }
             com.example.friendsfight.game.LocationStyle.DUAL_VILLA -> {
@@ -2034,13 +2039,13 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
             com.example.friendsfight.game.LocationStyle.RIVER_SWIM_WIDE,
             com.example.friendsfight.game.LocationStyle.RIVER_SWIM_SMALL -> {
                 if (segIdx % 3 == 0) {
-                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.0f, boardTex1, 4.2f, 1.65f)
+                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.0f, boardTex1, 3.25f, 1.08f)
                 }
             }
             else -> {
                 if (segIdx % 4 == 0) {
-                    // Overhead gantry keeps every Dhaka/Gazipur/Chattogram/Rangpur/Rural sign 100% unoccluded & centered
-                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.0f, boardTex1, 4.2f, 1.65f)
+                    // Overhead gantry keeps every Dhaka/Gazipur/Chattogram/Rangpur/Rural sign unoccluded & centered
+                    drawOverheadLocationGantry(shader, stack, vpMatrix, segZ + 3.0f, boardTex1, 3.25f, 1.08f)
                 }
                 if (loc.style == com.example.friendsfight.game.LocationStyle.RURAL_VILLAGE && segIdx % 2 == 0) {
                     drawVillageNpc(shader, stack, vpMatrix, 5.4f, segZ, animTime, segIdx)

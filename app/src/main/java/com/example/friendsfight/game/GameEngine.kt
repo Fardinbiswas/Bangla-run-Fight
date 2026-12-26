@@ -66,6 +66,18 @@ class GameEngine(
     private var opponentJumpOverCooldown = 0f
     private var opponentJumpOverFollowUp = false
     private var opponentWeaponVoiceCooldown = 0f
+    // Realistic balance, anti-stunlock hit streak & knockdown recovery
+    var playerBalance: Float = 100f
+    var opponentBalance: Float = 100f
+    private var opponentHitStreak = 0
+    private var playerHitStreak = 0
+    private var opponentHitStreakTimer = 0f
+    private var playerHitStreakTimer = 0f
+    var opponentKnockedDown = false
+    var playerKnockedDown = false
+    @Volatile var knifeBloodBurstTimer: Float = 0f
+    @Volatile var knifeBloodX: Float = 0f
+    @Volatile var knifeBloodY: Float = 1.2f
 
     var player by mutableStateOf(initialPlayer, referentialEqualityPolicy())
     var opponent by mutableStateOf(initialOpponent, referentialEqualityPolicy())
@@ -131,6 +143,7 @@ class GameEngine(
     }
 
     private fun announceBangla(text: String, duration: Float = 2.0f, cooldown: Float = 4.5f, force: Boolean = false) {
+        if (!AudioManager.isAllowedVoiceDialogue(text)) return
         if (!force && (banglaSpeechCooldownTimer > 0f || text == lastSpokenPhrase)) return
         lastSpokenPhrase = text
         banglaAnnouncementText = text
@@ -186,6 +199,15 @@ class GameEngine(
         opponentJumpOverCooldown = 3.0f
         opponentJumpOverFollowUp = false
         opponentWeaponVoiceCooldown = 0f
+        playerBalance = 100f
+        opponentBalance = 100f
+        opponentHitStreak = 0
+        playerHitStreak = 0
+        opponentHitStreakTimer = 0f
+        playerHitStreakTimer = 0f
+        opponentKnockedDown = false
+        playerKnockedDown = false
+        knifeBloodBurstTimer = 0f
         playerActionAccum = 0f
         opponentActionAccum = 0f
         attackCooldownPlayer = 0f
@@ -288,6 +310,21 @@ class GameEngine(
         if (superPunchVoiceCooldown > 0f) superPunchVoiceCooldown = (superPunchVoiceCooldown - dtReal).coerceAtLeast(0f)
         if (opponentJumpOverCooldown > 0f) opponentJumpOverCooldown = (opponentJumpOverCooldown - dtReal).coerceAtLeast(0f)
         if (opponentWeaponVoiceCooldown > 0f) opponentWeaponVoiceCooldown = (opponentWeaponVoiceCooldown - dtReal).coerceAtLeast(0f)
+        if (knifeBloodBurstTimer > 0f) knifeBloodBurstTimer = (knifeBloodBurstTimer - dtReal).coerceAtLeast(0f)
+        if (opponentHitStreakTimer > 0f) {
+            opponentHitStreakTimer -= dtReal
+            if (opponentHitStreakTimer <= 0f) opponentHitStreak = 0
+        }
+        if (playerHitStreakTimer > 0f) {
+            playerHitStreakTimer -= dtReal
+            if (playerHitStreakTimer <= 0f) playerHitStreak = 0
+        }
+        if (playerBalance < 100f && player.state != FighterState.HURT && player.state != FighterState.STAGGERED) {
+            playerBalance = (playerBalance + 10f * dtReal).coerceAtMost(100f)
+        }
+        if (opponentBalance < 100f && opponent.state != FighterState.HURT && opponent.state != FighterState.STAGGERED) {
+            opponentBalance = (opponentBalance + 10f * dtReal).coerceAtMost(100f)
+        }
 
         // Passive Energy Recovery (unique per character + upgrade)
         if (matchStatus == MatchStatus.FIGHTING) {
@@ -441,7 +478,25 @@ class GameEngine(
                 if (fighter.actionTimer == 0 && fighter.state != FighterState.KO && fighter.state != FighterState.VICTORY) {
                     if (fighter.state == FighterState.STAGGERED) {
                         fighter.state = FighterState.RECOVERING
-                        fighter.actionTimer = 14
+                        fighter.actionTimer = 16
+                        if (fighter.isPlayer) {
+                            playerKnockedDown = false
+                            playerBalance = 100f
+                            playerHitStreak = 0
+                        } else {
+                            opponentKnockedDown = false
+                            opponentBalance = 100f
+                            opponentHitStreak = 0
+                        }
+                    } else if (fighter.state == FighterState.RECOVERING) {
+                        // Brief escape hop away after standing up so nobody stays trapped in corner!
+                        val awayDir = if (fighter.isPlayer) {
+                            if (player.x <= opponent.x) -1f else 1f
+                        } else {
+                            if (opponent.x >= player.x) 1f else -1f
+                        }
+                        fighter.velocityX = awayDir * 8.2f
+                        fighter.state = FighterState.IDLE
                     } else {
                         fighter.state = if (fighter.y > 0f) FighterState.JUMPING else FighterState.IDLE
                     }
@@ -831,10 +886,7 @@ class GameEngine(
             player = updated
             val wSpd = getWeaponStats(attacker)?.attackSpeedMult ?: 1.0f
             attackCooldownPlayer = (6f / wSpd).coerceIn(3f, 7f)
-            if (attackState == FighterState.SPECIAL) {
-                val activeSkill = if (playerActiveSkillIsUltimate) playerSkillSet.ultimateSkill else playerSkillSet.specialSkill
-                announceBangla(activeSkill.banglaCallout, duration = 2.0f, cooldown = 4.2f, force = true)
-            }
+            // No robotic "Special Attack" / "Ultimate Attack" voice spam!
         } else {
             opponent = updated
             attackCooldownOpponent = (13f - attacker.aiDifficulty * 6f).coerceIn(6f, 13f)
@@ -1022,17 +1074,54 @@ class GameEngine(
         val energyGain = if (attacker.isPlayer) 16f + statsRepo.getSpecialLevel() * 2f else 18f
         val newAttackerEnergy = (markedAttacker.energy + energyGain).coerceAtMost(markedAttacker.maxEnergy)
 
-        val isHeavyStagger = attacker.state == FighterState.UPPERCUT ||
+        val isHeavyStrike = attacker.state == FighterState.UPPERCUT ||
             attacker.state == FighterState.HEAVY_WEAPON_SWING ||
             attacker.state == FighterState.SWORD_SLASH ||
             attacker.state == FighterState.ROUNDHOUSE_KICK ||
+            attacker.state == FighterState.STRONG_PUNCH ||
+            attacker.state == FighterState.HEAVY_KICK ||
             attacker.state == FighterState.COUNTERING ||
             attacker.state == FighterState.SPECIAL
-        val knockback = when (attacker.state) {
-            FighterState.SPECIAL, FighterState.HEAVY_WEAPON_SWING -> 16f
-            FighterState.UPPERCUT, FighterState.ROUNDHOUSE_KICK, FighterState.SWORD_SLASH -> 14f
-            FighterState.STRONG_PUNCH, FighterState.HEAVY_KICK, FighterState.COUNTERING, FighterState.STICK_SWING -> 13f
-            FighterState.KICKING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT, FighterState.KNIFE_SLASH -> 11f
+
+        // Balance/Stamina depletion knockdown (only after MULTIPLE strong hits, never after 1-2 punches!)
+        val balanceLoss = when {
+            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING -> 36f
+            isHeavyStrike -> 26f
+            attacker.state == FighterState.KNIFE_SLASH -> 16f
+            else -> 12f
+        }
+        var shouldKnockdown = false
+        var shouldEscapeBack = false
+        if (defender.isPlayer) {
+            playerBalance = (playerBalance - balanceLoss).coerceAtLeast(0f)
+            playerHitStreak++
+            playerHitStreakTimer = 1.6f
+            if (playerBalance <= 0f && newDefenderHp > 0f) {
+                shouldKnockdown = true
+                playerKnockedDown = true
+            }
+        } else {
+            opponentBalance = (opponentBalance - balanceLoss).coerceAtLeast(0f)
+            opponentHitStreak++
+            opponentHitStreakTimer = 1.6f
+            if (opponentBalance <= 0f && newDefenderHp > 0f) {
+                shouldKnockdown = true
+                opponentKnockedDown = true
+            } else if (opponentHitStreak >= 3 && newDefenderHp > 0f) {
+                // Enemy jumps/dodges away after 3 chained hits instead of being stun-locked forever!
+                shouldEscapeBack = true
+                opponentHitStreak = 0
+            }
+        }
+
+        val awayDir = if (attacker.x < defender.x) 1f else -1f
+        val knockback = when {
+            shouldKnockdown -> 19f
+            shouldEscapeBack -> 15f
+            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING -> 16f
+            attacker.state == FighterState.UPPERCUT || attacker.state == FighterState.ROUNDHOUSE_KICK || attacker.state == FighterState.SWORD_SLASH -> 14f
+            attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.HEAVY_KICK || attacker.state == FighterState.COUNTERING || attacker.state == FighterState.STICK_SWING -> 13f
+            attacker.state == FighterState.KICKING || attacker.state == FighterState.HOOK_LEFT || attacker.state == FighterState.HOOK_RIGHT || attacker.state == FighterState.KNIFE_SLASH -> 11f
             else -> 8f
         }
         val updatedAttacker = markedAttacker.copy(energy = newAttackerEnergy)
@@ -1040,15 +1129,20 @@ class GameEngine(
             health = newDefenderHp,
             state = when {
                 newDefenderHp <= 0f -> FighterState.KO
-                isHeavyStagger -> FighterState.STAGGERED
+                shouldKnockdown -> FighterState.STAGGERED
+                shouldEscapeBack -> FighterState.DODGING
+                isHeavyStrike -> FighterState.STAGGERED
                 else -> FighterState.HURT
             },
             actionTimer = when {
                 newDefenderHp <= 0f -> 0
-                isHeavyStagger -> 22
-                else -> 13
+                shouldKnockdown -> 30
+                shouldEscapeBack -> 14
+                isHeavyStrike -> 18
+                else -> 12
             },
-            velocityX = if (attacker.x < defender.x) knockback else -knockback
+            velocityX = awayDir * knockback,
+            velocityY = if (shouldEscapeBack && defender.y == 0f) 11.5f else defender.velocityY
         )
         assignFighters(updatedAttacker, updatedDefender)
 
@@ -1061,11 +1155,17 @@ class GameEngine(
         }
         crowdExcitement = when {
             isBossMove || attacker.state == FighterState.SPECIAL -> 1.0f
-            isHeavyStagger -> (crowdExcitement + 0.52f).coerceAtMost(1.0f)
+            isHeavyStrike -> (crowdExcitement + 0.52f).coerceAtMost(1.0f)
             else -> (crowdExcitement + 0.25f).coerceAtMost(1.0f)
         }
 
         val isWeaponHit = WeaponCatalog.isWeaponAttackState(attacker.state) && !attacker.equippedWeaponId.isNullOrBlank()
+        if (attacker.state == FighterState.KNIFE_SLASH || attacker.state == FighterState.SWORD_SLASH) {
+            // Brief, non-graphic crimson impact burst for blade strikes
+            knifeBloodBurstTimer = 0.28f
+            knifeBloodX = (defender.x - 500f) / 105f
+            knifeBloodY = 1.22f + defender.y / 115f
+        }
         audioManager.playSoundEffect(if (isWeaponHit) WeaponCatalog.impactSfxFor(attacker.equippedWeaponId) else "hit")
 
         val impactColor = when {

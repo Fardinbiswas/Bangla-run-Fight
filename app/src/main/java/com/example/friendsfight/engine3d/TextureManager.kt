@@ -157,7 +157,7 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
     }
 
     fun getTorsoTexture(fighter: Fighter): Int {
-        val key = "torso_${fighter.id}_${fighter.clothingStyle}"
+        val key = "torso_${fighter.id}_${fighter.clothingStyle}_${fighter.shirtColor.hashCode()}"
         cache[key]?.let { return it }
         val tex = createTorsoTexture(fighter)
         cache[key] = tex
@@ -419,8 +419,9 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
 
         when {
             fighter.id == "fardin" || fighter.clothingStyle == "fardin_polo_pullover" || fighter.clothingStyle == "fardin_tracksuit" -> {
-                // Fardin's black ribbed-knit quarter-zip pullover with DARK BROWN polo collar (Image 1!)
-                paint.color = Color.rgb(21, 22, 26)
+                // Respect customized shirt color so torso and sleeves ALWAYS match (fixes blue sleeves + black torso!)
+                val isCustomShirt = fighter.shirtColor.red > 0.22f || fighter.shirtColor.green > 0.22f || fighter.shirtColor.blue > 0.26f
+                paint.color = if (isCustomShirt) primary else Color.rgb(21, 22, 26)
                 c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
 
                 // Fine vertical ribbed knit texture across pullover
