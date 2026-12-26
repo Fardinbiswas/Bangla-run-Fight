@@ -139,6 +139,8 @@ private class CityRunRenderer(
     private val tempPupSnap = ArrayList<RunPowerUp>(8)
     private val tempPartSnap = ArrayList<RunnerParticle>(40)
     private val tempRescueSnap = ArrayList<RescueMarker>(8)
+    private val tempSmashedSnap = ArrayList<SmashedVehicle>(BusSmashPhysics.POOL_SIZE)
+    private val tempTrainPoseSnap = ArrayList<TrainCarriagePose>(VehicleScaleConfig.TRAIN_CARRIAGE_COUNT)
     private val locationBoardTexMap = HashMap<String, Int>()
     private val locationRoute = BanglaLocationCatalog.locationsFor(engine.city)
     private val companionNpcFighter = createNakib(0f)
@@ -325,20 +327,20 @@ private class CityRunRenderer(
         val portraitBoost = (0.52f / aspectRatio.coerceIn(0.42f, 0.75f)).coerceIn(0.92f, 1.24f)
         // Responsive third-person vehicle cameras keeping ENTIRE vehicle, rails/lane/water & road ahead framed cleanly above HUD!
         val targetCamX = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> playerWorldX + (if (isPortrait) 0.75f else 1.85f)
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> playerWorldX + (if (isPortrait) 5.2f else 6.8f)
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> playerWorldX * 0.88f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> playerWorldX + (if (isPortrait) 0.70f else 1.35f)
             InteractiveMissionMode.NONE -> playerWorldX * 0.52f
         }
         smoothCamX += (targetCamX - smoothCamX) * camLerp
         val targetCamY = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (isPortrait) 3.95f else 3.55f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (isPortrait) 6.6f else 5.8f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> if (isPortrait) 3.35f else 3.05f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> if (isPortrait) 3.15f else 2.85f
             InteractiveMissionMode.NONE -> 3.25f + playerWorldY * 0.72f
         }
         val targetCamZ = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (isPortrait) 10.6f * portraitBoost else 8.8f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (isPortrait) 21.5f * portraitBoost else 18.8f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> if (isPortrait) 8.4f * portraitBoost else 6.8f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> if (isPortrait) 8.0f * portraitBoost else 6.6f
             InteractiveMissionMode.NONE -> if (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.JETPACK) {
@@ -354,13 +356,13 @@ private class CityRunRenderer(
             InteractiveMissionMode.NONE -> playerWorldX * 0.65f
         }
         val targetLookY = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.05f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.85f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.72f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.58f
             InteractiveMissionMode.NONE -> 1.35f + playerWorldY * 0.65f
         }
         val targetLookZ = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> -9.5f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 2.8f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> -10.5f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> -10.0f
             InteractiveMissionMode.NONE -> -12f
@@ -408,6 +410,17 @@ private class CityRunRenderer(
             tempPupSnap.clear(); tempPupSnap.addAll(engine.powerUpList)
             tempPartSnap.clear(); tempPartSnap.addAll(engine.particleList)
             tempRescueSnap.clear(); tempRescueSnap.addAll(engine.rescueMarkerList)
+            tempSmashedSnap.clear(); tempSmashedSnap.addAll(engine.smashedVehiclePool)
+            tempTrainPoseSnap.clear(); tempTrainPoseSnap.addAll(engine.trainCarriagePoses)
+        }
+
+        // Draw Bus-Smash tumbling vehicles flying toward the roadside!
+        for (i in 0 until tempSmashedSnap.size) {
+            val sv = tempSmashedSnap[i]
+            if (sv.active) {
+                val wz = (sv.z - CityRunEngine.PLAYER_Z) * Z_SCALE
+                pr.drawSmashedVehicle(sh, stack, vpMatrix, sv, wz)
+            }
         }
 
         for (i in 0 until tempObsSnap.size) {
@@ -497,7 +510,7 @@ private class CityRunRenderer(
                 pr.drawMissionTrain(
                     sh, stack, vpMatrix, playerWorldX, 0f,
                     engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld,
-                    engine.missionWheelSpinDeg
+                    engine.missionWheelSpinDeg, tempTrainPoseSnap
                 )
             }
             InteractiveMissionMode.NONE -> {}
@@ -517,13 +530,13 @@ private class CityRunRenderer(
 
         val rideXOffset = when (missionMode) {
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.46f * VehicleScaleConfig.BUS_SCALE
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.22f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.16f
             else -> 0f
         }
         val rideHeightOffset = when (missionMode) {
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> -0.14f + kotlin.math.sin(elapsedTime * 3.0f) * 0.024f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.34f * VehicleScaleConfig.BUS_SCALE
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.56f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.50f
             InteractiveMissionMode.NONE -> when (engine.activePowerUp) {
                 PowerUpType.MOTORBIKE -> 0.24f
                 PowerUpType.BICYCLE -> 0.30f
@@ -533,7 +546,7 @@ private class CityRunRenderer(
         val rideZOffset = when (missionMode) {
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.18f * VehicleScaleConfig.BOAT_SCALE
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> -1.42f * VehicleScaleConfig.BUS_SCALE
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.12f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.22f
             InteractiveMissionMode.NONE -> 0f
         }
         val heroDrawScale = when (missionMode) {

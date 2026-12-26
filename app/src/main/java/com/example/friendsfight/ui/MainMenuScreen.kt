@@ -103,6 +103,9 @@ fun MainMenuScreen(
     onOpenCustomization: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenFriendsPlay: () -> Unit = {},
+    onOpenChess: () -> Unit = {},
+    onOpenLudo: () -> Unit = {},
+    onOpenBounce: () -> Unit = {},
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -304,6 +307,93 @@ fun MainMenuScreen(
                 onClick = onOpenFriendsPlay
             )
 
+            // === EXTRA GAMES SECTION (Independent Classic Games with Previews!) ===
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "EXTRA GAMES • বাড়তি খেলা",
+                        color = Color(0xFFFFD700),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "Offline & Hotspot",
+                        color = Color(0xFF80D8FF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExtraGamePreviewCard(
+                        title = "Chess",
+                        subtitle = "AI • 2P • 4P Tourney\nHotspot LAN",
+                        accent = Color(0xFF81C784),
+                        modifier = Modifier.weight(1f),
+                        preview = {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val cell = size.width / 4f
+                                for (r in 0..3) for (c in 0..3) {
+                                    drawRect(
+                                        if ((r + c) % 2 == 0) Color(0xFFF0D9B5) else Color(0xFF769656),
+                                        Offset(c * cell, r * cell),
+                                        androidx.compose.ui.geometry.Size(cell, cell)
+                                    )
+                                }
+                                drawCircle(Color(0xFF212121), radius = cell * 0.3f, center = Offset(cell * 1.5f, cell * 1.5f))
+                                drawCircle(Color.White, radius = cell * 0.3f, center = Offset(cell * 2.5f, cell * 2.5f))
+                            }
+                        },
+                        onClick = onOpenChess
+                    )
+                    ExtraGamePreviewCard(
+                        title = "Ludo",
+                        subtitle = "1–4P • AI Fill\nHotspot LAN",
+                        accent = Color(0xFFFFD54F),
+                        modifier = Modifier.weight(1f),
+                        preview = {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val hw = size.width / 2f; val hh = size.height / 2f
+                                drawRect(Color(0xFFE53935), Offset.Zero, androidx.compose.ui.geometry.Size(hw, hh))
+                                drawRect(Color(0xFF43A047), Offset(hw, 0f), androidx.compose.ui.geometry.Size(hw, hh))
+                                drawRect(Color(0xFF1E88E5), Offset(0f, hh), androidx.compose.ui.geometry.Size(hw, hh))
+                                drawRect(Color(0xFFFDD835), Offset(hw, hh), androidx.compose.ui.geometry.Size(hw, hh))
+                                drawCircle(Color.White, radius = size.minDimension * 0.22f, center = Offset(hw, hh))
+                                drawCircle(Color(0xFF212121), radius = size.minDimension * 0.06f, center = Offset(hw, hh))
+                            }
+                        },
+                        onClick = onOpenLudo
+                    )
+                    ExtraGamePreviewCard(
+                        title = "Bounce",
+                        subtitle = "6 Worlds • 30 Levels\nClassic Red Ball",
+                        accent = Color(0xFFFF5252),
+                        modifier = Modifier.weight(1f),
+                        preview = {
+                            Canvas(Modifier.fillMaxSize()) {
+                                drawRect(Brush.verticalGradient(listOf(Color(0xFF29B6F6), Color(0xFFB3E5FC))))
+                                drawRect(Color(0xFF66BB6A), Offset(0f, size.height * 0.72f), androidx.compose.ui.geometry.Size(size.width, size.height * 0.28f))
+                                drawOval(
+                                    Color(0xFFFFD700),
+                                    Offset(size.width * 0.62f, size.height * 0.22f),
+                                    androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.44f),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f)
+                                )
+                                drawCircle(
+                                    Brush.radialGradient(listOf(Color(0xFFFF6E6E), Color(0xFFD50000))),
+                                    radius = size.minDimension * 0.20f,
+                                    center = Offset(size.width * 0.32f, size.height * 0.56f)
+                                )
+                            }
+                        },
+                        onClick = onOpenBounce
+                    )
+                }
+            }
+
             // Daily Gift & Skills Footer Row (matching Image 3 bottom bar!)
             if (giftBanner.isNotEmpty()) {
                 Surface(shape = RoundedCornerShape(10.dp), color = Color(0xCC1B5E20), border = BorderStroke(1.dp, Color(0xFF69F0AE))) {
@@ -356,6 +446,37 @@ fun MainMenuScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExtraGamePreviewCard(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    preview: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xCC0D1B2A),
+        border = BorderStroke(1.6.dp, accent.copy(alpha = 0.85f)),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            ) {
+                preview()
+            }
+            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(subtitle, color = accent, fontSize = 8.5.sp, lineHeight = 10.5.sp, textAlign = TextAlign.Center, maxLines = 2)
         }
     }
 }

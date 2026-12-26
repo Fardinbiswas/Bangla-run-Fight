@@ -10,6 +10,9 @@ import androidx.compose.runtime.*
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.friendsfight.extra.bounce.BounceScreen
+import com.example.friendsfight.extra.chess.ChessScreen
+import com.example.friendsfight.extra.ludo.LudoScreen
 import com.example.friendsfight.game.CityType
 import com.example.friendsfight.game.Fighter
 import com.example.friendsfight.game.LevelConfig
@@ -37,6 +40,9 @@ sealed class AppScreen {
     object Customization : AppScreen()
     object Settings : AppScreen()
     object FriendsPlay : AppScreen()
+    object Chess : AppScreen()
+    object Ludo : AppScreen()
+    object BounceAdventure : AppScreen()
     data class MultiplayerRunRace(val snapshot: RoomSnapshot) : AppScreen()
     data class MultiplayerCombat(val snapshot: RoomSnapshot) : AppScreen()
     data class Combat(val villain: Fighter, val levelConfig: LevelConfig?) : AppScreen()
@@ -90,11 +96,14 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.Customization,
                         is AppScreen.Settings,
                         is AppScreen.FriendsPlay,
+                        is AppScreen.Chess,
+                        is AppScreen.Ludo,
                         is AppScreen.MultiplayerRunRace -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         is AppScreen.CampaignMap,
                         is AppScreen.CharacterSelect,
                         is AppScreen.Combat,
                         is AppScreen.MultiplayerCombat,
+                        is AppScreen.BounceAdventure,
                         is AppScreen.Win,
                         is AppScreen.Loss -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                     }
@@ -106,7 +115,8 @@ class MainActivity : ComponentActivity() {
                     val isFullscreenGameplay = currentScreen is AppScreen.CityRun ||
                         currentScreen is AppScreen.Combat ||
                         currentScreen is AppScreen.MultiplayerRunRace ||
-                        currentScreen is AppScreen.MultiplayerCombat
+                        currentScreen is AppScreen.MultiplayerCombat ||
+                        currentScreen is AppScreen.BounceAdventure
                     if (isFullscreenGameplay) {
                         insetsController.hide(WindowInsetsCompat.Type.systemBars())
                     } else {
@@ -127,6 +137,9 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.Customization -> AppScreen.MainMenu
                         is AppScreen.Settings -> AppScreen.MainMenu
                         is AppScreen.FriendsPlay -> { mpManager.stopAll(); AppScreen.MainMenu }
+                        is AppScreen.Chess -> AppScreen.MainMenu
+                        is AppScreen.Ludo -> AppScreen.MainMenu
+                        is AppScreen.BounceAdventure -> AppScreen.MainMenu
                         is AppScreen.MultiplayerRunRace -> { mpManager.leaveRoom(); AppScreen.MainMenu }
                         is AppScreen.MultiplayerCombat -> { mpManager.leaveRoom(); AppScreen.MainMenu }
                         is AppScreen.Combat -> if (screen.levelConfig != null) AppScreen.CampaignMap else AppScreen.CharacterSelect
@@ -151,7 +164,10 @@ class MainActivity : ComponentActivity() {
                             onOpenWeaponShop = { currentScreen = AppScreen.Shop(1) },
                             onOpenCustomization = { currentScreen = AppScreen.Customization },
                             onOpenSettings = { currentScreen = AppScreen.Settings },
-                            onOpenFriendsPlay = { currentScreen = AppScreen.FriendsPlay }
+                            onOpenFriendsPlay = { mpManager.stopAll(); currentScreen = AppScreen.FriendsPlay },
+                            onOpenChess = { mpManager.stopAll(); currentScreen = AppScreen.Chess },
+                            onOpenLudo = { mpManager.stopAll(); currentScreen = AppScreen.Ludo },
+                            onOpenBounce = { mpManager.stopAll(); currentScreen = AppScreen.BounceAdventure }
                         )
                         if (showUpdateDialog && availableUpdate != null) {
                             UpdateDialog(
@@ -244,6 +260,15 @@ class MainActivity : ComponentActivity() {
                             },
                             onBack = { currentScreen = AppScreen.MainMenu }
                         )
+                    }
+                    is AppScreen.Chess -> {
+                        ChessScreen(onBack = { currentScreen = AppScreen.MainMenu })
+                    }
+                    is AppScreen.Ludo -> {
+                        LudoScreen(onBack = { currentScreen = AppScreen.MainMenu })
+                    }
+                    is AppScreen.BounceAdventure -> {
+                        BounceScreen(onBack = { currentScreen = AppScreen.MainMenu })
                     }
                     is AppScreen.MultiplayerRunRace -> {
                         FriendsRunRaceScreen(

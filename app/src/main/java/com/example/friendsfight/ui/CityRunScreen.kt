@@ -2,6 +2,12 @@ package com.example.friendsfight.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -23,7 +29,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -558,10 +566,76 @@ fun CityRunScreen(
                         .zIndex(25f),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val warnPulse = rememberInfiniteTransition(label = "brakeWarnPulse")
+                    val warnBlink by warnPulse.animateFloat(
+                        initialValue = 0.0f,
+                        targetValue = 1.0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(260, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "brakeBlink"
+                    )
+                    val showBrakeAlert = engine.brakeWarningActive
+                    if (showBrakeAlert && engine.brakeWarningTextBn.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = lerp(Color(0xDD9B0000), Color(0xFFFF1744), warnBlink),
+                            border = BorderStroke(1.8.dp, Color(0xFFFFEB3B)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "⚠ ${engine.brakeWarningTextBn}",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 10.dp)
+                            )
+                        }
+                    }
+
+                    if (engine.missionOvershotStop) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xEE5D1010),
+                            border = BorderStroke(2.dp, Color(0xFFFF5252)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "আপনি স্টপেজ পার হয়ে গেছেন! সঠিক জায়গায় ব্রেক করুন।",
+                                    color = Color(0xFFFFEBEE),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(
+                                        onClick = { engine.retryInteractiveMission() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB300)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) { Text("আবার চেষ্টা", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black) }
+                                    Button(
+                                        onClick = { engine.skipInteractiveMission() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) { Text("বাদ দিন", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = Color(0xDD0D1B2A),
-                        border = BorderStroke(1.5.dp, Color(0xFFFFD700)),
+                        border = BorderStroke(1.5.dp, if (showBrakeAlert) Color(0xFFFF5252) else Color(0xFFFFD700)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -576,7 +650,7 @@ fun CityRunScreen(
                                 Text(
                                     text = "${engine.missionSpeedKmh.toInt()} km/h",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF69F0AE),
+                                    color = if (showBrakeAlert && engine.missionSpeedKmh > VehicleScaleConfig.STOP_MAX_SPEED_KMH) Color(0xFFFF5252) else Color(0xFF69F0AE),
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1
                                 )
@@ -584,11 +658,13 @@ fun CityRunScreen(
                             LinearProgressIndicator(
                                 progress = { progRatio },
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                                color = Color(0xFF69F0AE),
+                                color = if (showBrakeAlert) Color(0xFFFF5252) else Color(0xFF69F0AE),
                                 trackColor = Color.DarkGray
                             )
                             Text(
                                 text = when {
+                                    engine.missionOvershotStop -> "স্টপেজ মিস! আবার চেষ্টা করুন।"
+                                    showBrakeAlert -> engine.brakeWarningTextBn
                                     engine.missionAwaitingBrakeStop -> "স্টেশন/স্টপেজ সামনে! BRAKE চেপে থামাও!"
                                     mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE && engine.missionSafeDockActive ->
                                         "সবাই উদ্ধার! নিরাপদ জেটিতে পৌঁছাও!"
@@ -599,7 +675,7 @@ fun CityRunScreen(
                                     else -> "${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
                                 },
                                 fontSize = 10.sp,
-                                color = if (engine.missionAwaitingBrakeStop) Color(0xFFFF5252) else Color.White,
+                                color = if (engine.missionAwaitingBrakeStop || showBrakeAlert) Color(0xFFFF5252) else Color.White,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -643,17 +719,26 @@ fun CityRunScreen(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 ) { Text("HORN", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black) }
                             }
+                            val brakeColor = if (showBrakeAlert) {
+                                lerp(Color(0xFFD50000), Color(0xFFFF5252), warnBlink)
+                            } else {
+                                Color(0xDDD32F2F)
+                            }
+                            val brakeScale = if (showBrakeAlert) 1.0f + 0.14f * warnBlink else 1.0f
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xDDD32F2F),
-                                modifier = Modifier.pointerInput(engine) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        engine.setMissionBrake(true)
-                                        waitForUpOrCancellation()
-                                        engine.setMissionBrake(false)
+                                color = brakeColor,
+                                border = if (showBrakeAlert) BorderStroke(2.4.dp, Color(0xFFFFEB3B)) else null,
+                                modifier = Modifier
+                                    .scale(brakeScale)
+                                    .pointerInput(engine) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                            engine.setMissionBrake(true)
+                                            waitForUpOrCancellation()
+                                            engine.setMissionBrake(false)
+                                        }
                                     }
-                                }
                             ) {
                                 Text("BRAKE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
                             }

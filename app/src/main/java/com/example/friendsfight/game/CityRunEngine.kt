@@ -56,11 +56,16 @@ object VehicleScaleConfig {
     const val BUS_WHEEL_RADIUS = 0.36f
     const val BUS_HIT_HALF_Z = 0.032f
 
-    // Bangladesh Railway Diesel Locomotive + Coupled Coach: exact gauge match to steel rails (±0.68m)
-    const val TRAIN_SCALE = 0.80f
-    const val TRAIN_BODY_WIDTH = 1.66f
-    const val TRAIN_WHEEL_RADIUS = 0.25f
-    const val TRAIN_WHEEL_CENTER_Y = RAIL_TOP_Y + TRAIN_WHEEL_RADIUS // 0.36f — rests flush on top of rail!
+    // Bangladesh Railway Diesel Locomotive + 4 Coupled Passenger Coaches: exact gauge match to steel rails (±0.68m)
+    const val TRAIN_CARRIAGE_COUNT = 4            // 1 locomotive + 4 passenger carriages = 5 connected units
+    const val TRAIN_SCALE = 0.72f
+    const val TRAIN_BODY_WIDTH = 1.48f
+    const val TRAIN_WHEEL_RADIUS = 0.23f
+    const val TRAIN_WHEEL_CENTER_Y = RAIL_TOP_Y + TRAIN_WHEEL_RADIUS // 0.34f — rests flush on top of rail!
+    const val TRAIN_LOCO_LENGTH = 3.40f
+    const val TRAIN_COACH_LENGTH = 2.85f
+    const val TRAIN_COUPLER_GAP = 0.22f
+    const val TRAIN_UNIT_PITCH = TRAIN_COACH_LENGTH + TRAIN_COUPLER_GAP // 3.07m between coach centers
     const val TRAIN_HIT_HALF_Z = 0.044f
 
     // Rangamati Kaptai Lake Rescue Launch: balanced draft sitting right in the water surface
@@ -70,10 +75,233 @@ object VehicleScaleConfig {
     const val BOAT_WATERLINE_Y = -0.08f           // keel submerged ~6.4cm, chine flush at +0.01m water surface
     const val BOAT_HIT_HALF_Z = 0.034f
 
+    // Smart Brake Warning thresholds (distance-based, NEVER random, NEVER auto-brake!)
+    const val STOP_WARNING_LEAD_METERS = 75f
+    const val STOP_ZONE_BEFORE_METERS = 14f
+    const val STOP_OVERSHOOT_METERS = 18f
+    const val STOP_MAX_SPEED_KMH = 12f
+    const val MISSION_WORLD_Z_PER_METER = 0.028f * 58f // matches CityRunGLView Z_SCALE=58f
+
     // Consistent hero proportions inside each vehicle cabin/cockpit
     const val HERO_BUS_SCALE = 0.76f
-    const val HERO_TRAIN_SCALE = 0.78f
+    const val HERO_TRAIN_SCALE = 0.72f
     const val HERO_BOAT_SCALE = 0.82f
+}
+
+data class TrainCarriagePose(
+    val x: Float,
+    val zOffset: Float,
+    val yawDeg: Float,
+    val bobY: Float
+)
+
+/**
+ * Breadcrumb arc-length follower so all 4 coupled passenger carriages smoothly trace
+ * the exact rail curve/lane trajectory taken by the front locomotive without drifting or overlapping.
+ */
+class TrainFollowBuffer(private val capacity: Int = 128) {
+    private val dists = FloatArray(capacity)
+    private val xs = FloatArray(capacity)
+    private var head = 0
+    private var count = 0
+
+    fun reset(startX: Float, startDist: Float = 0f) {
+        head = 0
+        count = 0
+        record(startDist, startX)
+    }
+
+    fun record(distanceMeters: Float, worldX: Float) {
+        if (count > 0) {
+            val prevIdx = (head - 1 + capacity) % capacity
+            if (distanceMeters - dists[prevIdx] < 0.15f && abs(worldX - xs[prevIdx]) < 0.01f) {
+                return
+            }
+        }
+        dists[head] = distanceMeters
+        xs[head] = worldX
+        head = (head + 1) % capacity
+        if (count < capacity) count++
+    }
+
+    fun sample(currentDistMeters: Float, behindMeters: Float, fallbackX: Float): Pair<Float, Float> {
+        if (count <= 1) return fallbackX to 0f
+        val targetDist = currentDistMeters - behindMeters
+        var newestIdx = (head - 1 + capacity) % capacity
+        if (targetDist >= dists[newestIdx]) {
+            return xs[newestIdx] to 0f
+        }
+        var olderIdx = newestIdx
+        for (step in 1 until count) {
+            val idx = (head - 1 - step + capacity) % capacity
+            if (dists[idx] <= targetDist) {
+                val d0 = dists[idx]
+                val d1 = dists[olderIdx]
+                val span = (d1 - d0).coerceAtLeast(0.0001f)
+                val t = ((targetDist - d0) / span).coerceIn(0f, 1f)
+                val x = xs[idx] + (xs[olderIdx] - xs[idx]) * t
+                val dx = xs[olderIdx] - xs[idx]
+                val yawDeg = (kotlin.math.atan2(dx, span * VehicleScaleConfig.MISSION_WORLD_Z_PER_METER) * 180.0 / kotlin.math.PI)
+                    .toFloat().coerceIn(-18f, 18f)
+                return x to yawDeg
+            }
+            olderIdx = idx
+        }
+        // Fallback smoothly clamps to oldest recorded point
+        val oldestIdx = (head - count + capacity) % capacity
+        return xs[oldestIdx] to 0f
+    }
+}
+
+data class SmashedVehicle(
+    val active: Boolean = false,
+    val type: ObstacleType = ObstacleType.CNG,
+    val variant: Int = 0,
+    val x: Float = 0f,          // world X (m), road spans -3.7..+3.7, roadside curbs beyond ±3.8
+    val y: Float = 0f,          // world Y height above road
+    val z: Float = 0f,          // normalized Z matching CityRunEngine PLAYER_Z
+    val vx: Float = 0f,         // lateral m/s toward roadside
+    val vy: Float = 0f,         // upward pop m/s
+    val vz: Float = 0f,         // forward normalized Z delta/s
+    val pitchDeg: Float = 0f,
+    val rollDeg: Float = 0f,
+    val yawDeg: Float = 0f,
+    val vPitch: Float = 0f,
+    val vRoll: Float = 0f,
+    val vYaw: Float = 0f,
+    val life: Float = 0f
+)
+
+/**
+ * Pure Kotlin rigid-body impulse physics for small traffic vehicles hit by the Dhaka Rescue Bus.
+ * Mass-scaled impulse launches vehicles cleanly toward the roadside with tumbling, ground bounce & curb deflection.
+ */
+object BusSmashPhysics {
+    const val POOL_SIZE = 12
+    const val GRAVITY = -22.0f
+    const val ROADSIDE_WALL_X = 5.4f
+
+    fun isSmashableSmallVehicle(type: ObstacleType): Boolean = when (type) {
+        ObstacleType.CNG,
+        ObstacleType.RICKSHAW,
+        ObstacleType.CAR,
+        ObstacleType.MOTORCYCLE,
+        ObstacleType.BICYCLE -> true
+        else -> false
+    }
+
+    fun massFor(type: ObstacleType): Float = when (type) {
+        ObstacleType.BICYCLE -> 50f
+        ObstacleType.MOTORCYCLE -> 160f
+        ObstacleType.RICKSHAW -> 190f
+        ObstacleType.CNG -> 420f
+        ObstacleType.CAR -> 1050f
+        else -> 320f
+    }
+
+    fun launchFromBus(
+        type: ObstacleType,
+        busWorldX: Float,
+        vehicleWorldX: Float,
+        vehicleZ: Float,
+        busSpeedKmh: Float,
+        variant: Int
+    ): SmashedVehicle {
+        val mass = massFor(type)
+        val busMass = 9500f
+        val impactRatio = (busMass / (busMass + mass)).coerceIn(0.75f, 1.0f)
+        val speedFactor = (busSpeedKmh / 48f).coerceIn(0.55f, 1.55f)
+        val lightBoost = (420f / mass).coerceIn(0.68f, 1.75f)
+        // Push outward away from bus center toward nearest roadside edge
+        val sideSign = when {
+            vehicleWorldX - busWorldX > 0.08f -> 1f
+            vehicleWorldX - busWorldX < -0.08f -> -1f
+            vehicleWorldX >= 0f -> 1f
+            else -> -1f
+        }
+        val vx = sideSign * (7.2f + 2.8f * lightBoost) * impactRatio * speedFactor
+        val vy = (4.6f + 2.6f * lightBoost) * speedFactor.coerceAtMost(1.35f)
+        val vz = -0.18f * speedFactor * impactRatio // tossed slightly ahead & off-line
+        return SmashedVehicle(
+            active = true,
+            type = type,
+            variant = variant,
+            x = vehicleWorldX,
+            y = 0.08f,
+            z = vehicleZ,
+            vx = vx,
+            vy = vy,
+            vz = vz,
+            pitchDeg = 0f,
+            rollDeg = 0f,
+            yawDeg = sideSign * 14f,
+            vPitch = 210f * lightBoost,
+            vRoll = -sideSign * 340f * lightBoost,
+            vYaw = sideSign * 260f * lightBoost,
+            life = 2.6f
+        )
+    }
+
+    fun step(v: SmashedVehicle, dt: Float, roadDz: Float): SmashedVehicle {
+        if (!v.active) return v
+        val life = v.life - dt
+        if (life <= 0f) return v.copy(active = false, life = 0f)
+
+        var vx = v.vx * exp(-1.15f * dt)
+        var vy = v.vy + GRAVITY * dt
+        val vz = v.vz * exp(-2.0f * dt)
+        var x = v.x + vx * dt
+        var y = v.y + vy * dt
+        val z = v.z + roadDz + vz * dt
+        var vPitch = v.vPitch
+        var vRoll = v.vRoll
+        var vYaw = v.vYaw
+
+        // Ground bounce & friction damping
+        if (y <= 0f) {
+            y = 0f
+            if (vy < -1.2f) {
+                vy = -vy * 0.36f
+                vx *= 0.72f
+                vPitch *= 0.65f
+                vRoll *= 0.65f
+                vYaw *= 0.68f
+            } else {
+                vy = 0f
+                vx *= 0.86f
+                vPitch *= 0.80f
+                vRoll *= 0.80f
+                vYaw *= 0.82f
+            }
+        }
+        // Roadside curb / barrier bounce so vehicles visibly settle along the roadside instead of flying infinitely off-world
+        if (x > ROADSIDE_WALL_X) {
+            x = ROADSIDE_WALL_X
+            vx = -abs(vx) * 0.32f
+            vYaw *= -0.5f
+        } else if (x < -ROADSIDE_WALL_X) {
+            x = -ROADSIDE_WALL_X
+            vx = abs(vx) * 0.32f
+            vYaw *= -0.5f
+        }
+        if (z > 1.28f) return v.copy(active = false, life = 0f)
+
+        return v.copy(
+            x = x,
+            y = y,
+            z = z,
+            vx = vx,
+            vy = vy,
+            vz = vz,
+            pitchDeg = v.pitchDeg + vPitch * dt,
+            rollDeg = v.rollDeg + vRoll * dt,
+            yawDeg = v.yawDeg + vYaw * dt,
+            vPitch = vPitch,
+            vRoll = vRoll,
+            vYaw = vYaw,
+            life = life
+        )
+    }
 }
 
 enum class InteractiveMissionMode(
@@ -421,6 +649,9 @@ class CityRunEngine(
     var missionRescuedCount by mutableIntStateOf(0)
     var missionStrandedTarget by mutableIntStateOf(3)
     var missionAwaitingBrakeStop by mutableStateOf(false)
+    var brakeWarningActive by mutableStateOf(false)
+    var brakeWarningTextBn by mutableStateOf("")
+    var missionOvershotStop by mutableStateOf(false)
     @Volatile var missionAccelHeld: Boolean = false
     @Volatile var missionBrakeHeld: Boolean = false
     @Volatile var missionSafeDockActive: Boolean = false
@@ -428,6 +659,20 @@ class CityRunEngine(
     private var missionHazardSpawnAccum = 0f
     private val triggeredStoryMissionIds = mutableSetOf<String>()
     private var boatVelocityX = 0f
+
+    // Pooled Bus-Smash flying small vehicles (zero GC allocations during gameplay!)
+    val smashedVehiclePool = ArrayList<SmashedVehicle>(BusSmashPhysics.POOL_SIZE).apply {
+        repeat(BusSmashPhysics.POOL_SIZE) { add(SmashedVehicle()) }
+    }
+    // Path-following buffer keeping all 4 passenger carriages locked behind the locomotive along curves
+    val trainFollowBuffer = TrainFollowBuffer()
+    val trainCarriagePoses = ArrayList<TrainCarriagePose>(VehicleScaleConfig.TRAIN_CARRIAGE_COUNT).apply {
+        repeat(VehicleScaleConfig.TRAIN_CARRIAGE_COUNT) { idx ->
+            val zOff = (VehicleScaleConfig.TRAIN_LOCO_LENGTH * 0.5f + VehicleScaleConfig.TRAIN_COUPLER_GAP +
+                VehicleScaleConfig.TRAIN_COACH_LENGTH * 0.5f) + idx * VehicleScaleConfig.TRAIN_UNIT_PITCH
+            add(TrainCarriagePose(0f, zOff, 0f, 0f))
+        }
+    }
 
     // Strict 3-lane integer (0 = LEFT, 1 = CENTER, 2 = RIGHT) — volatile for smooth GL thread read
     @Volatile var playerLane: Int = LANE_CENTER
@@ -1379,12 +1624,20 @@ class CityRunEngine(
         missionRescuedCount = 0
         missionStrandedTarget = 3
         missionAwaitingBrakeStop = false
+        brakeWarningActive = false
+        brakeWarningTextBn = ""
+        missionOvershotStop = false
         missionAccelHeld = false
         missionBrakeHeld = false
         missionSafeDockActive = false
         missionDestinationZ = -0.45f
         missionHazardSpawnAccum = 0f
         boatVelocityX = 0f
+        trainFollowBuffer.reset(0f, 0f)
+        updateTrainCarriagePoses(0f, 0f, 0f)
+        synchronized(entityLock) {
+            for (i in 0 until smashedVehiclePool.size) smashedVehiclePool[i] = SmashedVehicle()
+        }
         // Clear any leftover run/jump/power-up state so hero NEVER stays stuck in JUMPING/arms-up!
         runnerState = RunnerState.RUNNING
         hudRunnerState = RunnerState.RUNNING
@@ -1480,6 +1733,49 @@ class CityRunEngine(
         }
     }
 
+    fun retryInteractiveMission() {
+        val current = interactiveMission
+        if (current != InteractiveMissionMode.NONE) {
+            startInteractiveMission(current)
+        }
+    }
+
+    private fun spawnSmashedVehicle(type: ObstacleType, busWorldX: Float, vehicleWorldX: Float, z: Float, variant: Int) {
+        val launched = BusSmashPhysics.launchFromBus(
+            type = type,
+            busWorldX = busWorldX,
+            vehicleWorldX = vehicleWorldX,
+            vehicleZ = z,
+            busSpeedKmh = missionSpeedKmh,
+            variant = variant
+        )
+        synchronized(entityLock) {
+            var slot = smashedVehiclePool.indexOfFirst { !it.active }
+            if (slot < 0) slot = smashedVehiclePool.indices.minByOrNull { smashedVehiclePool[it].life } ?: 0
+            smashedVehiclePool[slot] = launched
+        }
+    }
+
+    private fun updateTrainCarriagePoses(locoWorldX: Float, animTime: Float, speedKmh: Float) {
+        val firstCenter = VehicleScaleConfig.TRAIN_LOCO_LENGTH * 0.5f +
+            VehicleScaleConfig.TRAIN_COUPLER_GAP +
+            VehicleScaleConfig.TRAIN_COACH_LENGTH * 0.5f
+        val zToMeters = 1f / VehicleScaleConfig.MISSION_WORLD_Z_PER_METER
+        val bobAmp = if (speedKmh > 1f) 0.012f else 0f
+        synchronized(entityLock) {
+            for (i in 0 until VehicleScaleConfig.TRAIN_CARRIAGE_COUNT) {
+                val zOff = firstCenter + i * VehicleScaleConfig.TRAIN_UNIT_PITCH
+                val (cx, cyaw) = trainFollowBuffer.sample(
+                    currentDistMeters = missionDrivingProgress,
+                    behindMeters = zOff * zToMeters,
+                    fallbackX = locoWorldX
+                )
+                val bob = sin(animTime * (10.5f + speedKmh * 0.16f) - i * 0.9f) * bobAmp
+                trainCarriagePoses[i] = TrainCarriagePose(cx, zOff, cyaw, bob)
+            }
+        }
+    }
+
     private fun updateInteractiveMission(dt: Float) {
         val mode = interactiveMission
         val maxSpeed = when (mode) {
@@ -1520,20 +1816,50 @@ class CityRunEngine(
         runSpeedZ = if (dt > 0f) (dz / dt).coerceIn(0f, 0.72f) else 0f
         score = ((distanceMeters * 2f).toInt() + (coinsCollected * 10) + bonusScoreAccum)
 
-        // Update approaching 3D destination platform / bus stop / safe rescue jetty position
-        val remaining = (mode.goalMeters - missionDrivingProgress).coerceAtLeast(0f)
-        missionDestinationZ = (PLAYER_Z - remaining * 0.028f).coerceIn(-0.45f, PLAYER_Z + 0.12f)
+        val playerWorldX = (visualLanePos - 1f) * VehicleScaleConfig.LANE_SPACING
+        if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) {
+            trainFollowBuffer.record(missionDrivingProgress, playerWorldX)
+            updateTrainCarriagePoses(playerWorldX, animTime, missionSpeedKmh)
+        }
 
-        // Spawn gentle steering hazards during Bus & Boat rescue so LEFT/RIGHT steering matters!
+        val targetStopMeters = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+            mode.goalMeters * 0.65f
+        } else {
+            mode.goalMeters
+        }
+        val remaining = targetStopMeters - missionDrivingProgress
+        missionDestinationZ = (PLAYER_Z - remaining * 0.028f).coerceIn(-0.45f, PLAYER_Z + 0.16f)
+
+        // Spawn steering/smashable vehicles during Bus & Boat rescue
         if ((mode == InteractiveMissionMode.DHAKA_BUS_RESCUE || mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) && dz > 0f) {
             missionHazardSpawnAccum += dz
-            if (missionHazardSpawnAccum >= 0.48f && obstacleList.size < 4 && remaining > 45f) {
+            if (missionHazardSpawnAccum >= 0.44f && obstacleList.size < 5 && remaining > 40f) {
                 missionHazardSpawnAccum = 0f
                 val hazardLane = (0..2).random()
-                val hType = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) ObstacleType.FLOATING_LOG else listOf(ObstacleType.CNG, ObstacleType.RICKSHAW).random()
+                val hType = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+                    ObstacleType.FLOATING_LOG
+                } else {
+                    listOf(
+                        ObstacleType.CNG,
+                        ObstacleType.RICKSHAW,
+                        ObstacleType.CAR,
+                        ObstacleType.MOTORCYCLE,
+                        ObstacleType.BICYCLE
+                    ).random()
+                }
                 synchronized(entityLock) {
-                    val busyNear = rescueMarkerList.any { !it.collected && it.laneIndex == hazardLane && it.z < 0.22f }
+                    val busyNear = rescueMarkerList.any { !it.collected && it.laneIndex == hazardLane && it.z < 0.24f }
                     if (!busyNear) obstacleList.add(RunObstacle(nextObstacleId++, hazardLane, -0.06f, hType))
+                }
+            }
+        }
+
+        // Advance pooled flying/tumbling smashed vehicles toward the roadside!
+        synchronized(entityLock) {
+            for (i in 0 until smashedVehiclePool.size) {
+                val sv = smashedVehiclePool[i]
+                if (sv.active) {
+                    smashedVehiclePool[i] = BusSmashPhysics.step(sv, dt, dz)
                 }
             }
         }
@@ -1547,7 +1873,6 @@ class CityRunEngine(
                         if (rm.collected) continue
                         var nextZ = rm.z + dz
                         if (nextZ > 1.08f && missionRescuedCount < missionStrandedTarget) {
-                            // Respawn missed stranded passenger ahead until rescued!
                             nextZ = -0.18f
                         }
                         val col = rm.laneIndex == playerLane && nextZ in (PLAYER_Z - 0.06f)..(PLAYER_Z + 0.06f)
@@ -1567,6 +1892,7 @@ class CityRunEngine(
                     val obs = obstacleList[i]
                     val nextZ = obs.z + dz
                     var passed = obs.passed
+                    var smashedOut = false
                     if (!passed && obs.laneIndex == playerLane) {
                         val hitHalfZ = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
                             VehicleScaleConfig.BOAT_HIT_HALF_Z
@@ -1575,12 +1901,23 @@ class CityRunEngine(
                         }
                         if (nextZ in (PLAYER_Z - hitHalfZ)..(PLAYER_Z + hitHalfZ)) {
                             passed = true
-                            missionSpeedKmh = (missionSpeedKmh * 0.45f).coerceAtLeast(6f)
-                            playSfx("hit")
-                            spawnDustParticles(visualLanePos, nextZ, Color(0xFFFFAB00), 8)
+                            if (mode == InteractiveMissionMode.DHAKA_BUS_RESCUE && BusSmashPhysics.isSmashableSmallVehicle(obs.type)) {
+                                // BUS SMASH: launch small vehicle toward roadside; bus stays 100% UNDAMAGED & keeps driving!
+                                smashedOut = true
+                                val vehicleWorldX = (obs.laneIndex - 1f) * VehicleScaleConfig.LANE_SPACING
+                                spawnSmashedVehicle(obs.type, playerWorldX, vehicleWorldX, nextZ, (obs.id % 4L).toInt())
+                                bonusScoreAccum += 40
+                                playSfx("hit")
+                                spawnDustParticles(obs.laneIndex.toFloat(), nextZ, Color(0xFFFFD54F), 14)
+                                showEventBanner("বাস ধাক্কা! +40", 0.9f)
+                            } else {
+                                missionSpeedKmh = (missionSpeedKmh * 0.45f).coerceAtLeast(6f)
+                                playSfx("hit")
+                                spawnDustParticles(visualLanePos, nextZ, Color(0xFFFFAB00), 8)
+                            }
                         }
                     }
-                    if (nextZ <= 1.18f) {
+                    if (!smashedOut && nextZ <= 1.18f) {
                         obstacleList[writeObs++] = obs.copy(z = nextZ, passed = passed)
                     }
                 }
@@ -1588,14 +1925,29 @@ class CityRunEngine(
             }
         }
 
-        // Mission completion checks (NEVER fake complete before reaching destination / rescuing passengers!)
+        // Smart Brake Warning System (strictly distance-based, ZERO auto-braking!)
         when (mode) {
             InteractiveMissionMode.RAJBARI_TRAIN_RESCUE, InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
-                if (missionDrivingProgress >= mode.goalMeters) {
-                    missionAwaitingBrakeStop = true
-                    if (missionSpeedKmh <= 12f) {
-                        finishInteractiveMission(completed = true)
-                    }
+                val warnText = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) {
+                    "সামনে স্টেশন! ব্রেক চাপুন!"
+                } else {
+                    "সামনে বাস স্টপেজ! ব্রেক চাপুন!"
+                }
+                val inStopWindow = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_ZONE_BEFORE_METERS
+                val approaching = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_WARNING_LEAD_METERS
+                brakeWarningActive = approaching && !missionOvershotStop && missionSpeedKmh > VehicleScaleConfig.STOP_MAX_SPEED_KMH
+                brakeWarningTextBn = if (brakeWarningActive) warnText else ""
+                missionAwaitingBrakeStop = inStopWindow && !missionOvershotStop
+
+                if (remaining < -VehicleScaleConfig.STOP_OVERSHOOT_METERS) {
+                    missionOvershotStop = true
+                    brakeWarningActive = false
+                    brakeWarningTextBn = ""
+                    missionAwaitingBrakeStop = false
+                } else if (inStopWindow && missionSpeedKmh <= VehicleScaleConfig.STOP_MAX_SPEED_KMH) {
+                    brakeWarningActive = false
+                    brakeWarningTextBn = ""
+                    finishInteractiveMission(completed = true)
                 }
             }
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> {
@@ -1604,10 +1956,21 @@ class CityRunEngine(
                         missionSafeDockActive = true
                         showEventBanner("সবাই উদ্ধার! নিরাপদ জেটিতে পৌঁছাও!", 2.4f)
                     }
-                    val targetMeters = mode.goalMeters * 0.65f
-                    if (missionDrivingProgress >= targetMeters) {
+                    val approachingDock = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_WARNING_LEAD_METERS
+                    brakeWarningActive = approachingDock && !missionOvershotStop && missionSpeedKmh > VehicleScaleConfig.STOP_MAX_SPEED_KMH
+                    brakeWarningTextBn = if (brakeWarningActive) "নিরাপদ জেটি সামনে! ব্রেক চাপুন!" else ""
+                    val inDockWindow = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_ZONE_BEFORE_METERS
+                    missionAwaitingBrakeStop = inDockWindow && !missionOvershotStop
+                    if (remaining < -VehicleScaleConfig.STOP_OVERSHOOT_METERS) {
+                        missionOvershotStop = true
+                        brakeWarningActive = false
+                    } else if (inDockWindow && missionSpeedKmh <= VehicleScaleConfig.STOP_MAX_SPEED_KMH) {
+                        brakeWarningActive = false
                         finishInteractiveMission(completed = true)
                     }
+                } else {
+                    brakeWarningActive = false
+                    brakeWarningTextBn = ""
                 }
             }
             InteractiveMissionMode.NONE -> {}
@@ -1629,6 +1992,9 @@ class CityRunEngine(
         missionAccelHeld = false
         missionBrakeHeld = false
         missionAwaitingBrakeStop = false
+        brakeWarningActive = false
+        brakeWarningTextBn = ""
+        missionOvershotStop = false
         missionSafeDockActive = false
         missionDrivingProgress = 0f
         missionSpeedKmh = 0f
@@ -1645,6 +2011,7 @@ class CityRunEngine(
         synchronized(entityLock) {
             rescueMarkerList.clear()
             obstacleList.clear()
+            for (i in 0 until smashedVehiclePool.size) smashedVehiclePool[i] = SmashedVehicle()
         }
         if (completed) {
             val totalCoins = prefs.getInt("total_coins", 100) + finished.rewardCoins
