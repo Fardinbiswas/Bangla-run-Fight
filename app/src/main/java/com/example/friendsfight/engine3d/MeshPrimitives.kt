@@ -708,4 +708,100 @@ object MeshPrimitives {
         b.addBox(0.485f, -0.01f, 0f, 0.03f, baseH, 1f)
         return b.build()
     }
+
+    /**
+     * Sculpted multi-station tapered wooden Bangladeshi launch/rescue boat hull
+     * (pointed curved bow at -Z, gently flared flat transom stern at +Z, hollow open cockpit!).
+     */
+    fun createCurvedBoatHull(): Mesh3D {
+        val b = MeshBuilder()
+        val stations = 14
+        val len = 5.4f
+        val profileHalfW = floatArrayOf(
+            0.04f, 0.34f, 0.62f, 0.84f, 0.96f, 1.02f, 1.04f,
+            1.04f, 1.02f, 0.98f, 0.94f, 0.90f, 0.84f, 0.78f
+        )
+        val bowLift = floatArrayOf(
+            0.34f, 0.22f, 0.12f, 0.06f, 0.02f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 0.01f, 0.03f, 0.05f, 0.08f
+        )
+        for (i in 0 until stations) {
+            val t = i.toFloat() / (stations - 1)
+            val z = -len * 0.5f + t * len
+            val hw = profileHalfW[i]
+            val bw = hw * 0.62f
+            val lift = bowLift[i]
+            val rimY = 0.58f + lift * 0.55f
+            val chineY = 0.12f + lift * 0.45f
+            val keelY = 0.02f + lift * 0.55f
+            // 5 cross-section verts outer/inner rim + chine + keel: leftRim, leftChine, keel, rightChine, rightRim
+            b.addVertex(-hw, rimY, z, -0.9f, 0.35f, 0f, 0f, t)
+            b.addVertex(-bw, chineY, z, -0.75f, -0.65f, 0f, 0.25f, t)
+            b.addVertex(0f, keelY, z, 0f, -1f, 0f, 0.5f, t)
+            b.addVertex(bw, chineY, z, 0.75f, -0.65f, 0f, 0.75f, t)
+            b.addVertex(hw, rimY, z, 0.9f, 0.35f, 0f, 1f, t)
+        }
+        for (i in 0 until stations - 1) {
+            val a = i * 5
+            val c = (i + 1) * 5
+            for (s in 0 until 4) {
+                b.addQuad(a + s, c + s, c + s + 1, a + s + 1)
+            }
+            // Inner cockpit floor lip for visible open deck depth
+            b.addQuad(a, a + 4, c + 4, c)
+        }
+        return b.build()
+    }
+
+    /**
+     * Sculpted curved-edge bus roof crown (smooth chamfered edges, rounded nose brow, AC recess).
+     */
+    fun createRoundedBusRoofMesh(): Mesh3D {
+        val b = MeshBuilder()
+        val segs = 10
+        val len = 5.4f
+        val hw = 1.04f
+        for (i in 0..segs) {
+            val u = i.toFloat() / segs
+            val x = -hw + u * hw * 2f
+            val nx = (u - 0.5f) * 2f
+            val arch = (1f - nx * nx).coerceAtLeast(0f) * 0.14f
+            b.addVertex(x, arch, len * 0.5f, nx * 0.35f, 1f, 0f, u, 1f)
+            b.addVertex(x, arch, -len * 0.5f, nx * 0.35f, 1f, 0f, u, 0f)
+        }
+        for (i in 0 until segs) {
+            val f0 = i * 2; val b0 = f0 + 1; val f1 = f0 + 2; val b1 = f0 + 3
+            b.addQuad(f0, f1, b1, b0)
+        }
+        // Rounded brow caps at front & rear
+        b.addEllipsoid(0f, 0.0f, -len * 0.48f, hw * 0.99f, 0.15f, 0.30f, 6, 12)
+        b.addEllipsoid(0f, 0.0f, len * 0.48f, hw * 0.99f, 0.14f, 0.24f, 6, 12)
+        return b.build()
+    }
+
+    /**
+     * Aerodynamic Bangladesh Railway diesel locomotive sloped nose hood mesh (-Z front).
+     */
+    fun createSlopedTrainNoseMesh(): Mesh3D {
+        val b = MeshBuilder()
+        b.addBox(0f, 0.48f, 0f, 2.02f, 0.96f, 2.4f)
+        b.addEllipsoid(0f, 0.88f, -1.16f, 1.00f, 0.46f, 0.55f, 8, 12)
+        b.addBox(0f, 0.18f, -1.25f, 2.04f, 0.36f, 0.42f)
+        return b.build()
+    }
+
+    /**
+     * Multi-cluster organic leafy tree crown mesh replacing single smooth spheres!
+     * Gives natural ragged tropical canopy silhouettes in a SINGLE GPU draw call!
+     */
+    fun createOrganicTreeCrownMesh(): Mesh3D {
+        val b = MeshBuilder()
+        b.addEllipsoid(0f, 0.0f, 0f, 1.35f, 0.95f, 1.28f, 7, 10)
+        b.addEllipsoid(-0.88f, 0.18f, 0.42f, 0.92f, 0.72f, 0.88f, 6, 9)
+        b.addEllipsoid(0.92f, 0.12f, -0.32f, 0.98f, 0.74f, 0.94f, 6, 9)
+        b.addEllipsoid(-0.22f, 0.72f, -0.25f, 0.96f, 0.70f, 0.90f, 6, 9)
+        b.addEllipsoid(0.32f, -0.24f, 0.76f, 0.78f, 0.56f, 0.76f, 6, 8)
+        b.addEllipsoid(-0.45f, -0.18f, -0.78f, 0.82f, 0.58f, 0.80f, 6, 8)
+        return b.build()
+    }
 }

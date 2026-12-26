@@ -752,5 +752,13 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertEquals(GraphicsQualityMode.SUPER, GraphicsQualityMode.fromStorageKey("super"))
         assertEquals(GraphicsQualityMode.SUPER, GraphicsQualityMode.fromStorageKey("SUPER"))
         assertEquals(2, GraphicsQualityMode.entries.size)
+        // Super Quality Tiers & safe automatic step-down (never drops to Existing!)
+        assertEquals(SuperQualityTier.AUTO, SuperQualityTier.fromStorageKey(null))
+        assertEquals(SuperQualityTier.SUPER_LOW, SuperQualityTier.fromStorageKey("low"))
+        assertEquals(SuperQualityTier.SUPER_MEDIUM, SuperQualityTier.fromStorageKey("medium"))
+        assertEquals(SuperQualityTier.SUPER_HIGH, SuperQualityTier.fromStorageKey("high"))
+        assertEquals(SuperQualityTier.SUPER_MEDIUM, SuperQualityTier.SUPER_HIGH.stepDown())
+        assertEquals(SuperQualityTier.SUPER_LOW, SuperQualityTier.SUPER_MEDIUM.stepDown())
+        assertEquals(SuperQualityTier.SUPER_LOW, SuperQualityTier.SUPER_LOW.stepDown())
     }
 }

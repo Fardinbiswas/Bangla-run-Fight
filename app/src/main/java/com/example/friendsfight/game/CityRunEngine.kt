@@ -310,13 +310,32 @@ class CityRunEngine(
     val customRepo = CustomizationRepository(context)
     val graphicsRepo = GraphicsSettingsRepository(context)
     var graphicsMode by mutableStateOf(graphicsRepo.getMode())
+    var superQualityTier by mutableStateOf(graphicsRepo.getSuperTier())
+        private set
+    var effectiveSuperTier by mutableStateOf(graphicsRepo.resolveEffectiveSuperTier(superQualityTier))
+        private set
+    var showFpsIndicator by mutableStateOf(graphicsRepo.isShowFpsEnabled())
+    var currentFps by mutableIntStateOf(60)
     var showLowFpsGraphicsWarning by mutableStateOf(false)
+    @Volatile var missionWheelSpinDeg: Float = 0f
 
     fun setGraphicsQuality(mode: GraphicsQualityMode) {
         graphicsRepo.setMode(mode)
         graphicsMode = mode
-        if (mode == GraphicsQualityMode.EXISTING) {
-            showLowFpsGraphicsWarning = false
+        effectiveSuperTier = graphicsRepo.resolveEffectiveSuperTier(superQualityTier)
+        showLowFpsGraphicsWarning = false
+    }
+
+    fun applySuperQualityTier(tier: SuperQualityTier) {
+        graphicsRepo.setSuperTier(tier)
+        superQualityTier = tier
+        effectiveSuperTier = graphicsRepo.resolveEffectiveSuperTier(tier)
+    }
+
+    fun stepDownEffectiveSuperTier() {
+        val next = effectiveSuperTier.stepDown()
+        if (next != effectiveSuperTier) {
+            effectiveSuperTier = next
         }
     }
     val audioManager = AudioManager(context)
@@ -1462,6 +1481,7 @@ class CityRunEngine(
         val dz = dMeters * 0.028f
         distanceMeters += dMeters
         missionDrivingProgress += dMeters
+        missionWheelSpinDeg = (missionWheelSpinDeg + dMeters * 145f) % 360f
         runSpeedZ = if (dt > 0f) (dz / dt).coerceIn(0f, 0.72f) else 0f
         score = ((distanceMeters * 2f).toInt() + (coinsCollected * 10) + bonusScoreAccum)
 

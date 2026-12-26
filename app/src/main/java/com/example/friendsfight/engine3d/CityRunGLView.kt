@@ -129,6 +129,9 @@ private class CityRunRenderer(
     private var cachedSuperWaterTex = 0
     private var fpsAccumTime = 0f
     private var fpsAccumFrames = 0
+    private var activeFarClip = 148f
+    private var viewportW = 1080
+    private var viewportH = 1920
     private val blendedMood = EnvMood(0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0.004f, 0.7f)
     private val tempObsSnap = ArrayList<RunObstacle>(24)
     private val tempTrainSnap = ArrayList<TrainCarriage>(16)
@@ -188,8 +191,10 @@ private class CityRunRenderer(
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
-        aspectRatio = width.toFloat() / height.coerceAtLeast(1)
-        Matrix.perspectiveM(projMatrix, 0, if (aspectRatio < 0.75f) 56f else 50f, aspectRatio, 0.25f, 148f)
+        viewportW = width
+        viewportH = height.coerceAtLeast(1)
+        aspectRatio = width.toFloat() / viewportH
+        Matrix.perspectiveM(projMatrix, 0, if (aspectRatio < 0.75f) 56f else 50f, aspectRatio, 0.25f, activeFarClip)
     }
 
     private data class EnvMood(
@@ -244,17 +249,25 @@ private class CityRunRenderer(
         val city = engine.city
         val em = engine.envManager
         val isSuper = engine.graphicsMode == GraphicsQualityMode.SUPER
+        val effTier = engine.effectiveSuperTier
+        val targetFar = if (isSuper) effTier.farClipZ else 148f
+        if (kotlin.math.abs(targetFar - activeFarClip) > 1f) {
+            activeFarClip = targetFar
+            Matrix.perspectiveM(projMatrix, 0, if (aspectRatio < 0.75f) 56f else 50f, aspectRatio, 0.25f, activeFarClip)
+        }
         if (isSuper && !superTexturesReady) {
             textures?.let { ensureSuperTextures(it) }
         }
-        // Automatic FPS safety check for Super Graphics (warns gently if sustained < 24 FPS)
-        if (isSuper && !engine.isPaused) {
+        // Smart silent FPS management: updates optional FPS indicator and steps down Super tier
+        // automatically on sustained lag — NEVER spams warnings or forces Existing Graphics!
+        if (!engine.isPaused) {
             fpsAccumTime += dt
             fpsAccumFrames++
-            if (fpsAccumTime >= 3.2f) {
+            if (fpsAccumTime >= 2.2f) {
                 val avgFps = fpsAccumFrames / fpsAccumTime
-                if (avgFps < 24f && !engine.showLowFpsGraphicsWarning) {
-                    engine.showLowFpsGraphicsWarning = true
+                engine.currentFps = avgFps.toInt()
+                if (isSuper && avgFps < 26f) {
+                    engine.stepDownEffectiveSuperTier()
                 }
                 fpsAccumTime = 0f
                 fpsAccumFrames = 0
@@ -308,17 +321,23 @@ private class CityRunRenderer(
 
         val missionMode = engine.interactiveMission
         val camLerp = 1f - kotlin.math.exp(-7.5f * dt)
-        smoothCamX += (playerWorldX * (if (missionMode != InteractiveMissionMode.NONE) 0.68f else 0.52f) - smoothCamX) * camLerp
+        val targetCamX = when (missionMode) {
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> playerWorldX + 3.45f // 3/4 side angle showcases locomotive, wheels & cab!
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> playerWorldX * 0.72f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> playerWorldX * 0.68f
+            InteractiveMissionMode.NONE -> playerWorldX * 0.52f
+        }
+        smoothCamX += (targetCamX - smoothCamX) * camLerp
         val targetCamY = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 4.95f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 4.35f
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 3.85f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 4.15f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 3.05f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 3.45f
             InteractiveMissionMode.NONE -> 3.25f + playerWorldY * 0.72f
         }
         val targetCamZ = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (aspectRatio < 0.75f) 9.6f else 8.6f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> if (aspectRatio < 0.75f) 8.1f else 7.2f
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> if (aspectRatio < 0.75f) 7.2f else 6.4f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> if (aspectRatio < 0.75f) 9.4f else 8.4f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> if (aspectRatio < 0.75f) 7.4f else 6.6f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> if (aspectRatio < 0.75f) 7.1f else 6.3f
             InteractiveMissionMode.NONE -> if (engine.activePowerUp == PowerUpType.MOTORBIKE || engine.activePowerUp == PowerUpType.JETPACK) {
                 if (aspectRatio < 0.75f) 6.35f else 5.85f
             } else {
@@ -326,14 +345,14 @@ private class CityRunRenderer(
             }
         }
         val targetLookY = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.55f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 1.45f
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 1.15f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.40f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 1.42f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 1.05f
             InteractiveMissionMode.NONE -> 1.35f + playerWorldY * 0.65f
         }
         val targetLookZ = when (missionMode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> -15f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> -13.5f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> -4.5f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> -9.5f
             else -> -12f
         }
         smoothCamY += (targetCamY - smoothCamY) * camLerp
@@ -460,13 +479,15 @@ private class CityRunRenderer(
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
                 pr.drawMissionBus(
                     sh, stack, vpMatrix, playerWorldX, 0f,
-                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld, engine.missionRescuedCount
+                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld,
+                    engine.missionRescuedCount, engine.missionWheelSpinDeg
                 )
             }
             InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> {
                 pr.drawMissionTrain(
                     sh, stack, vpMatrix, playerWorldX, 0f,
-                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld
+                    engine.laneTilt, elapsedTime, engine.missionSpeedKmh, engine.missionBrakeHeld,
+                    engine.missionWheelSpinDeg
                 )
             }
             InteractiveMissionMode.NONE -> {}
@@ -484,10 +505,14 @@ private class CityRunRenderer(
             laneTilt = engine.laneTilt
         )
 
+        val rideXOffset = when (missionMode) {
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.46f // RHD driver seat aligned directly with steering wheel!
+            else -> 0f
+        }
         val rideHeightOffset = when (missionMode) {
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.28f + kotlin.math.sin(elapsedTime * 3.4f) * 0.04f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.92f
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.96f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> -0.18f + kotlin.math.sin(elapsedTime * 3.2f) * 0.045f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.42f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 0.56f
             InteractiveMissionMode.NONE -> when (engine.activePowerUp) {
                 PowerUpType.MOTORBIKE -> 0.24f
                 PowerUpType.BICYCLE -> 0.30f
@@ -495,9 +520,9 @@ private class CityRunRenderer(
             }
         }
         val rideZOffset = when (missionMode) {
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.20f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> -1.15f
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.18f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 0.22f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> -1.42f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 1.05f
             InteractiveMissionMode.NONE -> 0f
         }
         engine.activePowerUp?.let { pType ->
@@ -525,7 +550,7 @@ private class CityRunRenderer(
                 vpMatrix = vpMatrix,
                 fighter = engine.character,
                 pose = pose,
-                worldX = playerWorldX,
+                worldX = playerWorldX + rideXOffset,
                 worldY = playerWorldY + rideHeightOffset,
                 worldZ = rideZOffset,
                 yawDeg = runnerYaw,
@@ -538,7 +563,7 @@ private class CityRunRenderer(
                 vpMatrix = vpMatrix,
                 fighter = engine.character,
                 pose = pose,
-                worldX = playerWorldX,
+                worldX = playerWorldX + rideXOffset,
                 worldY = playerWorldY + rideHeightOffset,
                 worldZ = rideZOffset,
                 yawDeg = runnerYaw,
@@ -551,7 +576,7 @@ private class CityRunRenderer(
                 vpMatrix = vpMatrix,
                 fighter = engine.character,
                 pose = pose,
-                worldX = playerWorldX,
+                worldX = playerWorldX + rideXOffset,
                 worldY = playerWorldY + rideHeightOffset,
                 worldZ = rideZOffset,
                 yawDeg = runnerYaw,
@@ -711,9 +736,11 @@ private class CityRunRenderer(
         groundMesh?.draw(sh, stack, vpMatrix)
         stack.pop()
 
-        // Overlapping per-segment road, flanking ground wings & scenery generation:
-        // Every segment stays anchored to its true track distance dAtSeg — zero global ground snaps!
-        for (seg in -7..1) {
+        // Overlapping per-segment road, flanking ground wings & scenery generation with adaptive LOD!
+        val minSeg = if (isSuper) engine.effectiveSuperTier.minSegment else -7
+        val allowWires = !isSuper || engine.effectiveSuperTier.drawOverheadWires
+        val allowFineClutter = !isSuper || engine.effectiveSuperTier.drawFineClutter
+        for (seg in minSeg..1) {
             val segZ = seg * 12f + scrollOffset
             val segIdx = abs(baseSegIdx - seg + 100)
             val dAtSeg = engine.distanceMeters - (segZ / WORLD_UNITS_PER_METER)
@@ -883,7 +910,7 @@ private class CityRunRenderer(
                     }
                 }
                 segKind == RunEnvironmentKind.VILLAGE_ROAD -> {
-                    val isFar = segZ < -56f
+                    val isFar = !allowFineClutter || segZ < -46f
                     val hasDedicatedLandmark = locAtSeg != null && (
                         locAtSeg.style == LocationStyle.MARKET_BAZAR ||
                             locAtSeg.style == LocationStyle.DUAL_VILLA ||
@@ -913,8 +940,8 @@ private class CityRunRenderer(
                     } else 1.0f
                     pr.drawRoadsideProp(sh, stack, vpMatrix, city, -5.2f, segZ, segIdx, elapsedTime, density)
                     pr.drawRoadsideProp(sh, stack, vpMatrix, city, 5.2f, segZ, segIdx + 1, elapsedTime, density)
-                    if (isSuper && segIdx % 3 == 0 && segZ > -54f) {
-                        pr.drawSuperElectricPoleAndWires(sh, stack, vpMatrix, -4.55f, segZ, spanRight = (city == CityType.DHAKA || city == CityType.GAZIPUR), drawWires = segZ > -42f)
+                    if (isSuper && allowWires && segIdx % 3 == 0 && segZ > -48f) {
+                        pr.drawSuperElectricPoleAndWires(sh, stack, vpMatrix, -4.55f, segZ, spanRight = (city == CityType.DHAKA || city == CityType.GAZIPUR), drawWires = segZ > -38f)
                     }
                     if (city == CityType.DHAKA && segIdx % 6 == 0 && segZ < -24f) {
                         pr.drawOverheadFootbridge(sh, stack, vpMatrix, segZ, isRailwayStyle = false)

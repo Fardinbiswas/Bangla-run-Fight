@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -478,25 +479,21 @@ fun CityRunScreen(
                 }
             }
 
-            // Gentle automatic low-FPS safety notice when Super Graphics runs slowly
-            AnimatedVisibility(
-                visible = engine.showLowFpsGraphicsWarning && engine.graphicsMode == GraphicsQualityMode.SUPER && engine.hudRunnerState != RunnerState.GAME_OVER,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            // Optional unobtrusive FPS badge (ONLY when enabled in Settings — zero intrusive popups!)
+            if (engine.showFpsIndicator && engine.hudRunnerState != RunnerState.GAME_OVER) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xDDE65100),
-                    border = BorderStroke(1.dp, Color(0xFFFFD700))
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.Black.copy(alpha = 0.56f),
+                    border = BorderStroke(0.8.dp, Color(0xFF69F0AE).copy(alpha = 0.7f))
                 ) {
+                    val gLabel = if (engine.graphicsMode == GraphicsQualityMode.SUPER) engine.effectiveSuperTier.label else "Existing"
                     Text(
-                        text = "Low FPS • Pause → Switch to EXISTING GFX for smoother play",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        fontSize = 9.5.sp,
-                        color = Color.White,
+                        text = "${engine.currentFps} FPS • $gLabel",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        fontSize = 9.sp,
+                        color = Color(0xFF69F0AE),
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                 }
             }
@@ -734,6 +731,35 @@ fun CityRunScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1
                                     )
+                                }
+                            }
+                        }
+                        // Quick Super Quality sub-tier chips (Low / Medium / High / Auto) inside Pause when SUPER is active
+                        if (engine.graphicsMode == GraphicsQualityMode.SUPER) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                listOf(
+                                    SuperQualityTier.AUTO,
+                                    SuperQualityTier.SUPER_LOW,
+                                    SuperQualityTier.SUPER_MEDIUM,
+                                    SuperQualityTier.SUPER_HIGH
+                                ).forEach { tier ->
+                                    val active = engine.superQualityTier == tier
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (active) Color(0xFF2E7D32) else Color(0xFF15203A),
+                                        border = BorderStroke(1.dp, if (active) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.2f)),
+                                        modifier = Modifier.weight(1f).clickable { engine.applySuperQualityTier(tier) }
+                                    ) {
+                                        Text(
+                                            text = tier.label.replace("Super ", ""),
+                                            color = Color.White,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

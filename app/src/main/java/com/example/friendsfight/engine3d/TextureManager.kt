@@ -1452,6 +1452,23 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
             p.color = if (rng.nextBoolean()) Color.argb(135, 58, 126, 36) else Color.argb(120, 86, 152, 48)
             c.drawOval(RectF(x - 6f, y - 3f, x + 6f, y + 3f), p)
         }
+        // Baked diagonal dappled palm-leaf shadows + tiny sunlit puddles (ZERO GPU noise cost!)
+        for (sy in floatArrayOf(140f, 460f, 760f)) {
+            val fromLeft = (sy.toInt() / 300) % 2 == 0
+            val sx = if (fromLeft) w * 0.05f else w * 0.95f
+            val ex = if (fromLeft) w * 0.52f else w * 0.48f
+            p.color = Color.argb(46, 62, 44, 24)
+            p.strokeWidth = 22f
+            for (frond in -2..2) {
+                c.drawLine(sx, sy + frond * 26f, ex, sy + 64f + frond * 34f, p)
+            }
+        }
+        p.style = Paint.Style.FILL
+        val puddleRect = RectF(w * 0.58f, 610f, w * 0.72f, 680f)
+        p.color = Color.argb(125, 132, 178, 214)
+        c.drawOval(puddleRect, p)
+        p.color = Color.argb(95, 224, 242, 255)
+        c.drawOval(RectF(puddleRect.left + 14f, puddleRect.top + 12f, puddleRect.right - 22f, puddleRect.bottom - 26f), p)
         val id = uploadBitmap(bmp, repeat = true)
         cache["super_dirt_road"] = id
         return id
@@ -1485,6 +1502,15 @@ class TextureManager(@Suppress("UNUSED_PARAMETER") private val context: Context)
             c.drawRect(w * 0.33f - 5f, yy + 20f, w * 0.33f + 5f, yy + 84f, p)
             c.drawRect(w * 0.67f - 5f, yy + 20f, w * 0.67f + 5f, yy + 84f, p)
         }
+        // Subtle baked tree-canopy shade bands & sky-tinted damp rain puddles (fast zero-ALU realism!)
+        p.color = Color.argb(38, 18, 22, 28)
+        c.drawRect(0f, 180f, w * 0.44f, 340f, p)
+        c.drawRect(w * 0.56f, 620f, w.toFloat(), 810f, p)
+        p.color = Color.argb(95, 110, 148, 182)
+        c.drawOval(RectF(w * 0.22f, 430f, w * 0.41f, 515f), p)
+        c.drawOval(RectF(w * 0.60f, 760f, w * 0.78f, 840f), p)
+        p.color = Color.argb(72, 200, 228, 250)
+        c.drawOval(RectF(w * 0.25f, 444f, w * 0.35f, 482f), p)
         val id = uploadBitmap(bmp, repeat = true)
         cache["super_asphalt_road"] = id
         return id

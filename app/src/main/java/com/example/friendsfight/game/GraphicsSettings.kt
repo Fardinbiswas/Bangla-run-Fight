@@ -8,9 +8,9 @@ import androidx.core.content.edit
 /**
  * Permanent user-selectable rendering quality mode for Bangla City Protector.
  * EXISTING preserves the original lightweight pipeline pixel-for-pixel.
- * SUPER enables high-detail Bangladesh village/city/hill 3D assets, procedural
- * 1024px textures, dappled sunlight shadows, puddles, electric poles & wires,
- * mosquito/mosque landmarks, golden-hour lighting, and aerial haze.
+ * SUPER enables high-detail Bangladesh village/city/hill 3D assets, baked
+ * puddle & leaf-shadow textures, utility poles & wires, mosque minaret,
+ * golden-hour lighting, and smart device-aware adaptive LOD tiers.
  */
 enum class GraphicsQualityMode(
     val storageKey: String,
@@ -21,13 +21,13 @@ enum class GraphicsQualityMode(
     EXISTING(
         storageKey = "existing",
         title = "Existing Graphics",
-        subtitle = "Original lightweight graphics • Fast & smooth on all devices",
+        subtitle = "Original lightweight graphics - fast & smooth on all devices",
         badge = "CLASSIC"
     ),
     SUPER(
         storageKey = "super",
         title = "Super Graphics",
-        subtitle = "Realistic Bangladesh village, shadows, textures, sky & landmarks",
+        subtitle = "Detailed Bangladesh scenery, shadows, textures & smart LOD",
         badge = "NEW"
     );
 
@@ -38,8 +38,37 @@ enum class GraphicsQualityMode(
 }
 
 /**
- * Persists graphics quality selection permanently across app restarts without touching
- * player coins, missions, levels, outfits, or saved progress.
+ * Adaptive quality sub-tiers inside SUPER GRAPHICS (never replaces Existing Graphics).
+ */
+enum class SuperQualityTier(
+    val storageKey: String,
+    val label: String,
+    val minSegment: Int,       // How far ahead (-Z) segments render
+    val drawOverheadWires: Boolean,
+    val drawFineClutter: Boolean,
+    val farClipZ: Float
+) {
+    AUTO("auto", "Auto", -5, true, true, 128f),
+    SUPER_LOW("low", "Super Low", -4, false, false, 96f),
+    SUPER_MEDIUM("medium", "Super Medium", -5, true, false, 118f),
+    SUPER_HIGH("high", "Super High", -7, true, true, 142f);
+
+    fun stepDown(): SuperQualityTier = when (this) {
+        SUPER_HIGH -> SUPER_MEDIUM
+        SUPER_MEDIUM -> SUPER_LOW
+        SUPER_LOW -> SUPER_LOW
+        AUTO -> SUPER_LOW
+    }
+
+    companion object {
+        fun fromStorageKey(key: String?): SuperQualityTier =
+            entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: AUTO
+    }
+}
+
+/**
+ * Persists graphics quality & optional performance indicator preferences permanently
+ * across app restarts without touching player coins, missions, levels, or save data.
  */
 class GraphicsSettingsRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -53,24 +82,52 @@ class GraphicsSettingsRepository(context: Context) {
         prefs.edit { putString(KEY_GRAPHICS_MODE, mode.storageKey) }
     }
 
+    fun getSuperTier(): SuperQualityTier =
+        SuperQualityTier.fromStorageKey(prefs.getString(KEY_SUPER_TIER, SuperQualityTier.AUTO.storageKey))
+
+    fun setSuperTier(tier: SuperQualityTier) {
+        prefs.edit { putString(KEY_SUPER_TIER, tier.storageKey) }
+    }
+
+    fun isShowFpsEnabled(): Boolean = prefs.getBoolean(KEY_SHOW_FPS, false)
+
+    fun setShowFpsEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_SHOW_FPS, enabled) }
+    }
+
     fun isSuperGraphics(): Boolean = getMode() == GraphicsQualityMode.SUPER
 
-    /**
-     * Checks whether the current Android device has low RAM and may struggle with Super Graphics.
-     * Returns a friendly warning string or null if hardware looks comfortable.
-     */
-    fun getLowEndWarning(): String? {
+    fun getTotalRamMb(): Long {
         return try {
-            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 4096L
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
-            val totalMb = info.totalMem / (1024L * 1024L)
-            if (am.isLowRamDevice || totalMb in 1L..3200L) {
-                "This device has ${totalMb} MB RAM. If Super Graphics feels slow, switch back to Existing Graphics."
-            } else {
-                null
+            (info.totalMem / (1024L * 1024L)).coerceAtLeast(512L)
+        } catch (_: Exception) {
+            4096L
+        }
+    }
+
+    fun resolveEffectiveSuperTier(requested: SuperQualityTier = getSuperTier()): SuperQualityTier {
+        if (requested != SuperQualityTier.AUTO) return requested
+        return try {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val ramMb = getTotalRamMb()
+            when {
+                am?.isLowRamDevice == true || ramMb < 3800L -> SuperQualityTier.SUPER_LOW
+                ramMb < 6200L -> SuperQualityTier.SUPER_MEDIUM
+                else -> SuperQualityTier.SUPER_HIGH
             }
         } catch (_: Exception) {
+            SuperQualityTier.SUPER_MEDIUM
+        }
+    }
+
+    fun getLowEndWarning(): String? {
+        val ramMb = getTotalRamMb()
+        return if (ramMb in 1L..3200L) {
+            "Detected ${ramMb} MB RAM — Auto will select Super Low for smooth performance."
+        } else {
             null
         }
     }
@@ -78,5 +135,7 @@ class GraphicsSettingsRepository(context: Context) {
     companion object {
         const val PREFS_NAME = "friends_fight_prefs"
         const val KEY_GRAPHICS_MODE = "graphics_quality_mode"
+        const val KEY_SUPER_TIER = "super_graphics_tier"
+        const val KEY_SHOW_FPS = "show_fps_indicator"
     }
 }

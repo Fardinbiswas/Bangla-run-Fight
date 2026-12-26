@@ -33,6 +33,7 @@ import com.example.friendsfight.game.AudioManager
 import com.example.friendsfight.game.GraphicsQualityMode
 import com.example.friendsfight.game.GraphicsSettingsRepository
 import com.example.friendsfight.game.PlayerStatsRepository
+import com.example.friendsfight.game.SuperQualityTier
 import com.example.friendsfight.update.GitHubUpdateChecker
 import com.example.friendsfight.update.UpdateCheckResult
 import kotlinx.coroutines.launch
@@ -46,6 +47,9 @@ fun SettingsScreen(
     val audioManager = remember { AudioManager(context) }
     val graphicsRepo = remember { GraphicsSettingsRepository(context) }
     var selectedGraphicsMode by remember { mutableStateOf(graphicsRepo.getMode()) }
+    var selectedSuperTier by remember { mutableStateOf(graphicsRepo.getSuperTier()) }
+    var showFpsIndicator by remember { mutableStateOf(graphicsRepo.isShowFpsEnabled()) }
+    val resolvedAutoTier = remember { graphicsRepo.resolveEffectiveSuperTier(SuperQualityTier.AUTO) }
     val lowRamWarning = remember { graphicsRepo.getLowEndWarning() }
 
     var musicMuted by remember { mutableStateOf(audioManager.isMusicMuted()) }
@@ -289,6 +293,55 @@ fun SettingsScreen(
                                 graphicsRepo.setMode(GraphicsQualityMode.SUPER)
                             },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (selectedGraphicsMode == GraphicsQualityMode.SUPER) {
+                        Text(
+                            text = "SUPER QUALITY TIER (Device RAM Auto: ${resolvedAutoTier.label})",
+                            fontSize = 10.sp,
+                            color = Color(0xFF80D8FF),
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SuperQualityTier.entries.forEach { tier ->
+                                val isSel = selectedSuperTier == tier
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSel) Color(0xFF2E7D32) else Color(0xFF0E1528),
+                                    border = BorderStroke(1.dp, if (isSel) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.22f)),
+                                    modifier = Modifier.weight(1f).clickable {
+                                        selectedSuperTier = tier
+                                        graphicsRepo.setSuperTier(tier)
+                                    }
+                                ) {
+                                    Text(
+                                        text = tier.label,
+                                        fontSize = 9.5.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show Optional FPS Indicator", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Switch(
+                            checked = showFpsIndicator,
+                            onCheckedChange = {
+                                showFpsIndicator = it
+                                graphicsRepo.setShowFpsEnabled(it)
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFD700), checkedTrackColor = Color(0xFF2E7D32))
                         )
                     }
 
