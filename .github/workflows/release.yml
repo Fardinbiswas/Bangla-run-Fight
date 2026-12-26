@@ -3,6 +3,7 @@ name: Release Bangla City Protector APK
 on:
   push:
     tags:
+      - "v[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
@@ -43,10 +44,10 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
             VNAME="${TAG#v}"
             # Compute monotonically increasing versionCode from app/build.gradle.kts when tag-triggered
-            VCODE=$(grep -oP 'versionCode\s*=\s*overrideVersionCode\s*\?:\s*\K[0-9]+' app/build.gradle.kts || echo "2")
+            VCODE=$(grep -oP 'versionCode\s*=\s*overrideVersionCode\s*\?:\s*\K[0-9]+' app/build.gradle.kts || echo "3")
           fi
-          if ! [[ "$VNAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: versionName '$VNAME' must match MAJOR.MINOR.PATCH (e.g. 2.0.1)"
+          if ! [[ "$VNAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "ERROR: versionName '$VNAME' must match MAJOR.MINOR or MAJOR.MINOR.PATCH (e.g. 3.0 or 3.0.1)"
             exit 1
           fi
           if ! [[ "$VCODE" =~ ^[0-9]+$ ]] || [ "$VCODE" -lt 2 ]; then

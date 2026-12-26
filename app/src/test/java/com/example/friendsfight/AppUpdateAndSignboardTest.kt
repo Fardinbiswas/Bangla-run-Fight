@@ -47,6 +47,16 @@ class AppUpdateAndSignboardTest {
         val r1b = GitHubReleaseParser.evaluateLatestRelease("2.0", 2L, releaseJson("v2.0.0"))
         assertTrue(r1b is UpdateCheckResult.UpToDate)
 
+        // Test 1c: Installed 2.0 (build 2), latest 3.0 / v3.0.0 -> Update popup appears
+        val r3From2 = GitHubReleaseParser.evaluateLatestRelease("2.0", 2L, releaseJson("v3.0"))
+        assertTrue(r3From2 is UpdateCheckResult.UpdateAvailable)
+        assertEquals("v3.0", (r3From2 as UpdateCheckResult.UpdateAvailable).release.tagName)
+        assertTrue(GitHubReleaseParser.evaluateLatestRelease("2.0", 2L, releaseJson("v3.0.0")) is UpdateCheckResult.UpdateAvailable)
+
+        // Test 1d: Installed 3.0 (build 3), latest v3.0 or v3.0.0 -> UpToDate (no popup)
+        assertTrue(GitHubReleaseParser.evaluateLatestRelease("3.0", 3L, releaseJson("v3.0")) is UpdateCheckResult.UpToDate)
+        assertTrue(GitHubReleaseParser.evaluateLatestRelease("3.0", 3L, releaseJson("v3.0.0")) is UpdateCheckResult.UpToDate)
+
         // Test 2: Installed 1.0.1, latest 1.0.2 -> Update popup appears
         val r2 = GitHubReleaseParser.evaluateLatestRelease("1.0.1", 2L, releaseJson("v1.0.2"))
         assertTrue(r2 is UpdateCheckResult.UpdateAvailable)
@@ -93,6 +103,8 @@ class AppUpdateAndSignboardTest {
     @Test
     fun testSemanticVersionComparison() {
         assertTrue(SemanticVersion.parse("2.0")!! == SemanticVersion.parse("v2.0.0")!!)
+        assertTrue(SemanticVersion.parse("3.0")!! == SemanticVersion.parse("v3.0.0")!!)
+        assertTrue(SemanticVersion.parse("v3.0")!! > SemanticVersion.parse("2.0")!!)
         assertTrue(SemanticVersion.parse("v2.0.1")!! > SemanticVersion.parse("2.0")!!)
         assertTrue(SemanticVersion.parse("v2.1.0")!! > SemanticVersion.parse("v2.0.9")!!)
         assertTrue(SemanticVersion.parse("v10.0.0")!! > SemanticVersion.parse("v2.9.9")!!)

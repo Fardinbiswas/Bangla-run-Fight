@@ -40,8 +40,8 @@ android {
         applicationId = "com.example.friendsfight"
         minSdk = 24
         targetSdk = 37
-        versionCode = overrideVersionCode ?: 2
-        versionName = overrideVersionName ?: "2.0"
+        versionCode = overrideVersionCode ?: 3
+        versionName = overrideVersionName ?: "3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

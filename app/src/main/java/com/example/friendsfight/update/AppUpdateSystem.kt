@@ -226,9 +226,9 @@ object GitHubUpdateChecker {
                 @Suppress("DEPRECATION")
                 info.versionCode.toLong()
             }
-            InstalledAppVersion(info.versionName ?: "2.0", code)
+            InstalledAppVersion(info.versionName ?: "3.0", code)
         } catch (_: Exception) {
-            InstalledAppVersion("2.0", 2L)
+            InstalledAppVersion("3.0", 3L)
         }
     }
 
