@@ -101,6 +101,15 @@ object EnemyCombatProfile {
                 level % 2 == 0 -> "plasma_saber"
                 else -> "padma_steel_blade"
             }
+            ChapterInfo.CHAPTER_7 -> when {
+                isChapterBoss -> "spiked_chain_whip"
+                isBoss -> "heavy_war_hammer"
+                level % 5 == 0 -> "solar_energy_sword"
+                level % 4 == 0 -> "double_blade_glaive"
+                level % 3 == 0 -> "storm_spear"
+                level % 2 == 0 -> "dual_swords"
+                else -> "dragon_combat_staff"
+            }
         }
         return if (weaponId != null) weaponId to wLv else null to 0
     }

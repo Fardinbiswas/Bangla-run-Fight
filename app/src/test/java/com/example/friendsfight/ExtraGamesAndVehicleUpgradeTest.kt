@@ -263,16 +263,18 @@ class ExtraGamesAndVehicleUpgradeTest {
         }
     }
 
-    // === PART 8: CLASSIC NOKIA BOUNCE PHYSICS & ALL 30 LEVELS ===
+    // === PART 8: CLASSIC NOKIA BOUNCE PHYSICS & ALL 36 EXTENDED LEVELS ===
     @Test
-    fun testBounceAll30LevelsAndCorePlatformerMechanics() {
-        assertEquals(30, BounceLevels.ALL_LEVELS.size)
-        assertEquals(30, BounceLevels.ALL_LEVELS.map { it.number }.toSet().size)
+    fun testBounceAll36LevelsAndCorePlatformerMechanics() {
+        assertEquals(36, BounceLevels.ALL_LEVELS.size)
+        assertEquals(36, BounceLevels.ALL_LEVELS.map { it.number }.toSet().size)
+        assertEquals(7, BounceWorld.entries.size)
         for (w in BounceWorld.entries) {
-            assertEquals(5, BounceLevels.levelsInWorld(w).size)
+            val expectedCount = if (w == BounceWorld.GRAND_MARATHON) 6 else 5
+            assertEquals("Expected $expectedCount levels in ${w.title}", expectedCount, BounceLevels.levelsInWorld(w).size)
         }
 
-        // Verify every single one of the 30 levels has a safe spawn (no instant death!) and valid exit
+        // Verify every single one of the 36 levels has a safe spawn (no instant death!), valid exit & longer play distance!
         for (lvl in BounceLevels.ALL_LEVELS) {
             val eng = BounceGameEngine(lvl)
             repeat(60) { eng.step(1f / 60f) } // 1 second idle
@@ -280,6 +282,8 @@ class ExtraGamesAndVehicleUpgradeTest {
             assertEquals("Level ${lvl.number} spawn deaths", 0, eng.deaths)
             assertTrue("Level ${lvl.number} must have rings", lvl.rings.isNotEmpty())
             assertTrue("Level ${lvl.number} exit inside world", lvl.exitX in 0f..lvl.worldWidth)
+            val minWidth = if (lvl.world == BounceWorld.GRAND_MARATHON) 140f else 75f
+            assertTrue("Level ${lvl.number} width (${lvl.worldWidth}) must exceed $minWidth", lvl.worldWidth >= minWidth)
         }
 
         // Test key->gate unlock (Level 6 has key 1 -> gate 1) and switch->gate unlock (Level 7 has switch 1 -> gate 1)
@@ -297,14 +301,19 @@ class ExtraGamesAndVehicleUpgradeTest {
         caveSwitch.step(1f / 60f)
         assertTrue("Switch should unlock matching gate", sw.gateId in caveSwitch.openGateIds)
 
-        // Shield protects from spike
+        // Shield protects from spike, brief grace window prevents instant double-hit,
+        // and invulnerability window prevents multi-life loss from one hit!
         val g1 = BounceGameEngine(BounceLevels.getLevel(1))
         g1.activateAbility(BounceAbility.SHIELD)
         g1.damageBall()
         assertEquals("Shield must absorb hit without death", 0, g1.deaths)
         assertFalse(g1.shieldActive)
+        // Advance past the 0.85s shield-break invulnerability window
+        repeat(60) { g1.step(1f / 60f) }
         g1.damageBall()
         assertEquals(1, g1.deaths)
+        g1.damageBall() // ignored during 1.45s respawn invulnTimer!
+        assertEquals("Second hit during invulnTimer must NOT deduct an extra life!", 1, g1.deaths)
 
         // Jump + double-jump + exit unlock
         g1.resetFullLevel()

@@ -178,9 +178,9 @@ class GameCombatTest {
     }
 
     @Test
-    fun testSixChaptersCoverAll300Levels() {
-        assertEquals(300, LevelRepository.MAX_LEVEL)
-        assertEquals(6, ChapterInfo.entries.size)
+    fun testSevenChaptersCoverAll350Levels() {
+        assertEquals(350, LevelRepository.MAX_LEVEL)
+        assertEquals(7, ChapterInfo.entries.size)
         assertEquals(ChapterInfo.CHAPTER_1, ChapterInfo.forLevel(1))
         assertEquals(ChapterInfo.CHAPTER_1, ChapterInfo.forLevel(50))
         assertEquals(ChapterInfo.CHAPTER_2, ChapterInfo.forLevel(51))
@@ -193,7 +193,9 @@ class GameCombatTest {
         assertEquals(ChapterInfo.CHAPTER_5, ChapterInfo.forLevel(250))
         assertEquals(ChapterInfo.CHAPTER_6, ChapterInfo.forLevel(251))
         assertEquals(ChapterInfo.CHAPTER_6, ChapterInfo.forLevel(300))
-        assertEquals(setOf(50, 100, 150, 200, 250, 300), LevelRepository.CHAPTER_BOSS_LEVELS)
+        assertEquals(ChapterInfo.CHAPTER_7, ChapterInfo.forLevel(301))
+        assertEquals(ChapterInfo.CHAPTER_7, ChapterInfo.forLevel(350))
+        assertEquals(setOf(50, 100, 150, 200, 250, 300, 350), LevelRepository.CHAPTER_BOSS_LEVELS)
     }
 
     @Test

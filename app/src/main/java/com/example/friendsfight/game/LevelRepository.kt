@@ -51,7 +51,8 @@ enum class ChapterInfo(
     CHAPTER_3(3, "Chapter 3: Alien Invaders", "Extraterrestrial scouts, warriors & fleet commanders", 101, 150, Color(0xFF00E5FF)),
     CHAPTER_4(4, "Chapter 4: Dangerous Creatures", "Mutated beasts, predators & elemental monsters", 151, 200, Color(0xFF76FF03)),
     CHAPTER_5(5, "Chapter 5: Alien & Monster Legion", "Combined alien elites and apex elemental beasts", 201, 250, Color(0xFFD500F9)),
-    CHAPTER_6(6, "Chapter 6: Ultimate Bosses", "Mythic champions & the Omega Abyssal Dragon", 251, 300, Color(0xFFFFD700));
+    CHAPTER_6(6, "Chapter 6: Ultimate Bosses", "Mythic champions & the Omega Abyssal Dragon", 251, 300, Color(0xFFFFD700)),
+    CHAPTER_7(7, "Chapter 7: Multiverse Gauntlet", "Zombies, Combat Robots, Mutants & Super Villains", 301, 350, Color(0xFFFF5252));
 
     companion object {
         fun forLevel(level: Int): ChapterInfo = entries.firstOrNull {
@@ -97,8 +98,8 @@ class LevelRepository(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("friends_fight_prefs", Context.MODE_PRIVATE)
 
     companion object {
-        const val MAX_LEVEL = 300
-        val CHAPTER_BOSS_LEVELS = setOf(50, 100, 150, 200, 250, 300)
+        const val MAX_LEVEL = 350
+        val CHAPTER_BOSS_LEVELS = setOf(50, 100, 150, 200, 250, 300, 350)
     }
 
     fun getMaxUnlockedLevel(): Int {
@@ -347,6 +348,13 @@ class LevelRepository(context: Context) {
                 ArenaTheme.FROZEN_BATTLEFIELD,
                 ArenaTheme.FINAL_BOSS_ARENA
             )[band]
+            ChapterInfo.CHAPTER_7 -> listOf(
+                ArenaTheme.INVADED_CITY,
+                ArenaTheme.FACTORY,
+                ArenaTheme.BIOMECH_CITY,
+                ArenaTheme.CORRUPTED_ZONE,
+                ArenaTheme.FINAL_BOSS_ARENA
+            )[band]
         }
     }
 
@@ -369,37 +377,42 @@ class LevelRepository(context: Context) {
         isChapterBoss: Boolean
     ): Fighter {
         val originalNonBoss = defaultVillains.filter { it.id != "fardin" }
+        val zombiePool = EnemyRoster300.zombieEnemies
+        val robotPool = EnemyRoster300.robotEnemies
+        val villainPool = EnemyRoster300.originalVillainEnemies
         return when (chapter) {
             ChapterInfo.CHAPTER_1 -> {
                 if (isChapterBoss) {
                     defaultVillains[0].copy(name = "Boss Fardin", isBoss = true, specialTitle = "Dhaka Kingpin")
                 } else if (isBoss) {
-                    EnemyRoster300.chapter1HumanEnemies[(level / 10) % EnemyRoster300.chapter1HumanEnemies.size]
+                    (EnemyRoster300.chapter1HumanEnemies + villainPool.take(2))[(level / 10) % 8]
                         .copy(isBoss = true, bodyBuild = BodyBuild.HEAVY, scaleFactor = 3.08f)
                 } else {
-                    val pool = originalNonBoss + EnemyRoster300.chapter1HumanEnemies
-                    pool[(level - 1) % pool.size]
+                    // Curated mixed encounter: street humans blended with fast zombies & rogue bots!
+                    val mixed = originalNonBoss + EnemyRoster300.chapter1HumanEnemies + listOf(zombiePool[0], robotPool[0], villainPool[1])
+                    mixed[(level * 7 + 3) % mixed.size]
                 }
             }
             ChapterInfo.CHAPTER_2 -> {
                 if (isChapterBoss) {
                     defaultVillains[0].copy(name = "Grand Boss Fardin", isBoss = true, specialTitle = "Underground Emperor")
                 } else if (isBoss) {
-                    EnemyRoster300.chapter2EliteHumanEnemies[(level / 10) % EnemyRoster300.chapter2EliteHumanEnemies.size]
+                    (EnemyRoster300.chapter2EliteHumanEnemies + villainPool)[(level / 10) % 8]
                         .copy(isBoss = true, scaleFactor = 3.12f)
                 } else {
-                    val pool = EnemyRoster300.chapter2EliteHumanEnemies + originalNonBoss.takeLast(4)
-                    pool[(level - 51) % pool.size]
+                    // Curated mix: elites, heavy/armored zombies, robotic warriors & villains
+                    val mixed = EnemyRoster300.chapter2EliteHumanEnemies + zombiePool + robotPool + villainPool.take(3)
+                    mixed[(level * 5 + 11) % mixed.size]
                 }
             }
             ChapterInfo.CHAPTER_3 -> {
                 if (isChapterBoss) {
                     EnemyRoster300.alienEnemies.first { it.id == "alien_overlord_omega" }
                 } else if (isBoss) {
-                    EnemyRoster300.alienEnemies.first { it.id == "alien_commander_k2" }
+                    (listOf(EnemyRoster300.alienEnemies.first { it.id == "alien_commander_k2" }) + robotPool.filter { it.isBoss })[0]
                 } else {
-                    val nonBossAliens = EnemyRoster300.alienEnemies.filter { !it.isBoss }
-                    nonBossAliens[(level - 101) % nonBossAliens.size]
+                    val mixed = EnemyRoster300.alienEnemies.filter { !it.isBoss } + robotPool + villainPool.filter { !it.isBoss }
+                    mixed[(level * 3 + 7) % mixed.size]
                 }
             }
             ChapterInfo.CHAPTER_4 -> {
@@ -407,10 +420,11 @@ class LevelRepository(context: Context) {
                     EnemyRoster300.creatureEnemies.first { it.id == "creature_fire" }
                         .copy(name = "Agni Magma Lord", isBoss = true, bodyBuild = BodyBuild.GIANT, scaleFactor = 3.30f)
                 } else if (isBoss) {
-                    EnemyRoster300.creatureEnemies[(level / 10) % EnemyRoster300.creatureEnemies.size]
+                    (EnemyRoster300.creatureEnemies + listOf(villainPool.first { it.archetype == EnemyArchetype.MUTANT_GIANT }))[(level / 10) % 5]
                         .copy(isBoss = true, bodyBuild = BodyBuild.GIANT, scaleFactor = 3.25f)
                 } else {
-                    EnemyRoster300.creatureEnemies[(level - 151) % EnemyRoster300.creatureEnemies.size]
+                    val mixed = EnemyRoster300.creatureEnemies + zombiePool + villainPool.filter { !it.isBoss }
+                    mixed[(level * 5 + 2) % mixed.size]
                 }
             }
             ChapterInfo.CHAPTER_5 -> {
@@ -418,11 +432,11 @@ class LevelRepository(context: Context) {
                     EnemyRoster300.alienEnemies.first { it.id == "alien_overlord_omega" }
                         .copy(name = "Void Overlord Xaroth", isBoss = true)
                 } else if (isBoss) {
-                    val cBoss = EnemyRoster300.creatureEnemies.first { it.id == "creature_ice" }
-                    cBoss.copy(name = "Frost Titan Boss", isBoss = true, bodyBuild = BodyBuild.GIANT, scaleFactor = 3.28f)
+                    EnemyRoster300.creatureEnemies.first { it.id == "creature_ice" }
+                        .copy(name = "Frost Titan Boss", isBoss = true, bodyBuild = BodyBuild.GIANT, scaleFactor = 3.28f)
                 } else {
-                    val mixed = EnemyRoster300.alienEnemies.filter { !it.isBoss } + EnemyRoster300.creatureEnemies
-                    mixed[(level - 201) % mixed.size]
+                    val mixed = EnemyRoster300.alienEnemies.filter { !it.isBoss } + EnemyRoster300.creatureEnemies + robotPool + zombiePool
+                    mixed[(level * 7 + 1) % mixed.size]
                 }
             }
             ChapterInfo.CHAPTER_6 -> {
@@ -431,14 +445,27 @@ class LevelRepository(context: Context) {
                         defaultVillains[0].copy(name = "Ascended Boss Fardin", isBoss = true),
                         EnemyRoster300.alienEnemies.first { it.id == "alien_overlord_omega" },
                         EnemyRoster300.creatureEnemies.first { it.id == "creature_fire" }.copy(name = "Infernal Sovereign", isBoss = true, bodyBuild = BodyBuild.GIANT),
-                        EnemyRoster300.creatureEnemies.first { it.id == "creature_ice" }.copy(name = "Absolute Zero Monarch", isBoss = true, bodyBuild = BodyBuild.GIANT)
+                        villainPool.first { it.isBoss }
                     )
                     bossPool[((level - 250) / 10) % bossPool.size]
                 } else {
                     val elitePool = EnemyRoster300.chapter2EliteHumanEnemies +
                         EnemyRoster300.alienEnemies +
-                        EnemyRoster300.creatureEnemies
-                    elitePool[(level - 251) % elitePool.size]
+                        EnemyRoster300.creatureEnemies +
+                        villainPool + robotPool
+                    elitePool[(level * 3 + 5) % elitePool.size]
+                }
+            }
+            ChapterInfo.CHAPTER_7 -> {
+                if (isChapterBoss && level == 350) {
+                    EnemyRoster300.createFinalBossLevel350()
+                } else if (isBoss) {
+                    val bPool = villainPool + robotPool.filter { it.isBoss }
+                    bPool[((level - 300) / 10) % bPool.size].copy(isBoss = true, scaleFactor = 3.22f)
+                } else {
+                    val megaMix = zombiePool + robotPool + villainPool + EnemyRoster300.chapter2EliteHumanEnemies +
+                        EnemyRoster300.alienEnemies.filter { !it.isBoss } + EnemyRoster300.creatureEnemies
+                    megaMix[(level * 7 + 13) % megaMix.size]
                 }
             }
         }

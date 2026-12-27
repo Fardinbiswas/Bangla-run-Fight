@@ -103,6 +103,22 @@ class AudioManager(val context: Context) {
         }
 
         private val sfxCache = ConcurrentHashMap<String, ShortArray>()
+        private val sfxLastPlayedMs = ConcurrentHashMap<String, Long>()
+        private val sfxMinIntervalMs = mapOf(
+            "bounce_fall" to 420L,
+            "bounce_jump" to 140L,
+            "bounce_land" to 140L,
+            "bounce_boing" to 160L,
+            "bounce_collect" to 65L,
+            "ludo_step" to 70L,
+            "ludo_dice_roll" to 380L,
+            "vehicle_skid" to 260L,
+            "car_crash_light" to 180L,
+            "car_crash_heavy" to 200L,
+            "car_knock_away" to 200L,
+            "chain_spin" to 220L,
+            "electric_zap" to 140L
+        )
 
         @Volatile private var sharedTts: TextToSpeech? = null
         @Volatile private var isTtsReady = false
@@ -128,7 +144,8 @@ class AudioManager(val context: Context) {
             "জিতে গেছিস!" to "bn_fight_win",
             "সামনে ট্রেন! সাবধান!" to "bn_train_warn",
             "চমৎকার! ট্রেনের ছাদে উঠে গেছ!" to "bn_train_roof",
-            "দারুণ! মিশন সম্পন্ন!" to "bn_mission_done"
+            "দারুণ! মিশন সম্পন্ন!" to "bn_mission_done",
+            "সব জয় বাংলা করে দিলি!" to "bn_joy_bangla_three_crash"
         )
 
         private val BENGALI_PHONETIC_FALLBACK = mapOf(
@@ -182,7 +199,8 @@ class AudioManager(val context: Context) {
             "সামনে ট্রেন! সাবধান!" to "Shamne train! Shabdhan!",
             "চমৎকার! ট্রেনের ছাদে উঠে গেছ!" to "Chomotkar! Trainer chhade uthe gecho!",
             "দারুণ! মিশন সম্পন্ন!" to "Darun! Mission shomponno!",
-            "আরও কয়েন সংগ্রহ করো!" to "Aaro coin shongroho koro!"
+            "আরও কয়েন সংগ্রহ করো!" to "Aaro coin shongroho koro!",
+            "সব জয় বাংলা করে দিলি!" to "Shob Joy Bangla kore dili!"
         )
 
         /**
@@ -335,7 +353,7 @@ class AudioManager(val context: Context) {
             }
         }
 
-        private fun speakNow(text: String, volume: Float) {
+        private fun speakNow(text: String, volume: Float, speechRate: Float = 0.96f, pitch: Float = 1.00f) {
             try {
                 val tts = sharedTts ?: return
                 if (!isTtsReady) return
@@ -347,6 +365,8 @@ class AudioManager(val context: Context) {
                     TextToSpeech.QUEUE_FLUSH
                 }
                 lastSpeechTimestamp = now
+                tts.setSpeechRate(speechRate.coerceIn(0.65f, 1.85f))
+                tts.setPitch(pitch.coerceIn(0.75f, 1.45f))
                 val spokenText = if (isBengaliVoiceAvailable) {
                     text
                 } else {
@@ -361,13 +381,20 @@ class AudioManager(val context: Context) {
             }
         }
 
-        fun speak(context: Context, text: String, isMuted: Boolean, volume: Float = 1.0f) {
+        fun speak(
+            context: Context,
+            text: String,
+            isMuted: Boolean,
+            volume: Float = 1.0f,
+            speechRate: Float = 0.96f,
+            pitch: Float = 1.00f
+        ) {
             if (isMuted || volume <= 0.01f || !isAllowedVoiceDialogue(text)) return
             // Prioritize bundled human-recorded Bangladeshi Bengali clip when available
             if (tryPlayRecordedClip(context, text, volume)) return
             initSharedTts(context)
             if (isTtsReady) {
-                speakNow(text, volume)
+                speakNow(text, volume, speechRate, pitch)
             } else {
                 pendingSpeechText = text
                 pendingSpeechVolume = volume
@@ -393,7 +420,22 @@ class AudioManager(val context: Context) {
         if (voiceVol <= 0.01f) return
         duckBgmForSpeech(2200L)
         sharedScope.launch(Dispatchers.Main) {
-            speak(appContext, text, false, voiceVol)
+            speak(appContext, text, false, voiceVol, speechRate = 0.96f, pitch = 1.00f)
+        }
+    }
+
+    /**
+     * Expressive fast-paced humorous Bengali delivery (e.g., 3-car-crash reaction).
+     * Uses standard Android bn-BD TTS (or optional bundled res/raw clip if provided).
+     * Does NOT impersonate any real political figure's voice.
+     */
+    fun speakBanglaExpressive(text: String, speechRate: Float = 1.42f, pitch: Float = 1.14f) {
+        if (isSoundMuted() || !isVoiceAnnouncementsEnabled() || !isAllowedVoiceDialogue(text)) return
+        val voiceVol = getVoiceVolume()
+        if (voiceVol <= 0.01f) return
+        duckBgmForSpeech(1800L)
+        sharedScope.launch(Dispatchers.Main) {
+            speak(appContext, text, false, voiceVol, speechRate = speechRate, pitch = pitch)
         }
     }
 
@@ -742,10 +784,15 @@ class AudioManager(val context: Context) {
         }
     }
 
-    fun playSoundEffect(effectName: String) {
+    fun playSoundEffect(effectName: String, gainMultiplier: Float = 1.0f) {
         if (isSoundMuted()) return
-        val sfxVol = getSfxVolume()
+        val sfxVol = (getSfxVolume() * gainMultiplier).coerceIn(0f, 1f)
         if (sfxVol <= 0.01f) return
+        val minGap = sfxMinIntervalMs[effectName] ?: 45L
+        val now = System.currentTimeMillis()
+        val prev = sfxLastPlayedMs[effectName] ?: 0L
+        if (now - prev < minGap) return
+        sfxLastPlayedMs[effectName] = now
         sharedScope.launch {
             try {
                 playCachedEffect(effectName, sfxVol)
@@ -828,6 +875,44 @@ class AudioManager(val context: Context) {
             "crossing_bell" -> 360
             "mission_complete" -> 480
             "gap_bonus" -> 210
+            // Bounce Mode SFX
+            "bounce_jump" -> 125
+            "bounce_fall" -> 220
+            "bounce_land" -> 110
+            "bounce_boing" -> 175
+            "bounce_collect" -> 140
+            "bounce_hit" -> 165
+            "bounce_death" -> 420
+            "bounce_win" -> 520
+            // Ludo Mode SFX
+            "ludo_dice_roll" -> 460
+            "ludo_dice_land" -> 110
+            "ludo_select" -> 65
+            "ludo_step" -> 75
+            "ludo_capture" -> 240
+            "ludo_home" -> 360
+            "ludo_turn" -> 95
+            "ludo_win" -> 540
+            // Chess Mode SFX
+            "chess_move" -> 85
+            "chess_capture" -> 125
+            "chess_check" -> 185
+            // Run Mode Vehicle Boarding & Crash SFX
+            "car_door" -> 210
+            "car_crash_light" -> 220
+            "car_crash_heavy" -> 380
+            "vehicle_skid" -> 280
+            "car_knock_away" -> 310
+            "boat_splash" -> 260
+            // Fight Mode New Weapon SFX
+            "chain_spin" -> 260
+            "chain_hit" -> 190
+            "hammer_slam" -> 280
+            "spear_thrust" -> 150
+            "staff_spin" -> 190
+            "energy_slash" -> 185
+            "electric_zap" -> 175
+            "enemy_death" -> 380
             else -> 90
         }
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -1143,6 +1228,231 @@ class AudioManager(val context: Context) {
                     val freq = if (t < 0.09) 784.0 else 1174.66
                     val env = exp(-(t % 0.09) * 14.0)
                     buffer[i] = (sin(2.0 * PI * freq * t) * 19000 * env).toInt().toShort()
+                }
+            }
+            "bounce_jump" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 260.0 + t * 2600.0
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 17500 * env).toInt().toShort()
+                }
+            }
+            "bounce_fall" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (620.0 - t * 1800.0).coerceAtLeast(140.0)
+                    val whoosh = (Random.nextDouble() * 2.0 - 1.0) * 0.25 + sin(2.0 * PI * freq * t) * 0.75
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = (whoosh.coerceIn(-1.0, 1.0) * 11500 * env).toInt().toShort()
+                }
+            }
+            "bounce_land" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (135.0 - t * 520.0).coerceAtLeast(52.0)
+                    val env = exp(-t * 28.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 19500 * env).toInt().toShort()
+                }
+            }
+            "bounce_boing" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 220.0 + sin(t * 48.0) * 120.0 + t * 720.0
+                    val env = exp(-t * 9.5)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 20000 * env).toInt().toShort()
+                }
+            }
+            "bounce_collect" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = if (t < 0.06) 880.0 else 1318.5
+                    val env = exp(-(t % 0.06) * 16.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 18500 * env).toInt().toShort()
+                }
+            }
+            "bounce_hit" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val wave = sin(2.0 * PI * 180.0 * t) * 0.5 + (Random.nextDouble() * 2.0 - 1.0) * 0.5
+                    val env = exp(-t * 20.0)
+                    buffer[i] = (wave.coerceIn(-1.0, 1.0) * 22500 * env).toInt().toShort()
+                }
+            }
+            "bounce_death" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (420.0 - t * 780.0).coerceAtLeast(85.0)
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = ((sin(2.0 * PI * freq * t) * 0.7 + sin(2.0 * PI * freq * 0.5 * t) * 0.3) * 23000 * env).toInt().toShort()
+                }
+            }
+            "bounce_win", "ludo_win" -> {
+                val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 1318.50)
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val idx = (t / 0.10).toInt().coerceIn(0, notes.lastIndex)
+                    val nt = t - idx * 0.10
+                    val env = exp(-nt * 7.5)
+                    buffer[i] = ((sin(2.0 * PI * notes[idx] * t) + 0.3 * sin(2.0 * PI * notes[idx] * 2.0 * t)) * 18000 * env).toInt().coerceIn(-32000, 32000).toShort()
+                }
+            }
+            "ludo_dice_roll" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val clickPhase = (t * 26.0) % 1.0
+                    val env = exp(-clickPhase * 18.0) * (1.0 - t * 0.65).coerceIn(0.2, 1.0)
+                    val rattle = sin(2.0 * PI * (680.0 + ((i / 1700) % 5) * 145.0) * t) * 0.55 + (Random.nextDouble() * 2.0 - 1.0) * 0.45
+                    buffer[i] = (rattle.coerceIn(-1.0, 1.0) * 19500 * env).toInt().toShort()
+                }
+            }
+            "ludo_dice_land", "chess_move" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val thud = sin(2.0 * PI * (if (name == "chess_move") 290.0 else 360.0) * t) * 0.72 + (Random.nextDouble() * 2.0 - 1.0) * 0.28
+                    val env = exp(-t * 36.0)
+                    buffer[i] = (thud.coerceIn(-1.0, 1.0) * 21000 * env).toInt().toShort()
+                }
+            }
+            "ludo_select", "ludo_turn" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = if (name == "ludo_select") 880.0 else 659.25
+                    val env = exp(-t * 28.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 14500 * env).toInt().toShort()
+                }
+            }
+            "ludo_step" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = exp(-t * 42.0)
+                    buffer[i] = (sin(2.0 * PI * 540.0 * t) * 15500 * env).toInt().toShort()
+                }
+            }
+            "ludo_capture", "chess_capture" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (620.0 - t * 2400.0).coerceAtLeast(160.0)
+                    val env = exp(-t * 16.0)
+                    buffer[i] = ((sin(2.0 * PI * freq * t) * 0.65 + (Random.nextDouble() - 0.5) * 0.5) * 23000 * env).toInt().toShort()
+                }
+            }
+            "ludo_home" -> {
+                val notes = doubleArrayOf(587.33, 783.99, 1046.50)
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val idx = (t / 0.11).toInt().coerceIn(0, notes.lastIndex)
+                    val env = exp(-(t % 0.11) * 10.0)
+                    buffer[i] = (sin(2.0 * PI * notes[idx] * t) * 19500 * env).toInt().toShort()
+                }
+            }
+            "chess_check" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = exp(-t * 16.0)
+                    buffer[i] = ((sin(2.0 * PI * 987.77 * t) + 0.5 * sin(2.0 * PI * 1480.0 * t)) * 16000 * env).toInt().toShort()
+                }
+            }
+            "car_door" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val latch = if (t > 0.08) sin(2.0 * PI * 150.0 * (t - 0.08)) * exp(-(t - 0.08) * 32.0) else 0.0
+                    val creak = if (t < 0.08) sin(2.0 * PI * 320.0 * t) * 0.3 else 0.0
+                    buffer[i] = ((latch + creak).coerceIn(-1.0, 1.0) * 22000).toInt().toShort()
+                }
+            }
+            "car_crash_light", "car_crash_heavy" -> {
+                val heavy = name == "car_crash_heavy"
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val metal = sin(2.0 * PI * (if (heavy) 210.0 else 320.0) * t) * 0.42 +
+                        sin(2.0 * PI * 890.0 * t) * 0.28 +
+                        (Random.nextDouble() * 2.0 - 1.0) * (if (heavy) 0.72 else 0.48)
+                    val crunch = exp(-t * (if (heavy) 7.5 else 14.0))
+                    buffer[i] = (metal.coerceIn(-1.0, 1.0) * (if (heavy) 29000 else 21500) * crunch).toInt().toShort()
+                }
+            }
+            "vehicle_skid" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val screech = sin(2.0 * PI * (1280.0 + sin(t * 22.0) * 140.0) * t) * 0.48 +
+                        (Random.nextDouble() * 2.0 - 1.0) * 0.36
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = (screech.coerceIn(-1.0, 1.0) * 16500 * env).toInt().toShort()
+                }
+            }
+            "car_knock_away" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val whoosh = (Random.nextDouble() * 2.0 - 1.0) * 0.50 +
+                        sin(2.0 * PI * (480.0 - t * 1150.0).coerceAtLeast(110.0) * t) * 0.50
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = (whoosh.coerceIn(-1.0, 1.0) * 20500 * env).toInt().toShort()
+                }
+            }
+            "boat_splash" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val noise = (Random.nextDouble() * 2.0 - 1.0) * 0.85
+                    val env = exp(-t * 10.5)
+                    buffer[i] = (noise * 18500 * env).toInt().toShort()
+                }
+            }
+            "chain_spin", "staff_spin" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val rattle = if (name == "chain_spin") sin(2.0 * PI * 1420.0 * t) * (if ((i / 600) % 2 == 0) 0.45 else 0.1) else 0.0
+                    val swirl = (Random.nextDouble() * 2.0 - 1.0) * 0.45 + sin(2.0 * PI * (280.0 + sin(t * 28.0) * 160.0) * t) * 0.35
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = ((swirl + rattle).coerceIn(-1.0, 1.0) * 19500 * env).toInt().toShort()
+                }
+            }
+            "chain_hit" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val clang = sin(2.0 * PI * 1180.0 * t) * 0.5 + sin(2.0 * PI * 2240.0 * t) * 0.3 + (Random.nextDouble() - 0.5) * 0.55
+                    val env = exp(-t * 20.0)
+                    buffer[i] = (clang.coerceIn(-1.0, 1.0) * 25500 * env).toInt().toShort()
+                }
+            }
+            "hammer_slam" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val boom = sin(2.0 * PI * (95.0 - t * 180.0).coerceAtLeast(32.0) * t) * 0.72 + (Random.nextDouble() - 0.5) * 0.55
+                    val env = exp(-t * 10.5)
+                    buffer[i] = (boom.coerceIn(-1.0, 1.0) * 29500 * env).toInt().toShort()
+                }
+            }
+            "spear_thrust" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val zip = sin(2.0 * PI * (1100.0 - t * 4800.0).coerceAtLeast(220.0) * t) * 0.5 + (Random.nextDouble() * 2.0 - 1.0) * 0.5
+                    val env = exp(-t * 22.0)
+                    buffer[i] = (zip.coerceIn(-1.0, 1.0) * 20500 * env).toInt().toShort()
+                }
+            }
+            "energy_slash" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val hum = sin(2.0 * PI * (480.0 + sin(t * 42.0) * 260.0) * t) * 0.65 + (Random.nextDouble() * 2.0 - 1.0) * 0.25
+                    val env = exp(-t * 12.0)
+                    buffer[i] = (hum.coerceIn(-1.0, 1.0) * 23500 * env).toInt().toShort()
+                }
+            }
+            "electric_zap" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val buzz = (if (sin(2.0 * PI * 380.0 * t) > 0) 0.5 else -0.5) + (Random.nextDouble() * 2.0 - 1.0) * 0.5
+                    val env = exp(-t * 18.0)
+                    buffer[i] = (buzz.coerceIn(-1.0, 1.0) * 23000 * env).toInt().toShort()
+                }
+            }
+            "enemy_death" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = (320.0 - t * 620.0).coerceAtLeast(52.0)
+                    val env = exp(-t * 6.5)
+                    buffer[i] = ((sin(2.0 * PI * freq * t) * 0.65 + (Random.nextDouble() - 0.5) * 0.35) * 23500 * env).toInt().toShort()
                 }
             }
             else -> {

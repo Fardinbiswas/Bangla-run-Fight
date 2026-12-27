@@ -40,12 +40,13 @@ fun CustomizationScreen(
     val statsRepo = remember { PlayerStatsRepository(context) }
     val customRepo = remember { CustomizationRepository(context) }
 
-    var activeCategory by remember { mutableStateOf(CustomCategory.SHIRT) }
+    var activeCategory by remember { mutableStateOf(CustomCategory.SUIT) }
     var outfit by remember { mutableStateOf(customRepo.getOutfit()) }
     var unlockedIds by remember { mutableStateOf(customRepo.getUnlockedIds()) }
     var coins by remember { mutableIntStateOf(customRepo.getTotalCoins()) }
     var rotation by remember { mutableFloatStateOf(16f) }
     var statusMsg by remember { mutableStateOf("") }
+    var pendingBuyItem by remember { mutableStateOf<CustomItemDef?>(null) }
 
     val baseHero = remember {
         val id = statsRepo.getSelectedCharacterId()
@@ -60,6 +61,37 @@ fun CustomizationScreen(
         outfit = customRepo.getOutfit()
         unlockedIds = customRepo.getUnlockedIds()
         coins = customRepo.getTotalCoins()
+    }
+
+    pendingBuyItem?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingBuyItem = null },
+            containerColor = Color(0xFF132238),
+            title = { Text("Confirm Purchase", color = Color(0xFFFFD700), fontWeight = FontWeight.Black) },
+            text = {
+                Text(
+                    "Buy ${item.nameBn} for ${item.price} coins?\nShared on your same hero in BOTH Fight Mode & Run Mode.",
+                    color = Color.White
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (customRepo.purchaseItem(item.id)) {
+                            statusMsg = "${item.nameBn} কেনা ও পরা হয়েছে!"
+                        } else {
+                            statusMsg = "পর্যাপ্ত কয়েন নেই (${item.price} প্রয়োজন)"
+                        }
+                        pendingBuyItem = null
+                        refresh()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                ) { Text("BUY & EQUIP", color = Color.White, fontWeight = FontWeight.Black) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBuyItem = null }) { Text("CANCEL", color = Color.LightGray) }
+            }
+        )
     }
 
     Box(
@@ -144,6 +176,7 @@ fun CustomizationScreen(
 
             // Item List for Selected Category
             val equippedId = when (activeCategory) {
+                CustomCategory.SUIT -> outfit.suitId
                 CustomCategory.SHIRT -> outfit.shirtId
                 CustomCategory.PANTS -> outfit.pantsId
                 CustomCategory.SHOES -> outfit.shoesId
@@ -200,10 +233,8 @@ fun CustomizationScreen(
                                     } else if (unlocked) {
                                         customRepo.equipItem(activeCategory, itemDef.id)
                                         statusMsg = "${itemDef.nameBn} পরা হয়েছে!"
-                                    } else if (customRepo.purchaseItem(itemDef.id)) {
-                                        statusMsg = "${itemDef.nameBn} কেনা ও পরা হয়েছে!"
                                     } else {
-                                        statusMsg = "পর্যাপ্ত কয়েন নেই (${itemDef.price} প্রয়োজন)"
+                                        pendingBuyItem = itemDef
                                     }
                                     refresh()
                                 },

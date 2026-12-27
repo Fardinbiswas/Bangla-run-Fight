@@ -304,6 +304,13 @@ object BusSmashPhysics {
     }
 }
 
+enum class VehicleTransitionPhase {
+    NONE,
+    BOARDING,
+    DRIVING,
+    EXITING
+}
+
 enum class InteractiveMissionMode(
     val titleBn: String,
     val storyBn: String,
@@ -322,6 +329,12 @@ enum class InteractiveMissionMode(
         "যাত্রীরা বিপদে! বাস চালিয়ে নিরাপদ স্টপেজে পৌঁছে দাও!",
         420f,
         220
+    ),
+    DHAKA_CAR_ESCAPE(
+        "গাড়ি এস্কেপ মিশন",
+        "গাড়ির দরজা খুলে ভেতরে ওঠো! ট্রাফিক সরিয়ে সামনে এগিয়ে যাও!",
+        360f,
+        200
     ),
     RANGAMATI_BOAT_RESCUE(
         "নৌকা উদ্ধার মিশন",
@@ -652,6 +665,12 @@ class CityRunEngine(
     var brakeWarningActive by mutableStateOf(false)
     var brakeWarningTextBn by mutableStateOf("")
     var missionOvershotStop by mutableStateOf(false)
+    var vehicleTransitionPhase by mutableStateOf(VehicleTransitionPhase.NONE)
+    @Volatile var vehicleTransitionProgress: Float = 0f
+    @Volatile var carDoorOpenFraction: Float = 0f
+    private val carsKnockedAwayIds = mutableSetOf<Long>()
+    var threeCarCrashVoiceTriggered by mutableStateOf(false)
+    val knockedAwayCarCount: Int get() = carsKnockedAwayIds.size
     @Volatile var missionAccelHeld: Boolean = false
     @Volatile var missionBrakeHeld: Boolean = false
     @Volatile var missionSafeDockActive: Boolean = false
@@ -916,6 +935,11 @@ class CityRunEngine(
         missionSpeedKmh = 0f
         missionRescuedCount = 0
         missionAwaitingBrakeStop = false
+        vehicleTransitionPhase = VehicleTransitionPhase.NONE
+        vehicleTransitionProgress = 0f
+        carDoorOpenFraction = 0f
+        carsKnockedAwayIds.clear()
+        threeCarCrashVoiceTriggered = false
         missionAccelHeld = false
         missionBrakeHeld = false
         boatVelocityX = 0f
@@ -1502,12 +1526,14 @@ class CityRunEngine(
                 announceBangla(entered.fullBannerBn, duration = 2.2f)
             }
 
-            // Trigger Interactive Story Vehicle Missions (Rajbari Train / Dhaka Bus / Rangamati Boat!)
+        // Trigger Interactive Story Vehicle Missions (Rajbari Train / Dhaka Bus / Dhaka Sedan / Rangamati Boat!)
             if (interactiveMission == InteractiveMissionMode.NONE && entered.id !in triggeredStoryMissionIds) {
                 val modeToLaunch = when {
                     city == CityType.RAJBARI && entered.id == "rb_khankhanapur" -> InteractiveMissionMode.RAJBARI_TRAIN_RESCUE
-                    city == CityType.DHAKA && (entered.id == "dh_motijheel" || entered.id == "dh_gulistan") -> InteractiveMissionMode.DHAKA_BUS_RESCUE
+                    city == CityType.DHAKA && entered.id == "dh_motijheel" -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
+                    city == CityType.DHAKA && entered.id == "dh_gulistan" -> InteractiveMissionMode.DHAKA_BUS_RESCUE
                     city == CityType.RANGAMATI && entered.id == "rm_kaptai" -> InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
+                    city == CityType.GAZIPUR && distanceMeters >= 180f -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
                     else -> InteractiveMissionMode.NONE
                 }
                 if (modeToLaunch != InteractiveMissionMode.NONE) {
@@ -1616,10 +1642,21 @@ class CityRunEngine(
         interactiveMission = mode
         missionDrivingProgress = 0f
         missionSpeedKmh = when (mode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 22f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 20f
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 16f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 18f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 14f
+            InteractiveMissionMode.DHAKA_CAR_ESCAPE -> 16f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 12f
             InteractiveMissionMode.NONE -> 0f
+        }
+        vehicleTransitionPhase = VehicleTransitionPhase.BOARDING
+        vehicleTransitionProgress = 0f
+        carDoorOpenFraction = 0f
+        if (mode == InteractiveMissionMode.DHAKA_CAR_ESCAPE || mode == InteractiveMissionMode.DHAKA_BUS_RESCUE) {
+            playSfx("car_door")
+        } else if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+            playSfx("boat_splash")
+        } else if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) {
+            playSfx("train_horn")
         }
         missionRescuedCount = 0
         missionStrandedTarget = 3
@@ -1733,6 +1770,48 @@ class CityRunEngine(
         }
     }
 
+    /**
+     * Smoothly slows down, opens door/steps out onto running lane, and resumes normal Run Mode!
+     */
+    fun requestExitVehicle() {
+        if (interactiveMission == InteractiveMissionMode.NONE || vehicleTransitionPhase == VehicleTransitionPhase.EXITING) return
+        missionAccelHeld = false
+        missionBrakeHeld = true
+        vehicleTransitionPhase = VehicleTransitionPhase.EXITING
+        vehicleTransitionProgress = 0f
+        if (interactiveMission == InteractiveMissionMode.DHAKA_CAR_ESCAPE || interactiveMission == InteractiveMissionMode.DHAKA_BUS_RESCUE) {
+            playSfx("vehicle_skid")
+            playSfx("car_door")
+        } else if (interactiveMission == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
+            playSfx("boat_splash")
+        }
+    }
+
+    /**
+     * Registers a unique car knock-away impact (never double-counts the same car ID!).
+     * On the 3rd unique car knock-away during a single Run Mode session, triggers the
+     * humorous Bengali line "সব জয় বাংলা করে দিলি!" once with fast energetic delivery.
+     */
+    fun registerKnockedAwayCar(vehicleId: Long, vehicleType: ObstacleType, impactSpeedKmh: Float): Boolean {
+        val isHeavy = impactSpeedKmh >= 48f || vehicleType == ObstacleType.CAR
+        playSfx(if (isHeavy) "car_crash_heavy" else "car_crash_light")
+        playSfx("car_knock_away")
+        if (impactSpeedKmh >= 36f) playSfx("vehicle_skid")
+
+        if (vehicleType != ObstacleType.CAR) return false
+        val added = carsKnockedAwayIds.add(vehicleId)
+        if (added && carsKnockedAwayIds.size >= 3 && !threeCarCrashVoiceTriggered) {
+            threeCarCrashVoiceTriggered = true
+            val line = "সব জয় বাংলা করে দিলি!"
+            banglaAnnouncementText = line
+            banglaTextTimer = 3.2f
+            showEventBanner(line, 3.2f)
+            audioManager.speakBanglaExpressive(line, speechRate = 1.42f, pitch = 1.14f)
+            return true
+        }
+        return false
+    }
+
     fun retryInteractiveMission() {
         val current = interactiveMission
         if (current != InteractiveMissionMode.NONE) {
@@ -1778,9 +1857,31 @@ class CityRunEngine(
 
     private fun updateInteractiveMission(dt: Float) {
         val mode = interactiveMission
+        // Smooth cinematic BOARDING / EXITING animation phases synchronized with vehicle doors & hero position
+        if (vehicleTransitionPhase == VehicleTransitionPhase.BOARDING) {
+            vehicleTransitionProgress = (vehicleTransitionProgress + dt / 0.95f).coerceIn(0f, 1f)
+            carDoorOpenFraction = kotlin.math.sin(vehicleTransitionProgress * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
+            if (vehicleTransitionProgress >= 1f) {
+                vehicleTransitionPhase = VehicleTransitionPhase.DRIVING
+                carDoorOpenFraction = 0f
+                if (mode == InteractiveMissionMode.DHAKA_CAR_ESCAPE || mode == InteractiveMissionMode.DHAKA_BUS_RESCUE) {
+                    playSfx("car_door")
+                }
+            }
+        } else if (vehicleTransitionPhase == VehicleTransitionPhase.EXITING) {
+            missionSpeedKmh = (missionSpeedKmh - 65f * dt).coerceAtLeast(0f)
+            vehicleTransitionProgress = (vehicleTransitionProgress + dt / 0.78f).coerceIn(0f, 1f)
+            carDoorOpenFraction = kotlin.math.sin(vehicleTransitionProgress * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
+            if (vehicleTransitionProgress >= 1f) {
+                finishInteractiveMission(completed = false)
+                return
+            }
+        }
+
         val maxSpeed = when (mode) {
             InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 92f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> 76f
+            InteractiveMissionMode.DHAKA_CAR_ESCAPE -> 88f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 56f
             InteractiveMissionMode.NONE -> 0f
         }
@@ -1830,19 +1931,23 @@ class CityRunEngine(
         val remaining = targetStopMeters - missionDrivingProgress
         missionDestinationZ = (PLAYER_Z - remaining * 0.028f).coerceIn(-0.45f, PLAYER_Z + 0.16f)
 
-        // Spawn steering/smashable vehicles during Bus & Boat rescue
-        if ((mode == InteractiveMissionMode.DHAKA_BUS_RESCUE || mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) && dz > 0f) {
+        // Spawn steering/smashable vehicles during Bus, Car Escape & Boat rescue
+        if ((mode == InteractiveMissionMode.DHAKA_BUS_RESCUE ||
+                mode == InteractiveMissionMode.DHAKA_CAR_ESCAPE ||
+                mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) && dz > 0f
+        ) {
             missionHazardSpawnAccum += dz
-            if (missionHazardSpawnAccum >= 0.44f && obstacleList.size < 5 && remaining > 40f) {
+            if (missionHazardSpawnAccum >= 0.40f && obstacleList.size < 5 && remaining > 40f) {
                 missionHazardSpawnAccum = 0f
                 val hazardLane = (0..2).random()
                 val hType = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
                     ObstacleType.FLOATING_LOG
                 } else {
                     listOf(
+                        ObstacleType.CAR,
+                        ObstacleType.CAR,
                         ObstacleType.CNG,
                         ObstacleType.RICKSHAW,
-                        ObstacleType.CAR,
                         ObstacleType.MOTORCYCLE,
                         ObstacleType.BICYCLE
                     ).random()
@@ -1901,15 +2006,19 @@ class CityRunEngine(
                         }
                         if (nextZ in (PLAYER_Z - hitHalfZ)..(PLAYER_Z + hitHalfZ)) {
                             passed = true
-                            if (mode == InteractiveMissionMode.DHAKA_BUS_RESCUE && BusSmashPhysics.isSmashableSmallVehicle(obs.type)) {
-                                // BUS SMASH: launch small vehicle toward roadside; bus stays 100% UNDAMAGED & keeps driving!
+                            if ((mode == InteractiveMissionMode.DHAKA_BUS_RESCUE || mode == InteractiveMissionMode.DHAKA_CAR_ESCAPE) &&
+                                BusSmashPhysics.isSmashableSmallVehicle(obs.type)
+                            ) {
+                                // BUS/CAR SMASH: launch small vehicle toward roadside; player vehicle stays 100% UNDAMAGED!
                                 smashedOut = true
                                 val vehicleWorldX = (obs.laneIndex - 1f) * VehicleScaleConfig.LANE_SPACING
                                 spawnSmashedVehicle(obs.type, playerWorldX, vehicleWorldX, nextZ, (obs.id % 4L).toInt())
                                 bonusScoreAccum += 40
-                                playSfx("hit")
+                                registerKnockedAwayCar(obs.id, obs.type, missionSpeedKmh)
                                 spawnDustParticles(obs.laneIndex.toFloat(), nextZ, Color(0xFFFFD54F), 14)
-                                showEventBanner("বাস ধাক্কা! +40", 0.9f)
+                                if (!threeCarCrashVoiceTriggered || obs.type != ObstacleType.CAR) {
+                                    showEventBanner(if (mode == InteractiveMissionMode.DHAKA_BUS_RESCUE) "বাস ধাক্কা! +40" else "গাড়ি ধাক্কা! +40", 0.9f)
+                                }
                             } else {
                                 missionSpeedKmh = (missionSpeedKmh * 0.45f).coerceAtLeast(6f)
                                 playSfx("hit")
@@ -1927,11 +2036,13 @@ class CityRunEngine(
 
         // Smart Brake Warning System (strictly distance-based, ZERO auto-braking!)
         when (mode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE, InteractiveMissionMode.DHAKA_BUS_RESCUE -> {
-                val warnText = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) {
-                    "সামনে স্টেশন! ব্রেক চাপুন!"
-                } else {
-                    "সামনে বাস স্টপেজ! ব্রেক চাপুন!"
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE,
+            InteractiveMissionMode.DHAKA_BUS_RESCUE,
+            InteractiveMissionMode.DHAKA_CAR_ESCAPE -> {
+                val warnText = when (mode) {
+                    InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> "সামনে স্টেশন! ব্রেক চাপুন!"
+                    InteractiveMissionMode.DHAKA_CAR_ESCAPE -> "গাড়ি থামান! ব্রেক চাপুন!"
+                    else -> "সামনে বাস স্টপেজ! ব্রেক চাপুন!"
                 }
                 val inStopWindow = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_ZONE_BEFORE_METERS
                 val approaching = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_WARNING_LEAD_METERS
@@ -1995,6 +2106,9 @@ class CityRunEngine(
         brakeWarningActive = false
         brakeWarningTextBn = ""
         missionOvershotStop = false
+        vehicleTransitionPhase = VehicleTransitionPhase.NONE
+        vehicleTransitionProgress = 0f
+        carDoorOpenFraction = 0f
         missionSafeDockActive = false
         missionDrivingProgress = 0f
         missionSpeedKmh = 0f

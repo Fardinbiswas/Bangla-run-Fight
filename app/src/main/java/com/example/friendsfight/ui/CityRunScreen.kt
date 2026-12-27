@@ -719,6 +719,12 @@ fun CityRunScreen(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 ) { Text("HORN", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black) }
                             }
+                            Button(
+                                onClick = { engine.requestExitVehicle() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF455A64)),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                            ) { Text("EXIT", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black) }
                             val brakeColor = if (showBrakeAlert) {
                                 lerp(Color(0xFFD50000), Color(0xFFFF5252), warnBlink)
                             } else {

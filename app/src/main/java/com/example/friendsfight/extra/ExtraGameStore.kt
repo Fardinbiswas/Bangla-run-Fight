@@ -33,7 +33,7 @@ class ExtraGameStore(context: Context) {
         const val KEY_SCHEMA_VERSION = "schema_version"
         const val CURRENT_SCHEMA_VERSION = 1
         const val MAX_CHESS_HISTORY = 25
-        const val TOTAL_BOUNCE_LEVELS = 30
+        const val TOTAL_BOUNCE_LEVELS = 36
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {

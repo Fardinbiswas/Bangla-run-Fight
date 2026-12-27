@@ -222,6 +222,11 @@ private class MultiFighterRenderer(
         FighterState.KNIFE_SLASH -> CharacterAnimState.KNIFE_SLASH
         FighterState.STICK_SWING -> CharacterAnimState.STICK_SWING
         FighterState.SWORD_SLASH -> CharacterAnimState.SWORD_SLASH
+        FighterState.DUAL_SLASH -> CharacterAnimState.SWORD_SLASH
+        FighterState.SPEAR_THRUST -> CharacterAnimState.KNIFE_SLASH
+        FighterState.STAFF_SPIN -> CharacterAnimState.STICK_SWING
+        FighterState.HAMMER_SLAM -> CharacterAnimState.HEAVY_WEAPON_SWING
+        FighterState.CHAIN_SPIN -> CharacterAnimState.SPINNING_KICK
         FighterState.HEAVY_WEAPON_SWING -> CharacterAnimState.HEAVY_WEAPON_SWING
         FighterState.KICKING -> CharacterAnimState.KICKING
         FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK

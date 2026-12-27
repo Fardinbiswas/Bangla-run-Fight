@@ -211,7 +211,7 @@ fun CombatArenaScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                LeftDPad(
+                VirtualAnalogJoystick(
                     engine = engine,
                     modifier = Modifier.align(Alignment.BottomStart)
                 )
@@ -658,52 +658,98 @@ fun FighterHudInfo(
 }
 
 @Composable
-fun LeftDPad(
+fun VirtualAnalogJoystick(
     engine: GameEngine,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    val outerSize = 132.dp
+    val maxRadiusPxRef = remember { mutableFloatStateOf(120f) }
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(outerSize)
+            .pointerInput(engine) {
+                maxRadiusPxRef.floatValue = (size.width * 0.34f).coerceAtLeast(36f)
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointerId = down.id
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        isDragging = true
+
+                        fun updateStick(pos: Offset) {
+                            val delta = pos - center
+                            val dist = kotlin.math.hypot(delta.x, delta.y)
+                            val maxR = maxRadiusPxRef.floatValue
+                            val clamped = if (dist > maxR) delta * (maxR / dist) else delta
+                            knobOffset = clamped
+                            val nx = (clamped.x / maxR).coerceIn(-1f, 1f)
+                            val ny = (clamped.y / maxR).coerceIn(-1f, 1f)
+                            // Deadzone prevents unintended jitter when tapping near center
+                            if (kotlin.math.abs(nx) < 0.22f) {
+                                engine.analogMoveX = 0f
+                                engine.isHoldingLeft = false
+                                engine.isHoldingRight = false
+                            } else {
+                                engine.analogMoveX = nx
+                                engine.isHoldingLeft = nx < 0f
+                                engine.isHoldingRight = nx > 0f
+                            }
+                            if (ny < -0.64f) engine.playerJump()
+                            else if (ny > 0.64f) engine.playerDuck()
+                        }
+
+                        updateStick(down.position)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val change = ev.changes.firstOrNull { it.id == pointerId }
+                            if (change == null || !change.pressed) {
+                                isDragging = false
+                                knobOffset = Offset.Zero
+                                engine.analogMoveX = 0f
+                                engine.isHoldingLeft = false
+                                engine.isHoldingRight = false
+                                break
+                            }
+                            updateStick(change.position)
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        PressHoldButton(
-            icon = Icons.Rounded.KeyboardArrowUp,
-            label = "JUMP",
-            color = Color(0xFF162447),
-            size = 62.dp,
-            onPressDown = { engine.playerJump() },
-            onRelease = {}
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            PressHoldButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                label = "LEFT",
-                color = Color(0xFF162447),
-                size = 64.dp,
-                onPressDown = { engine.isHoldingLeft = true },
-                onRelease = { engine.isHoldingLeft = false }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = size.minDimension / 2f
+            drawCircle(Color(0x660B1D33), radius = r, center = c)
+            drawCircle(
+                if (isDragging) Color(0xFF40C4FF) else Color(0x9980D8FF),
+                radius = r - 3f,
+                center = c,
+                style = Stroke(width = 4f)
             )
-
-            PressHoldButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                label = "RIGHT",
-                color = Color(0xFF162447),
-                size = 64.dp,
-                onPressDown = { engine.isHoldingRight = true },
-                onRelease = { engine.isHoldingRight = false }
+            // Subtle compass ticks
+            for (angle in intArrayOf(0, 90, 180, 270)) {
+                val rad = angle * kotlin.math.PI / 180.0
+                val tx = c.x + (kotlin.math.cos(rad) * (r * 0.78f)).toFloat()
+                val ty = c.y + (kotlin.math.sin(rad) * (r * 0.78f)).toFloat()
+                drawCircle(Color(0xAA80D8FF), radius = 4f, center = Offset(tx, ty))
+            }
+            // Inner glowing analog thumbstick knob
+            val knobPos = c + knobOffset
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0xFF80D8FF), Color(0xFF0288D1), Color(0xFF0D47A1)),
+                    center = knobPos,
+                    radius = r * 0.42f
+                ),
+                radius = r * 0.36f,
+                center = knobPos
             )
+            drawCircle(Color.White.copy(alpha = 0.85f), radius = r * 0.36f, center = knobPos, style = Stroke(3f))
         }
-
-        PressHoldButton(
-            icon = Icons.Rounded.KeyboardArrowDown,
-            label = "DUCK",
-            color = Color(0xFF162447),
-            size = 62.dp,
-            onPressDown = { engine.playerDuck() },
-            onRelease = {}
-        )
     }
 }
 
@@ -722,32 +768,38 @@ fun RightActionCluster(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            PressHoldButton(
+                icon = Icons.Rounded.KeyboardArrowUp,
+                label = "JUMP",
+                color = Color(0xFF1F4068),
+                size = 54.dp,
+                onPressDown = { engine.playerJump() },
+                onRelease = {}
+            )
             PressHoldButton(
                 icon = Icons.Rounded.FlashOn,
-                label = "PUNCH",
+                label = "ATTACK",
                 color = Color(0xFFE94560),
-                size = 54.dp,
+                size = 62.dp,
                 onPressDown = { engine.playerPunch() },
                 onRelease = {}
             )
-
             PressHoldButton(
                 icon = Icons.Rounded.FitnessCenter,
-                label = "H.PUNCH",
+                label = "HEAVY",
                 color = Color(0xFFD32F2F),
-                size = 54.dp,
+                size = 58.dp,
                 onPressDown = { engine.playerStrongPunch() },
                 onRelease = {}
             )
-
             PressHoldButton(
                 icon = Icons.Rounded.AutoAwesome,
                 label = ultLabel,
                 color = if (canUltimate) Color(0xFFFFAB00) else Color(0xFF2D2F45),
-                size = 54.dp,
+                size = 50.dp,
                 enabled = true,
                 isGlowing = canUltimate,
                 onPressDown = { engine.playerUltimate() },
@@ -755,36 +807,15 @@ fun RightActionCluster(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PressHoldButton(
-                icon = Icons.Rounded.SportsMartialArts,
-                label = "KICK",
-                color = Color(0xFFFF9800),
-                size = 54.dp,
-                onPressDown = { engine.playerKick() },
-                onRelease = {}
-            )
-
-            PressHoldButton(
-                icon = Icons.Rounded.Bolt,
-                label = "H.KICK",
-                color = Color(0xFFEF6C00),
-                size = 54.dp,
-                onPressDown = { engine.playerHeavyKick() },
-                onRelease = {}
-            )
-        }
-
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             PressHoldButton(
                 icon = Icons.AutoMirrored.Rounded.DirectionsRun,
-                label = "DODGE",
+                label = "DASH",
                 color = Color(0xFF00897B),
-                size = 52.dp,
+                size = 54.dp,
                 onPressDown = { engine.playerDodge() },
                 onRelease = {}
             )
-
             PressHoldButton(
                 icon = Icons.Rounded.Shield,
                 label = "BLOCK",
@@ -796,12 +827,19 @@ fun RightActionCluster(
                     engine.playerBlock(false)
                 }
             )
-
+            PressHoldButton(
+                icon = Icons.Rounded.SportsMartialArts,
+                label = "KICK",
+                color = Color(0xFFFF9800),
+                size = 54.dp,
+                onPressDown = { engine.playerKick() },
+                onRelease = {}
+            )
             PressHoldButton(
                 icon = Icons.Rounded.LocalFireDepartment,
                 label = spLabel,
                 color = if (canSpecial) Color(0xFF00E5FF) else Color(0xFF3E4259),
-                size = 60.dp,
+                size = 62.dp,
                 enabled = true,
                 isGlowing = canSpecial,
                 onPressDown = { engine.playerSpecial() },

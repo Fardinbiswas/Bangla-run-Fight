@@ -64,7 +64,10 @@ class GameEngine(
     val heroSpawnX: Float get() = arenaCenterX - spawnOffset   // STRICT LEFT = 350f
     val enemySpawnX: Float get() = arenaCenterX + spawnOffset  // STRICT RIGHT = 650f
 
-    private val initialPlayer = statsRepo.createUpgradedPlayerFighter(heroSpawnX).copy(
+    private val initialPlayer = CustomizationRepository.applyOutfitToFighter(
+        statsRepo.createUpgradedPlayerFighter(heroSpawnX),
+        playerOutfit
+    ).copy(
         facingRight = true
     )
     private val initialOpponent = selectedVillain.copy(
@@ -129,6 +132,7 @@ class GameEngine(
     var isHoldingLeft by mutableStateOf(value = false)
     var isHoldingRight by mutableStateOf(value = false)
     var isHoldingBlock by mutableStateOf(value = false)
+    @Volatile var analogMoveX: Float = 0f
 
     var hitEffects by mutableStateOf(listOf<HitEffect>())
     var screenShakeAmount by mutableFloatStateOf(0f)
@@ -215,6 +219,7 @@ class GameEngine(
         isHoldingLeft = false
         isHoldingRight = false
         isHoldingBlock = false
+        analogMoveX = 0f
         hitEffects = emptyList()
         screenShakeAmount = 0f
         playerComboCount = 0
@@ -423,10 +428,12 @@ class GameEngine(
                     player.state = FighterState.IDLE
                     player.actionTimer = 0
                 }
-                if (isHoldingLeft) {
-                    playerMoveLeft()
-                } else if (isHoldingRight) {
-                    playerMoveRight()
+                if (isHoldingLeft || analogMoveX < -0.18f) {
+                    val mag = if (isHoldingLeft) 1f else (-analogMoveX).coerceIn(0.25f, 1f)
+                    playerMoveLeft(mag)
+                } else if (isHoldingRight || analogMoveX > 0.18f) {
+                    val mag = if (isHoldingRight) 1f else analogMoveX.coerceIn(0.25f, 1f)
+                    playerMoveRight(mag)
                 } else if (player.state == FighterState.WALKING && player.y == 0f) {
                     player.state = FighterState.IDLE
                 }
@@ -835,20 +842,20 @@ class GameEngine(
         audioManager.playSoundEffect("jump")
     }
 
-    fun playerMoveLeft() {
+    fun playerMoveLeft(speedScale: Float = 1f) {
         if (matchStatus != MatchStatus.FIGHTING || player.state == FighterState.HURT || player.state == FighterState.KO) return
         if (player.state == FighterState.IDLE || player.state == FighterState.WALKING || player.state == FighterState.JUMPING) {
             val speedBonus = statsRepo.getSpeedLevel() * 0.45f
-            player.velocityX = -(6.6f + speedBonus) * playerSkillSet.moveSpeedMult
+            player.velocityX = -(6.6f + speedBonus) * playerSkillSet.moveSpeedMult * speedScale.coerceIn(0.25f, 1f)
             if (player.y == 0f) player.state = FighterState.WALKING
         }
     }
 
-    fun playerMoveRight() {
+    fun playerMoveRight(speedScale: Float = 1f) {
         if (matchStatus != MatchStatus.FIGHTING || player.state == FighterState.HURT || player.state == FighterState.KO) return
         if (player.state == FighterState.IDLE || player.state == FighterState.WALKING || player.state == FighterState.JUMPING) {
             val speedBonus = statsRepo.getSpeedLevel() * 0.45f
-            player.velocityX = (6.6f + speedBonus) * playerSkillSet.moveSpeedMult
+            player.velocityX = (6.6f + speedBonus) * playerSkillSet.moveSpeedMult * speedScale.coerceIn(0.25f, 1f)
             if (player.y == 0f) player.state = FighterState.WALKING
         }
     }
@@ -1003,7 +1010,11 @@ class GameEngine(
         val lunge = when (attackState) {
             FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 3.8f * dir
             FighterState.KNIFE_SLASH -> 4.6f * dir
-            FighterState.STICK_SWING, FighterState.SWORD_SLASH -> 5.0f * dir
+            FighterState.STICK_SWING, FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 5.0f * dir
+            FighterState.SPEAR_THRUST -> 6.0f * dir
+            FighterState.STAFF_SPIN -> 4.4f * dir
+            FighterState.HAMMER_SLAM -> 5.8f * dir
+            FighterState.CHAIN_SPIN -> 3.6f * dir
             FighterState.HEAVY_WEAPON_SWING -> 5.6f * dir
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.COUNTERING -> 5.4f * dir
             FighterState.KICKING, FighterState.FRONT_KICK -> 4.6f * dir
@@ -1020,8 +1031,8 @@ class GameEngine(
             velocityX = lunge
         )
         val staminaCost = when (attackState) {
-            FighterState.SPECIAL, FighterState.HEAVY_WEAPON_SWING -> 16f
-            FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> 12f
+            FighterState.SPECIAL, FighterState.HEAVY_WEAPON_SWING, FighterState.HAMMER_SLAM, FighterState.CHAIN_SPIN -> 16f
+            FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK, FighterState.SPEAR_THRUST, FighterState.STAFF_SPIN -> 12f
             else -> 7f
         }
         if (attacker.isPlayer) {
@@ -1041,7 +1052,8 @@ class GameEngine(
         }
 
         when (attackState) {
-            FighterState.KNIFE_SLASH, FighterState.STICK_SWING, FighterState.SWORD_SLASH, FighterState.HEAVY_WEAPON_SWING ->
+            FighterState.KNIFE_SLASH, FighterState.STICK_SWING, FighterState.SWORD_SLASH, FighterState.HEAVY_WEAPON_SWING,
+            FighterState.DUAL_SLASH, FighterState.SPEAR_THRUST, FighterState.STAFF_SPIN, FighterState.HAMMER_SLAM, FighterState.CHAIN_SPIN ->
                 audioManager.playSoundEffect(WeaponCatalog.swingSfxFor(attacker.equippedWeaponId))
             FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> audioManager.playSoundEffect("punch")
             FighterState.KICKING, FighterState.FRONT_KICK, FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> audioManager.playSoundEffect("kick")
@@ -1130,8 +1142,9 @@ class GameEngine(
             val baseChip = when (attacker.state) {
                 FighterState.PUNCHING, FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 1f
                 FighterState.KNIFE_SLASH -> 2f
-                FighterState.STICK_SWING, FighterState.SWORD_SLASH -> 3f
-                FighterState.HEAVY_WEAPON_SWING -> 4f
+                FighterState.STICK_SWING, FighterState.SWORD_SLASH, FighterState.DUAL_SLASH, FighterState.STAFF_SPIN -> 3f
+                FighterState.SPEAR_THRUST, FighterState.CHAIN_SPIN -> 3.5f
+                FighterState.HEAVY_WEAPON_SWING, FighterState.HAMMER_SLAM -> 4f
                 FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 2f
                 FighterState.KICKING, FighterState.FRONT_KICK -> 2f
                 FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> 3f
@@ -1171,8 +1184,11 @@ class GameEngine(
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> CombatBalanceConfig.hookDamage
             FighterState.KNIFE_SLASH -> CombatBalanceConfig.hookDamage
             FighterState.STICK_SWING -> CombatBalanceConfig.normalKickDamage + 1f
-            FighterState.SWORD_SLASH -> CombatBalanceConfig.uppercutDamage
-            FighterState.HEAVY_WEAPON_SWING -> CombatBalanceConfig.heavyKickDamage + 2f
+            FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> CombatBalanceConfig.uppercutDamage
+            FighterState.SPEAR_THRUST -> CombatBalanceConfig.uppercutDamage + 1f
+            FighterState.STAFF_SPIN -> CombatBalanceConfig.frontKickDamage + 1f
+            FighterState.CHAIN_SPIN -> CombatBalanceConfig.heavyKickDamage + 1f
+            FighterState.HEAVY_WEAPON_SWING, FighterState.HAMMER_SLAM -> CombatBalanceConfig.heavyKickDamage + 2f
             FighterState.STRONG_PUNCH -> CombatBalanceConfig.heavyPunchDamage
             FighterState.UPPERCUT -> CombatBalanceConfig.uppercutDamage
             FighterState.KICKING -> CombatBalanceConfig.normalKickDamage
@@ -1212,7 +1228,11 @@ class GameEngine(
         if (attacker.isPlayer) {
             playerComboCount++
             val isImpressiveHit = attacker.state == FighterState.HEAVY_WEAPON_SWING ||
+                attacker.state == FighterState.HAMMER_SLAM ||
+                attacker.state == FighterState.CHAIN_SPIN ||
+                attacker.state == FighterState.SPEAR_THRUST ||
                 attacker.state == FighterState.SWORD_SLASH ||
+                attacker.state == FighterState.DUAL_SLASH ||
                 attacker.state == FighterState.ROUNDHOUSE_KICK ||
                 attacker.state == FighterState.HEAVY_KICK ||
                 attacker.state == FighterState.UPPERCUT ||
@@ -1233,7 +1253,11 @@ class GameEngine(
 
         val isHeavyStrike = attacker.state == FighterState.UPPERCUT ||
             attacker.state == FighterState.HEAVY_WEAPON_SWING ||
+            attacker.state == FighterState.HAMMER_SLAM ||
+            attacker.state == FighterState.CHAIN_SPIN ||
+            attacker.state == FighterState.SPEAR_THRUST ||
             attacker.state == FighterState.SWORD_SLASH ||
+            attacker.state == FighterState.DUAL_SLASH ||
             attacker.state == FighterState.ROUNDHOUSE_KICK ||
             attacker.state == FighterState.STRONG_PUNCH ||
             attacker.state == FighterState.HEAVY_KICK ||
@@ -1242,7 +1266,8 @@ class GameEngine(
 
         // Balance/Stamina depletion knockdown (only after MULTIPLE strong hits, never after 1-2 punches!)
         val balanceLoss = when {
-            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING -> 36f
+            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING || attacker.state == FighterState.HAMMER_SLAM -> 36f
+            attacker.state == FighterState.CHAIN_SPIN -> 30f
             isHeavyStrike -> 26f
             attacker.state == FighterState.KNIFE_SLASH -> 16f
             else -> 12f
@@ -1287,10 +1312,10 @@ class GameEngine(
         val knockback = when {
             shouldKnockdown -> 21f
             shouldEscapeBack -> 17.5f
-            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING -> 17f
-            attacker.state == FighterState.UPPERCUT || attacker.state == FighterState.ROUNDHOUSE_KICK || attacker.state == FighterState.SWORD_SLASH -> 15.5f
-            attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.HEAVY_KICK || attacker.state == FighterState.COUNTERING || attacker.state == FighterState.STICK_SWING -> 14.5f
-            attacker.state == FighterState.KICKING || attacker.state == FighterState.HOOK_LEFT || attacker.state == FighterState.HOOK_RIGHT || attacker.state == FighterState.KNIFE_SLASH -> 12f
+            attacker.state == FighterState.SPECIAL || attacker.state == FighterState.HEAVY_WEAPON_SWING || attacker.state == FighterState.HAMMER_SLAM -> 17f
+            attacker.state == FighterState.UPPERCUT || attacker.state == FighterState.ROUNDHOUSE_KICK || attacker.state == FighterState.SWORD_SLASH || attacker.state == FighterState.CHAIN_SPIN -> 15.5f
+            attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.HEAVY_KICK || attacker.state == FighterState.COUNTERING || attacker.state == FighterState.STICK_SWING || attacker.state == FighterState.DUAL_SLASH || attacker.state == FighterState.SPEAR_THRUST -> 14.5f
+            attacker.state == FighterState.KICKING || attacker.state == FighterState.HOOK_LEFT || attacker.state == FighterState.HOOK_RIGHT || attacker.state == FighterState.KNIFE_SLASH || attacker.state == FighterState.STAFF_SPIN -> 12f
             else -> 9f
         }
         if (shouldEscapeBack && !defender.isPlayer) {
@@ -1350,9 +1375,10 @@ class GameEngine(
         val impactColor = when {
             isBossMove || attacker.state == FighterState.SPECIAL -> Color(0xFFFFD700)
             attacker.state == FighterState.KNIFE_SLASH -> Color(0xFFFF1744)
-            attacker.state == FighterState.SWORD_SLASH -> Color(0xFF00E5FF)
-            attacker.state == FighterState.STICK_SWING -> Color(0xFFFFB74D)
-            attacker.state == FighterState.HEAVY_WEAPON_SWING -> Color(0xFFFFD700)
+            attacker.state == FighterState.SWORD_SLASH || attacker.state == FighterState.DUAL_SLASH || attacker.state == FighterState.SPEAR_THRUST -> Color(0xFF00E5FF)
+            attacker.state == FighterState.CHAIN_SPIN -> Color(0xFFFF6D00)
+            attacker.state == FighterState.STICK_SWING || attacker.state == FighterState.STAFF_SPIN -> Color(0xFFFFB74D)
+            attacker.state == FighterState.HEAVY_WEAPON_SWING || attacker.state == FighterState.HAMMER_SLAM -> Color(0xFFFFD700)
             else -> Color(0xFFFF5252)
         }
         addHitEffect(
@@ -1390,6 +1416,7 @@ class GameEngine(
             winnerText = "${opponent.name} WINS!"
             roundMessage = "K.O. / DEFEAT"
         } else {
+            audioManager.playSoundEffect("enemy_death")
             winnerText = "${player.name.uppercase()} WINS!"
             roundMessage = "K.O. / VICTORY"
             announceBangla("জিতে গেছিস!", duration = 2.4f, cooldown = 2.0f, force = true)
@@ -1406,6 +1433,11 @@ class GameEngine(
             state == FighterState.STICK_SWING ||
             state == FighterState.SWORD_SLASH ||
             state == FighterState.HEAVY_WEAPON_SWING ||
+            state == FighterState.DUAL_SLASH ||
+            state == FighterState.SPEAR_THRUST ||
+            state == FighterState.STAFF_SPIN ||
+            state == FighterState.HAMMER_SLAM ||
+            state == FighterState.CHAIN_SPIN ||
             state == FighterState.KICKING ||
             state == FighterState.FRONT_KICK ||
             state == FighterState.ROUNDHOUSE_KICK ||
@@ -1420,7 +1452,11 @@ class GameEngine(
             FighterState.KNIFE_SLASH -> 15
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15
             FighterState.STICK_SWING -> 19
-            FighterState.SWORD_SLASH -> 20
+            FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 20
+            FighterState.SPEAR_THRUST -> 18
+            FighterState.STAFF_SPIN -> 22
+            FighterState.HAMMER_SLAM -> 26
+            FighterState.CHAIN_SPIN -> 28
             FighterState.HEAVY_WEAPON_SWING -> 26
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 18
             FighterState.KICKING, FighterState.FRONT_KICK -> 18
@@ -1444,6 +1480,11 @@ class GameEngine(
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.COUNTERING -> 158f
             FighterState.KICKING, FighterState.FRONT_KICK -> 170f
             FighterState.ROUNDHOUSE_KICK, FighterState.HEAVY_KICK -> 185f
+            FighterState.DUAL_SLASH -> 178f
+            FighterState.SPEAR_THRUST -> 225f
+            FighterState.STAFF_SPIN -> 195f
+            FighterState.HAMMER_SLAM -> 195f
+            FighterState.CHAIN_SPIN -> 260f
             FighterState.SPECIAL -> 245f
             else -> 100f
         }

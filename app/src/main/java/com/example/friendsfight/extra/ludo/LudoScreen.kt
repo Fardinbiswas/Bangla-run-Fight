@@ -1,6 +1,12 @@
 package com.example.friendsfight.extra.ludo
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,9 +24,11 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -35,9 +43,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.friendsfight.extra.*
+import com.example.friendsfight.game.AudioManager
 import com.example.friendsfight.game.PlayerStatsRepository
 import com.example.friendsfight.multiplayer.ConnectionStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 enum class LudoMode(val label: String) {
@@ -52,9 +62,11 @@ enum class LudoMode(val label: String) {
 fun LudoScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { ExtraGameStore(context) }
+    val audio = remember { AudioManager(context) }
     val playerRepo = remember { PlayerStatsRepository(context) }
     val localName = remember { playerRepo.getPlayerName() ?: "Player" }
     val lan = remember { ExtraGameLanManager() }
+    val scope = rememberCoroutineScope()
 
     DisposableEffect(Unit) { onDispose { lan.release() } }
 
@@ -64,8 +76,72 @@ fun LudoScreen(onBack: () -> Unit) {
     var joinInput by remember { mutableStateOf("") }
     var lanPlaying by remember { mutableStateOf(false) }
     var recordedResult by remember { mutableStateOf(false) }
+
+    // Synchronized animated dice rolling & quadrant gliding
+    var isRollingDice by remember { mutableStateOf(false) }
+    var previewDiceFace by remember { mutableIntStateOf(1) }
     var diceSpinToggle by remember { mutableStateOf(false) }
-    val diceAngle by animateFloatAsState(if (diceSpinToggle) 360f else 0f, label = "diceSpin")
+    val diceAngle by animateFloatAsState(
+        targetValue = if (diceSpinToggle) 360f else 0f,
+        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+        label = "diceSpin"
+    )
+    val targetBiasX = when (state.currentTurnSeat) {
+        0, 3 -> -0.76f
+        else -> 0.76f
+    }
+    val targetBiasY = when (state.currentTurnSeat) {
+        0, 1 -> -0.76f
+        else -> 0.76f
+    }
+    val animatedBiasX by animateFloatAsState(
+        targetValue = targetBiasX,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "diceBiasX"
+    )
+    val animatedBiasY by animateFloatAsState(
+        targetValue = targetBiasY,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "diceBiasY"
+    )
+    val pulseTransition = rememberInfiniteTransition(label = "ludoPulse")
+    val glowPulse by pulseTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "glowPulse"
+    )
+
+    // Track state deltas for synchronized Ludo audio cues (capture, home, turn, win)
+    var prevCaptures by remember { mutableIntStateOf(0) }
+    var prevFinished by remember { mutableIntStateOf(0) }
+    var prevTurnSeat by remember { mutableIntStateOf(0) }
+    var prevMatchOver by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state, mode) {
+        if (mode == null) {
+            prevCaptures = state.seats.sumOf { it.captures }
+            prevFinished = state.seats.sumOf { it.finishedCount }
+            prevTurnSeat = state.currentTurnSeat
+            prevMatchOver = state.matchOver
+            return@LaunchedEffect
+        }
+        val capNow = state.seats.sumOf { it.captures }
+        val finNow = state.seats.sumOf { it.finishedCount }
+        if (state.matchOver && !prevMatchOver) {
+            audio.playSoundEffect("ludo_win")
+        } else if (capNow > prevCaptures) {
+            audio.playSoundEffect("ludo_capture")
+        } else if (finNow > prevFinished) {
+            audio.playSoundEffect("ludo_home")
+        } else if (state.currentTurnSeat != prevTurnSeat && !state.matchOver) {
+            audio.playSoundEffect("ludo_turn")
+        }
+        prevCaptures = capNow
+        prevFinished = finNow
+        prevTurnSeat = state.currentTurnSeat
+        prevMatchOver = state.matchOver
+    }
 
     LaunchedEffect(mode) {
         if (mode == LudoMode.HOTSPOT_LAN) {
@@ -116,17 +192,29 @@ fun LudoScreen(onBack: () -> Unit) {
         }
     }
 
-    // Host runs AI seats automatically in both local & Hotspot LAN games!
+    // Host runs AI seats automatically with animated dice roll & SFX!
     LaunchedEffect(state, mode, lanPlaying) {
         val activeGame = mode != null && (mode != LudoMode.HOTSPOT_LAN || (lanPlaying && lan.isHost))
-        if (activeGame && !state.matchOver && state.currentSeat.isActive && state.currentSeat.isAi) {
-            delay(520L)
+        if (activeGame && !state.matchOver && state.currentSeat.isActive && state.currentSeat.isAi && !isRollingDice) {
+            delay(420L)
             val next = if (!state.awaitingMove) {
+                isRollingDice = true
                 diceSpinToggle = !diceSpinToggle
-                state.rollDice()
+                audio.playSoundEffect("ludo_dice_roll")
+                repeat(4) { i ->
+                    previewDiceFace = ((previewDiceFace + i + 1) % 6) + 1
+                    delay(75L)
+                }
+                val rolled = state.rollDice()
+                isRollingDice = false
+                audio.playSoundEffect("ludo_dice_land")
+                rolled
             } else {
                 val chosen = state.chooseAiMove()
-                if (chosen != null) state.moveToken(chosen) else state
+                if (chosen != null) {
+                    audio.playSoundEffect("ludo_step")
+                    state.moveToken(chosen)
+                } else state
             }
             if (mode == LudoMode.HOTSPOT_LAN && lan.isHost) {
                 val winLbl = if (next.matchOver) (next.finishers.firstOrNull()?.label ?: "") + " WINS!" else ""
@@ -145,6 +233,7 @@ fun LudoScreen(onBack: () -> Unit) {
 
     fun startLocal(m: LudoMode) {
         recordedResult = false
+        isRollingDice = false
         state = when (m) {
             LudoMode.LOCAL_1P_AI -> LudoState.createGame(1, fillWithAi = true, listOf(localName))
             LudoMode.LOCAL_2P -> LudoState.createGame(2, fillWithAi = fillAi, listOf(localName, "Friend 2", "Friend 3", "Friend 4"))
@@ -156,18 +245,37 @@ fun LudoScreen(onBack: () -> Unit) {
     }
 
     fun onRollPressed() {
-        if (!isMyTurn || state.awaitingMove || state.matchOver) return
-        diceSpinToggle = !diceSpinToggle
-        if (mode == LudoMode.HOTSPOT_LAN) {
-            lan.submitLocalAction("ROLL")
-        } else {
-            state = state.rollDice()
+        if (!isMyTurn || state.awaitingMove || state.matchOver || isRollingDice) return
+        scope.launch {
+            isRollingDice = true
+            diceSpinToggle = !diceSpinToggle
+            audio.playSoundEffect("ludo_dice_roll")
+            repeat(5) { i ->
+                previewDiceFace = ((previewDiceFace + i + 2) % 6) + 1
+                delay(70L)
+            }
+            if (mode == LudoMode.HOTSPOT_LAN) {
+                lan.submitLocalAction("ROLL")
+            } else {
+                state = state.rollDice()
+            }
+            audio.playSoundEffect("ludo_dice_land")
+            isRollingDice = false
         }
     }
 
     fun onTokenTapped(tokenIdx: Int) {
-        if (!isMyTurn || !state.awaitingMove || state.matchOver) return
+        if (!isMyTurn || !state.awaitingMove || state.matchOver || isRollingDice) return
         if (tokenIdx !in state.legalTokensForCurrentDice()) return
+        audio.playSoundEffect("ludo_select")
+        val steps = state.diceValue.coerceIn(1, 6)
+        scope.launch {
+            // Brief rhythmic step audio synced with token advance
+            repeat(steps.coerceAtMost(3)) {
+                delay(55L)
+                audio.playSoundEffect("ludo_step")
+            }
+        }
         if (mode == LudoMode.HOTSPOT_LAN) {
             lan.submitLocalAction("MOVE:$tokenIdx")
         } else {
@@ -178,7 +286,7 @@ fun LudoScreen(onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF102033), Color(0xFF1D3557), Color(0xFF0E1826))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF0E1B2A), Color(0xFF1A3252), Color(0xFF0C1520))))
     ) {
         Column(
             modifier = Modifier
@@ -303,125 +411,201 @@ fun LudoScreen(onBack: () -> Unit) {
                     }
                 }
 
-                // 15x15 Interactive Classic Ludo Board
-                val legalTokens = if (isMyTurn && state.awaitingMove) state.legalTokensForCurrentDice().toSet() else emptySet()
+                // 15x15 Wooden-Framed Classic Ludo Board with Active Token Pulsing Glow + Gliding 3D Die!
+                val legalTokens = if (isMyTurn && state.awaitingMove && !isRollingDice) state.legalTokensForCurrentDice().toSet() else emptySet()
+                val shownDie = if (isRollingDice) previewDiceFace else state.diceValue.coerceIn(1, 6)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(3.dp, Color(0xFFFFD700), RoundedCornerShape(10.dp))
-                        .background(Color(0xFFFAFAFA))
-                        .pointerInput(state, isMyTurn) {
-                            detectTapGestures { offset ->
-                                if (!isMyTurn || !state.awaitingMove) return@detectTapGestures
-                                val cell = size.width / 15f
-                                val cur = state.currentSeat
-                                val hit = legalTokens.minByOrNull { tIdx ->
-                                    val (r, c) = LudoBoardGeometry.tokenGridCoord(cur.color, tIdx, cur.tokens[tIdx])
-                                    hypot(offset.x - (c + 0.5f) * cell, offset.y - (r + 0.5f) * cell)
-                                }
-                                if (hit != null) {
-                                    val (r, c) = LudoBoardGeometry.tokenGridCoord(cur.color, hit, cur.tokens[hit])
-                                    val dist = hypot(offset.x - (c + 0.5f) * cell, offset.y - (r + 0.5f) * cell)
-                                    if (dist <= cell * 1.4f) onTokenTapped(hit)
-                                }
-                            }
-                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(4.dp, Color(0xFFD7A86E), RoundedCornerShape(14.dp))
+                        .background(Color(0xFF4E342E))
+                        .padding(5.dp)
                 ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val cell = size.width / 15f
-                        // Four corner yards
-                        val yardDefs = listOf(
-                            Triple(0f, 0f, Color(0xFFE53935)),
-                            Triple(0f, 9f, Color(0xFF43A047)),
-                            Triple(9f, 9f, Color(0xFFFDD835)),
-                            Triple(9f, 0f, Color(0xFF1E88E5))
-                        )
-                        yardDefs.forEach { (r, c, col) ->
-                            drawRect(col, Offset(c * cell, r * cell), Size(6 * cell, 6 * cell))
-                            drawRoundRect(Color.White, Offset((c + 0.7f) * cell, (r + 0.7f) * cell), Size(4.6f * cell, 4.6f * cell), CornerRadius(cell * 0.4f))
-                        }
-                        // Outer 52-cell path + stars on safe squares
-                        LudoBoardGeometry.OUTER_RING.forEachIndexed { idx, (r, c) ->
-                            val tileColor = when (idx) {
-                                0 -> Color(0xFFEF9A9A)
-                                13 -> Color(0xFFA5D6A7)
-                                26 -> Color(0xFFFFF59D)
-                                39 -> Color(0xFF90CAF9)
-                                in LudoBoardGeometry.SAFE_RING_INDICES -> Color(0xFFE0E0E0)
-                                else -> Color.White
-                            }
-                            drawRect(tileColor, Offset(c * cell, r * cell), Size(cell, cell))
-                            drawRect(Color(0xFF90A4AE), Offset(c * cell, r * cell), Size(cell, cell), style = Stroke(1.2f))
-                            if (idx in LudoBoardGeometry.SAFE_RING_INDICES) {
-                                drawCircle(Color(0xFF455A64), radius = cell * 0.14f, center = Offset((c + 0.5f) * cell, (r + 0.5f) * cell))
-                            }
-                        }
-                        // Home columns
-                        LudoColor.entries.forEach { lc ->
-                            for (i in 0..4) {
-                                val (r, c) = LudoBoardGeometry.homeColumnCoord(lc, i)
-                                drawRect(Color(lc.colorHex), Offset(c * cell, r * cell), Size(cell, cell))
-                                drawRect(Color(0xFF546E7A), Offset(c * cell, r * cell), Size(cell, cell), style = Stroke(1f))
-                            }
-                        }
-                        // Center finishing triangles
-                        val cx = 7.5f * cell; val cy = 7.5f * cell
-                        val x0 = 6f * cell; val x1 = 9f * cell; val y0 = 6f * cell; val y1 = 9f * cell
-                        drawPath(Path().apply { moveTo(x0, y0); lineTo(cx, cy); lineTo(x0, y1); close() }, Color(0xFFE53935))
-                        drawPath(Path().apply { moveTo(x0, y0); lineTo(cx, cy); lineTo(x1, y0); close() }, Color(0xFF43A047))
-                        drawPath(Path().apply { moveTo(x1, y0); lineTo(cx, cy); lineTo(x1, y1); close() }, Color(0xFFFDD835))
-                        drawPath(Path().apply { moveTo(x0, y1); lineTo(cx, cy); lineTo(x1, y1); close() }, Color(0xFF1E88E5))
-
-                        // Render all active tokens with legal-move glowing rings
-                        state.seats.forEachIndexed { sIdx, seat ->
-                            if (!seat.isActive) return@forEachIndexed
-                            val tokenCol = Color(seat.color.colorHex)
-                            seat.tokens.forEachIndexed { tIdx, step ->
-                                val (r, c) = LudoBoardGeometry.tokenGridCoord(seat.color, tIdx, step)
-                                val jitterX = ((tIdx % 2) - 0.5f) * cell * (if (step >= 0 && step < 56) 0.14f else 0f)
-                                val center = Offset((c + 0.5f) * cell + jitterX, (r + 0.5f) * cell)
-                                val isLegal = sIdx == state.currentTurnSeat && tIdx in legalTokens
-                                if (isLegal) {
-                                    drawCircle(Color(0xFFFFD700), radius = cell * 0.48f, center = center)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFAF6EE))
+                            .pointerInput(state, isMyTurn, isRollingDice) {
+                                detectTapGestures { offset ->
+                                    if (!isMyTurn || !state.awaitingMove || isRollingDice) return@detectTapGestures
+                                    val cell = size.width / 15f
+                                    val cur = state.currentSeat
+                                    val hit = legalTokens.minByOrNull { tIdx ->
+                                        val (r, c) = LudoBoardGeometry.tokenGridCoord(cur.color, tIdx, cur.tokens[tIdx])
+                                        hypot(offset.x - (c + 0.5f) * cell, offset.y - (r + 0.5f) * cell)
+                                    }
+                                    if (hit != null) {
+                                        val (r, c) = LudoBoardGeometry.tokenGridCoord(cur.color, hit, cur.tokens[hit])
+                                        val dist = hypot(offset.x - (c + 0.5f) * cell, offset.y - (r + 0.5f) * cell)
+                                        if (dist <= cell * 1.45f) onTokenTapped(hit)
+                                    }
                                 }
-                                drawCircle(Color.Black.copy(alpha = 0.25f), radius = cell * 0.36f, center = center + Offset(0f, 3f))
-                                drawCircle(Color.White, radius = cell * 0.36f, center = center)
-                                drawCircle(tokenCol, radius = cell * 0.29f, center = center)
-                                drawCircle(Color.White.copy(alpha = 0.45f), radius = cell * 0.10f, center = center - Offset(cell * 0.08f, cell * 0.08f))
+                            }
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val cell = size.width / 15f
+                            // Four corner yards with active quadrant glow highlight
+                            val yardDefs = listOf(
+                                Triple(0f, 0f, Color(0xFFD32F2F)),
+                                Triple(0f, 9f, Color(0xFF2E7D32)),
+                                Triple(9f, 9f, Color(0xFFF9A825)),
+                                Triple(9f, 0f, Color(0xFF1565C0))
+                            )
+                            yardDefs.forEachIndexed { idx, (r, c, col) ->
+                                drawRect(col, Offset(c * cell, r * cell), Size(6 * cell, 6 * cell))
+                                if (idx == state.currentTurnSeat && !state.matchOver) {
+                                    drawRect(
+                                        Color(0xFFFFF59D).copy(alpha = 0.24f * glowPulse),
+                                        Offset(c * cell, r * cell),
+                                        Size(6 * cell, 6 * cell)
+                                    )
+                                    drawRect(
+                                        Color(0xFFFFD700).copy(alpha = 0.85f * glowPulse),
+                                        Offset(c * cell + 3f, r * cell + 3f),
+                                        Size(6 * cell - 6f, 6 * cell - 6f),
+                                        style = Stroke(width = 5f)
+                                    )
+                                }
+                                drawRoundRect(Color(0xFFFFFDF7), Offset((c + 0.7f) * cell, (r + 0.7f) * cell), Size(4.6f * cell, 4.6f * cell), CornerRadius(cell * 0.45f))
+                                drawRoundRect(col.copy(alpha = 0.25f), Offset((c + 0.7f) * cell, (r + 0.7f) * cell), Size(4.6f * cell, 4.6f * cell), CornerRadius(cell * 0.45f), style = Stroke(3f))
+                            }
+                            // Outer 52-cell path + star safe squares
+                            LudoBoardGeometry.OUTER_RING.forEachIndexed { idx, (r, c) ->
+                                val tileColor = when (idx) {
+                                    0 -> Color(0xFFEF9A9A)
+                                    13 -> Color(0xFFA5D6A7)
+                                    26 -> Color(0xFFFFF59D)
+                                    39 -> Color(0xFF90CAF9)
+                                    in LudoBoardGeometry.SAFE_RING_INDICES -> Color(0xFFE0E0E0)
+                                    else -> Color(0xFFFFFDF7)
+                                }
+                                drawRect(tileColor, Offset(c * cell, r * cell), Size(cell, cell))
+                                drawRect(Color(0xFF90A4AE), Offset(c * cell, r * cell), Size(cell, cell), style = Stroke(1.2f))
+                                if (idx in LudoBoardGeometry.SAFE_RING_INDICES) {
+                                    drawCircle(Color(0xFF455A64), radius = cell * 0.14f, center = Offset((c + 0.5f) * cell, (r + 0.5f) * cell))
+                                }
+                            }
+                            // Home columns
+                            LudoColor.entries.forEach { lc ->
+                                for (i in 0..4) {
+                                    val (r, c) = LudoBoardGeometry.homeColumnCoord(lc, i)
+                                    drawRect(Color(lc.colorHex), Offset(c * cell, r * cell), Size(cell, cell))
+                                    drawRect(Color(0xFF546E7A), Offset(c * cell, r * cell), Size(cell, cell), style = Stroke(1f))
+                                }
+                            }
+                            // Center finishing triangles
+                            val cx = 7.5f * cell; val cy = 7.5f * cell
+                            val x0 = 6f * cell; val x1 = 9f * cell; val y0 = 6f * cell; val y1 = 9f * cell
+                            drawPath(Path().apply { moveTo(x0, y0); lineTo(cx, cy); lineTo(x0, y1); close() }, Color(0xFFD32F2F))
+                            drawPath(Path().apply { moveTo(x0, y0); lineTo(cx, cy); lineTo(x1, y0); close() }, Color(0xFF2E7D32))
+                            drawPath(Path().apply { moveTo(x1, y0); lineTo(cx, cy); lineTo(x1, y1); close() }, Color(0xFFF9A825))
+                            drawPath(Path().apply { moveTo(x0, y1); lineTo(cx, cy); lineTo(x1, y1); close() }, Color(0xFF1565C0))
+                            drawCircle(Color(0xFFFFD700), radius = cell * 0.34f, center = Offset(cx, cy))
+
+                            // Render all active 3D-shaded tokens with pulsing active-player glow & bright golden legal halo!
+                            state.seats.forEachIndexed { sIdx, seat ->
+                                if (!seat.isActive) return@forEachIndexed
+                                val isActiveSeat = sIdx == state.currentTurnSeat && !state.matchOver
+                                val tokenCol = Color(seat.color.colorHex)
+                                seat.tokens.forEachIndexed { tIdx, step ->
+                                    val (r, c) = LudoBoardGeometry.tokenGridCoord(seat.color, tIdx, step)
+                                    val jitterX = ((tIdx % 2) - 0.5f) * cell * (if (step in 0..55) 0.14f else 0f)
+                                    val center = Offset((c + 0.5f) * cell + jitterX, (r + 0.5f) * cell)
+                                    val isLegal = isActiveSeat && tIdx in legalTokens
+
+                                    if (isLegal) {
+                                        drawCircle(
+                                            Color(0xFFFFD700).copy(alpha = 0.42f * glowPulse),
+                                            radius = cell * (0.50f + 0.10f * glowPulse),
+                                            center = center
+                                        )
+                                        drawCircle(
+                                            Color(0xFFFFD700),
+                                            radius = cell * 0.46f,
+                                            center = center,
+                                            style = Stroke(width = 4f)
+                                        )
+                                    } else if (isActiveSeat && step < 56) {
+                                        drawCircle(
+                                            tokenCol.copy(alpha = 0.32f * glowPulse),
+                                            radius = cell * (0.43f + 0.06f * glowPulse),
+                                            center = center
+                                        )
+                                    }
+
+                                    val rScale = if (isLegal) 1.08f else 1.0f
+                                    drawOval(
+                                        Color.Black.copy(alpha = 0.30f),
+                                        Offset(center.x - cell * 0.32f * rScale, center.y + cell * 0.14f),
+                                        Size(cell * 0.64f * rScale, cell * 0.28f)
+                                    )
+                                    drawCircle(
+                                        Brush.radialGradient(
+                                            listOf(Color.White, Color(0xFFE0E0E0)),
+                                            center = center - Offset(cell * 0.08f, cell * 0.08f),
+                                            radius = cell * 0.36f * rScale
+                                        ),
+                                        radius = cell * 0.36f * rScale,
+                                        center = center
+                                    )
+                                    drawCircle(
+                                        Brush.radialGradient(
+                                            listOf(Color.White.copy(alpha = 0.5f), tokenCol, tokenCol.copy(alpha = 0.72f)),
+                                            center = center - Offset(cell * 0.09f, cell * 0.10f),
+                                            radius = cell * 0.30f * rScale
+                                        ),
+                                        radius = cell * 0.29f * rScale,
+                                        center = center
+                                    )
+                                    drawCircle(Color.White.copy(alpha = 0.65f), radius = cell * 0.085f, center = center - Offset(cell * 0.09f, cell * 0.10f))
+                                }
+                            }
+                        }
+
+                        // Animated 3D floating die gliding smoothly to the active player's quadrant!
+                        if (!state.matchOver) {
+                            Box(
+                                modifier = Modifier
+                                    .align(BiasAlignment(animatedBiasX, animatedBiasY))
+                                    .size(48.dp)
+                                    .scale(if (isRollingDice) 1.18f else if (isMyTurn && !state.awaitingMove) 1.0f + 0.08f * glowPulse else 0.94f)
+                                    .rotate(diceAngle)
+                                    .clickable(enabled = isMyTurn && !state.awaitingMove && !isRollingDice) { onRollPressed() }
+                            ) {
+                                LudoDice3D(
+                                    face = shownDie,
+                                    highlightColor = curColor,
+                                    isReadyGlow = isMyTurn && !state.awaitingMove && !isRollingDice
+                                )
                             }
                         }
                     }
                 }
 
-                // Dice + Quick Legal Token Buttons
+                // Bottom Dice + Quick Legal Token Buttons
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isMyTurn && !state.awaitingMove && !state.matchOver) Color(0xFFFFD700) else Color(0xFF2B3A52),
-                        border = BorderStroke(2.dp, Color.White),
+                    Box(
                         modifier = Modifier
                             .size(64.dp)
                             .rotate(diceAngle)
-                            .clickable(enabled = isMyTurn && !state.awaitingMove && !state.matchOver) { onRollPressed() }
+                            .clickable(enabled = isMyTurn && !state.awaitingMove && !state.matchOver && !isRollingDice) { onRollPressed() }
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (state.diceValue > 0) "${state.diceValue}" else "🎲",
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Black,
-                                color = if (isMyTurn && !state.awaitingMove) Color.Black else Color.White
-                            )
-                        }
+                        LudoDice3D(
+                            face = shownDie,
+                            highlightColor = if (isMyTurn && !state.awaitingMove && !state.matchOver) Color(0xFFFFD700) else Color(0xFF607D8B),
+                            isReadyGlow = isMyTurn && !state.awaitingMove && !state.matchOver && !isRollingDice
+                        )
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Button(
                             onClick = { onRollPressed() },
-                            enabled = isMyTurn && !state.awaitingMove && !state.matchOver,
+                            enabled = isMyTurn && !state.awaitingMove && !state.matchOver && !isRollingDice,
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (!isMyTurn) "WAITING..." else if (state.awaitingMove) "TAP TOKEN" else "ROLL DICE", fontWeight = FontWeight.Black) }
+                        ) { Text(if (isRollingDice) "ROLLING..." else if (!isMyTurn) "WAITING..." else if (state.awaitingMove) "TAP GLOWING TOKEN" else "ROLL DICE", fontWeight = FontWeight.Black) }
                         if (legalTokens.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 legalTokens.sorted().forEach { idx ->
@@ -461,6 +645,66 @@ fun LudoScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LudoDice3D(face: Int, highlightColor: Color, isReadyGlow: Boolean) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val pad = w * 0.08f
+        // Ground shadow
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.40f),
+            topLeft = Offset(pad + 2f, pad + 5f),
+            size = Size(w - pad * 2f, h - pad * 2f),
+            cornerRadius = CornerRadius(w * 0.22f)
+        )
+        // Outer glow when waiting for tap
+        if (isReadyGlow) {
+            drawRoundRect(
+                color = highlightColor.copy(alpha = 0.55f),
+                topLeft = Offset(1f, 1f),
+                size = Size(w - 2f, h - 2f),
+                cornerRadius = CornerRadius(w * 0.24f),
+                style = Stroke(width = 5f)
+            )
+        }
+        // Ivory 3D rounded cube face
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFFFFFFF), Color(0xFFF3ECE0), Color(0xFFD6C7AE)),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            ),
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, h - pad * 2f),
+            cornerRadius = CornerRadius(w * 0.20f)
+        )
+        drawRoundRect(
+            color = highlightColor,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, h - pad * 2f),
+            cornerRadius = CornerRadius(w * 0.20f),
+            style = Stroke(width = 2.6f)
+        )
+        // Realistic pips (1–6)
+        val pipColor = if (face == 1) Color(0xFFD32F2F) else Color(0xFF1A1D24)
+        val pipR = w * 0.085f
+        val lo = w * 0.30f; val mid = w * 0.50f; val hi = w * 0.70f
+        val coords = when (face.coerceIn(1, 6)) {
+            1 -> listOf(Offset(mid, mid))
+            2 -> listOf(Offset(lo, lo), Offset(hi, hi))
+            3 -> listOf(Offset(lo, lo), Offset(mid, mid), Offset(hi, hi))
+            4 -> listOf(Offset(lo, lo), Offset(hi, lo), Offset(lo, hi), Offset(hi, hi))
+            5 -> listOf(Offset(lo, lo), Offset(hi, lo), Offset(mid, mid), Offset(lo, hi), Offset(hi, hi))
+            else -> listOf(Offset(lo, lo), Offset(hi, lo), Offset(lo, mid), Offset(hi, mid), Offset(lo, hi), Offset(hi, hi))
+        }
+        coords.forEach { pt ->
+            drawCircle(pipColor, radius = pipR, center = pt)
+            drawCircle(Color.White.copy(alpha = 0.25f), radius = pipR * 0.35f, center = pt - Offset(pipR * 0.22f, pipR * 0.22f))
         }
     }
 }

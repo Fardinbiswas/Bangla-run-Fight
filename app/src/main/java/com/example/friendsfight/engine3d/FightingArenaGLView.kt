@@ -370,6 +370,19 @@ private class FightingArenaRenderer(
                     }
                 }
             }
+            FighterState.CHAIN_SPIN -> {
+                // Circular flaming golden-orange chain sweep ring around hero!
+                val spinR = 1.45f * scale
+                sh.setMaterial(1.0f, 0.56f, 0.12f, a = 0.62f, roughness = 0.08f, emissiveR = 1.0f, emissiveG = 0.50f)
+                for (i in 0..11) {
+                    val a = elapsedTime * 14f + i * 0.52f
+                    stack.push()
+                    stack.translate(wx + cos(a) * spinR, wy + 1.05f * scale, sin(a) * spinR * 0.55f)
+                    stack.scale(0.16f, 0.08f, 0.16f)
+                    sphere?.draw(sh, stack, vpMatrix)
+                    stack.pop()
+                }
+            }
             FighterState.KO -> {
                 // Ground impact dust ring when KO'd
                 sh.setMaterial(0.72f, 0.68f, 0.62f, a = 0.28f, roughness = 0.95f)
@@ -404,6 +417,11 @@ private class FightingArenaRenderer(
             FighterState.KNIFE_SLASH -> CharacterAnimState.KNIFE_SLASH
             FighterState.STICK_SWING -> CharacterAnimState.STICK_SWING
             FighterState.SWORD_SLASH -> CharacterAnimState.SWORD_SLASH
+            FighterState.DUAL_SLASH -> CharacterAnimState.SWORD_SLASH
+            FighterState.SPEAR_THRUST -> CharacterAnimState.KNIFE_SLASH
+            FighterState.STAFF_SPIN -> CharacterAnimState.STICK_SWING
+            FighterState.HAMMER_SLAM -> CharacterAnimState.HEAVY_WEAPON_SWING
+            FighterState.CHAIN_SPIN -> CharacterAnimState.SPINNING_KICK
             FighterState.HEAVY_WEAPON_SWING -> CharacterAnimState.HEAVY_WEAPON_SWING
             FighterState.KICKING -> CharacterAnimState.KICKING
             FighterState.FRONT_KICK -> CharacterAnimState.FRONT_KICK
@@ -427,7 +445,11 @@ private class FightingArenaRenderer(
             FighterState.KNIFE_SLASH -> 15f
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15f
             FighterState.STICK_SWING -> 19f
-            FighterState.SWORD_SLASH -> 20f
+            FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 20f
+            FighterState.SPEAR_THRUST -> 17f
+            FighterState.STAFF_SPIN -> 22f
+            FighterState.HAMMER_SLAM -> 26f
+            FighterState.CHAIN_SPIN -> 24f
             FighterState.HEAVY_WEAPON_SWING -> 26f
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT -> 18f
             FighterState.KICKING, FighterState.FRONT_KICK -> 18f

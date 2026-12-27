@@ -18,7 +18,8 @@ enum class BounceWorld(
     DESERT_ADVENTURE(2, "Desert Adventure", 0xFFE65100, 0xFFFFCC80, 0xFFBF6E2E, 0xFFFFB74D, 0xFF8D5524, 0xFFFFEB3B, 5.4f),
     ICE_WORLD(3, "Ice World", 0xFF0277BD, 0xFFE1F5FE, 0xFF4FC3F7, 0xFFE0F7FA, 0xFF457B9D, 0xFF80D8FF, 1.35f),
     INDUSTRIAL_WORLD(4, "Industrial World", 0xFF263238, 0xFF546E7A, 0xFF37474F, 0xFFFFB300, 0xFF455A64, 0xFFFF7043, 6.8f),
-    WATER_WORLD(5, "Water World", 0xFF006064, 0xFF80DEEA, 0xFF00838F, 0xFF4DB6AC, 0xFF004D40, 0xFF69F0AE, 5.8f)
+    WATER_WORLD(5, "Water World", 0xFF006064, 0xFF80DEEA, 0xFF00838F, 0xFF4DB6AC, 0xFF004D40, 0xFF69F0AE, 5.8f),
+    GRAND_MARATHON(6, "Grand Marathon", 0xFF1A237E, 0xFF90CAF9, 0xFF283593, 0xFFFFCA28, 0xFF3949AB, 0xFFFF5252, 5.8f)
 }
 
 enum class BounceAbility(val label: String, val durationSec: Float, val unlockWorldIndex: Int) {
@@ -92,6 +93,27 @@ data class BounceParticle(
     var colorHex: Long = 0xFFFFD54F
 )
 
+enum class BounceState {
+    PLAYING,
+    PAUSED,
+    LEVEL_COMPLETED,
+    GAME_OVER
+}
+
+enum class BounceSoundEvent {
+    JUMP,
+    FALL,
+    LAND,
+    BOUNCE,
+    HIT_OBSTACLE,
+    COLLECT_RING,
+    KEY_UNLOCK,
+    SWITCH_UNLOCK,
+    CHECKPOINT,
+    DEATH,
+    LEVEL_COMPLETE
+}
+
 data class BounceCompletionSummary(
     val levelNumber: Int,
     val stars: Int,
@@ -157,7 +179,12 @@ class BounceGameEngine(val level: BounceLevelDef) {
 
     var gameOver = false
     var levelComplete: BounceCompletionSummary? = null
+    var state: BounceState = BounceState.PLAYING
+    var invulnTimer = 0f
+    private var damagedThisStep = false
+    private var fallSfxPlayed = false
     var springAnimTimer = 0f
+    var onSoundEvent: ((BounceSoundEvent) -> Unit)? = null
 
     val particlePool = Array(PARTICLE_POOL_SIZE) { BounceParticle() }
 
@@ -201,34 +228,45 @@ class BounceGameEngine(val level: BounceLevelDef) {
         pressedSwitchIds.clear(); openGateIds.clear()
         fallingStateMap.clear(); movingOffsets.clear()
         activeAbility = null; abilityTimer = 0f; shieldActive = false; doubleJumpReady = false
+        invulnTimer = 0f; damagedThisStep = false; fallSfxPlayed = false
         gameOver = false; levelComplete = null
+        state = BounceState.PLAYING
         camX = ballX; camY = ballY
         particlePool.forEach { it.active = false }
     }
 
     private fun respawnAtCheckpoint() {
         ballX = checkpointX
-        ballY = checkpointY + 0.25f
+        ballY = checkpointY + 0.35f
         vx = 0f; vy = 0f
         squashX = 1f; squashY = 1f
         coyoteTimer = 0f; jumpBufferTimer = 0f
+        invulnTimer = 1.45f
+        fallSfxPlayed = false
         fallingStateMap.clear()
         spawnBurst(ballX, ballY, 0xFFFF5252, 12)
     }
 
     fun damageBall() {
+        if (gameOver || levelComplete != null || damagedThisStep || invulnTimer > 0f) return
+        damagedThisStep = true
         if (shieldActive) {
             shieldActive = false
+            invulnTimer = 0.85f
             if (activeAbility == BounceAbility.SHIELD) { activeAbility = null; abilityTimer = 0f }
             vy = 10.5f
             vx = -vx * 0.4f
+            onSoundEvent?.invoke(BounceSoundEvent.HIT_OBSTACLE)
             spawnBurst(ballX, ballY, 0xFF40C4FF, 12)
             return
         }
         deaths++
-        lives--
+        lives = (lives - 1).coerceAtLeast(0)
+        onSoundEvent?.invoke(BounceSoundEvent.DEATH)
         if (lives <= 0) {
             gameOver = true
+            state = BounceState.GAME_OVER
+            holdLeft = false; holdRight = false
             spawnBurst(ballX, ballY, 0xFFE53935, 16)
         } else {
             respawnAtCheckpoint()
@@ -265,6 +303,8 @@ class BounceGameEngine(val level: BounceLevelDef) {
             jumpBufferTimer = 0f
             squashX = 0.80f; squashY = 1.24f
             doubleJumpReady = activeAbility == BounceAbility.DOUBLE_JUMP
+            fallSfxPlayed = false
+            onSoundEvent?.invoke(BounceSoundEvent.JUMP)
             spawnBurst(ballX, ballY - BALL_RADIUS, 0xFFE0E0E0, 5)
             return true
         }
@@ -272,6 +312,7 @@ class BounceGameEngine(val level: BounceLevelDef) {
             vy = JUMP_VY * 0.78f * superMult
             jumpBufferTimer = 0f
             squashX = 0.84f; squashY = 1.18f
+            onSoundEvent?.invoke(BounceSoundEvent.JUMP)
             spawnBurst(ballX, ballY - BALL_RADIUS, 0xFF81D4FA, 6)
             return true
         }
@@ -280,6 +321,8 @@ class BounceGameEngine(val level: BounceLevelDef) {
             doubleJumpReady = false
             jumpBufferTimer = 0f
             squashX = 0.78f; squashY = 1.25f
+            fallSfxPlayed = false
+            onSoundEvent?.invoke(BounceSoundEvent.JUMP)
             spawnBurst(ballX, ballY - BALL_RADIUS, 0xFFFFD54F, 8)
             return true
         }
@@ -287,14 +330,17 @@ class BounceGameEngine(val level: BounceLevelDef) {
     }
 
     fun step(rawDt: Float) {
-        if (gameOver || levelComplete != null) {
+        if (gameOver || levelComplete != null || state == BounceState.PAUSED) {
             updateParticles(rawDt.coerceIn(0f, 0.05f))
             return
         }
         val dt = rawDt.coerceIn(0.001f, 0.035f)
+        damagedThisStep = false
+        if (invulnTimer > 0f) invulnTimer = (invulnTimer - dt).coerceAtLeast(0f)
         elapsedSec += dt
         val worldTimeScale = if (activeAbility == BounceAbility.SLOW_MO) 0.45f else 1.0f
         val prevSimTime = simTime
+        val prevGrounded = grounded
         simTime += dt * worldTimeScale
 
         if (abilityTimer > 0f) {
@@ -398,10 +444,15 @@ class BounceGameEngine(val level: BounceLevelDef) {
                     if (impactVy > 7.4f && !inWater) {
                         vy = impactVy * 0.34f
                         squashX = 1.24f; squashY = 0.78f
+                        onSoundEvent?.invoke(BounceSoundEvent.BOUNCE)
                         spawnBurst(ballX, ballY - BALL_RADIUS, 0xFFD7CCC8, 4)
                     } else {
+                        if (!prevGrounded && impactVy > 2.2f) {
+                            onSoundEvent?.invoke(BounceSoundEvent.LAND)
+                        }
                         vy = 0f
                     }
+                    fallSfxPlayed = false
                     if (activeAbility == BounceAbility.DOUBLE_JUMP) doubleJumpReady = true
                 } else if (ny < -0.6f && vy > 0f) {
                     vy = -vy * 0.2f
@@ -413,6 +464,10 @@ class BounceGameEngine(val level: BounceLevelDef) {
         ballX += carryingPlatformDx
         ballY += carryingPlatformDy
         grounded = nowGrounded
+        if (!grounded && vy < -7.5f && !fallSfxPlayed && !inWater) {
+            fallSfxPlayed = true
+            onSoundEvent?.invoke(BounceSoundEvent.FALL)
+        }
 
         // Apply slight surface friction if on ICE after resolving grounded
         if (grounded && moveInput == 0f && surfaceFriction < 2f) {
@@ -432,6 +487,8 @@ class BounceGameEngine(val level: BounceLevelDef) {
                 grounded = false
                 springAnimTimer = 0.28f
                 squashX = 0.74f; squashY = 1.32f
+                fallSfxPlayed = false
+                onSoundEvent?.invoke(BounceSoundEvent.BOUNCE)
                 spawnBurst(sp.x, sp.y + 0.2f, 0xFFFFEB3B, 9)
             }
         }
@@ -467,6 +524,7 @@ class BounceGameEngine(val level: BounceLevelDef) {
             val pickupRadius = if (magnetOn) 3.4f else 0.95f
             if (d <= pickupRadius) {
                 collectedRingIds.add(ring.id)
+                onSoundEvent?.invoke(BounceSoundEvent.COLLECT_RING)
                 spawnBurst(ring.x, ring.y, if (ring.isSecret) 0xFFEA80FC else 0xFFFFD700, 10)
             }
         }
@@ -477,6 +535,7 @@ class BounceGameEngine(val level: BounceLevelDef) {
             if (hypot(ballX - k.x, ballY - k.y) <= 0.92f) {
                 collectedKeyIds.add(k.id)
                 openGateIds.add(k.gateId)
+                onSoundEvent?.invoke(BounceSoundEvent.KEY_UNLOCK)
                 spawnBurst(k.x, k.y, 0xFF69F0AE, 12)
             }
         }
@@ -487,6 +546,7 @@ class BounceGameEngine(val level: BounceLevelDef) {
             if (abs(ballX - sw.x) < 0.72f && abs(ballY - BALL_RADIUS - sw.y) < 0.45f) {
                 pressedSwitchIds.add(sw.id)
                 openGateIds.add(sw.gateId)
+                onSoundEvent?.invoke(BounceSoundEvent.SWITCH_UNLOCK)
                 spawnBurst(sw.x, sw.y + 0.1f, 0xFF40C4FF, 10)
             }
         }
@@ -497,6 +557,7 @@ class BounceGameEngine(val level: BounceLevelDef) {
                 activatedCheckpointIdx = idx
                 checkpointX = cp.x
                 checkpointY = cp.y + 0.45f
+                onSoundEvent?.invoke(BounceSoundEvent.CHECKPOINT)
                 spawnBurst(cp.x, cp.y + 0.9f, 0xFF69F0AE, 10)
             }
         }
@@ -507,7 +568,7 @@ class BounceGameEngine(val level: BounceLevelDef) {
         }
 
         // Exit gate completion check
-        if (exitUnlocked && abs(ballX - level.exitX) < 1.05f && abs(ballY - level.exitY) < 1.45f) {
+        if (!gameOver && exitUnlocked && abs(ballX - level.exitX) < 1.05f && abs(ballY - level.exitY) < 1.45f) {
             val allRings = collectedRingIds.size == level.rings.size
             val stars = when {
                 deaths == 0 && (allRings || elapsedSec <= level.parTimeSec) -> 3
@@ -522,6 +583,9 @@ class BounceGameEngine(val level: BounceLevelDef) {
                 timeMs = (elapsedSec * 1000f).toLong(),
                 deaths = deaths
             )
+            state = BounceState.LEVEL_COMPLETED
+            holdLeft = false; holdRight = false
+            onSoundEvent?.invoke(BounceSoundEvent.LEVEL_COMPLETE)
             spawnBurst(level.exitX, level.exitY + 0.6f, 0xFFFFD700, 18)
         }
 

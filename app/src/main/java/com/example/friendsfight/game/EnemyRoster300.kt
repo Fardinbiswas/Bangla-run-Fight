@@ -328,6 +328,124 @@ object EnemyRoster300 {
         glowColor = Color(0xFFFF1744)
     )
 
+    val zombieEnemies: List<Fighter> = listOf(
+        Fighter(
+            id = "zombie_fast_runner", name = "Fast Zombie", isPlayer = false, x = 640f, y = 0f,
+            health = 340f, maxHealth = 340f, attackPower = 10.6f, defense = 0.6f,
+            primaryColor = Color(0xFF558B2F), secondaryColor = Color(0xFF263238), accentColor = Color(0xFFCDDC39),
+            skinTone = Color(0xFF7CB342), hairColor = Color(0xFF1B5E20), hairStyle = "messy",
+            scaleFactor = 2.78f, species = EnemySpecies.CREATURE, archetype = EnemyArchetype.ZOMBIE_FAST,
+            bodyBuild = BodyBuild.SLIM, fightingStyle = "speed_combo", glowColor = Color(0xFF9CCC65)
+        ),
+        Fighter(
+            id = "zombie_heavy_crusher", name = "Heavy Zombie", isPlayer = false, x = 640f, y = 0f,
+            health = 520f, maxHealth = 520f, attackPower = 12.8f, defense = 1.8f,
+            primaryColor = Color(0xFF33691E), secondaryColor = Color(0xFF3E2723), accentColor = Color(0xFF8BC34A),
+            skinTone = Color(0xFF689F38), hairColor = Color(0xFF212121), hairStyle = "buzz",
+            scaleFactor = 3.08f, species = EnemySpecies.CREATURE, archetype = EnemyArchetype.ZOMBIE_HEAVY,
+            bodyBuild = BodyBuild.HEAVY, fightingStyle = "crushing_slam", glowColor = Color(0xFF76FF03)
+        ),
+        Fighter(
+            id = "zombie_armored_brute", name = "Armored Zombie", isPlayer = false, x = 640f, y = 0f,
+            health = 610f, maxHealth = 610f, attackPower = 13.4f, defense = 2.6f,
+            primaryColor = Color(0xFF37474F), secondaryColor = Color(0xFF1B5E20), accentColor = Color(0xFF69F0AE),
+            skinTone = Color(0xFF558B2F), hairColor = Color(0xFF102027), hairStyle = "buzz",
+            scaleFactor = 3.16f, species = EnemySpecies.CREATURE, archetype = EnemyArchetype.ZOMBIE_ARMORED,
+            bodyBuild = BodyBuild.HEAVY, fightingStyle = "counter_guard", glowColor = Color(0xFF69F0AE)
+        )
+    )
+
+    val robotEnemies: List<Fighter> = listOf(
+        Fighter(
+            id = "robot_warrior_mk1", name = "Robotic Warrior", isPlayer = false, x = 640f, y = 0f,
+            health = 490f, maxHealth = 490f, attackPower = 12.4f, defense = 2.2f,
+            primaryColor = Color(0xFF90A4AE), secondaryColor = Color(0xFF263238), accentColor = Color(0xFF00E5FF),
+            skinTone = Color(0xFFCFD8DC), hairColor = Color(0xFF00E5FF), hairStyle = "alien_crest",
+            scaleFactor = 2.96f, species = EnemySpecies.ALIEN, archetype = EnemyArchetype.ROBOT_WARRIOR,
+            bodyBuild = BodyBuild.ATHLETIC, fightingStyle = "tactical_guard", glowColor = Color(0xFF00E5FF)
+        ),
+        Fighter(
+            id = "robot_combat_mk5", name = "Advanced Combat Robot", isPlayer = false, x = 640f, y = 0f,
+            health = 620f, maxHealth = 620f, attackPower = 14.0f, defense = 2.8f,
+            primaryColor = Color(0xFFB0BEC5), secondaryColor = Color(0xFF1A237E), accentColor = Color(0xFF40C4FF),
+            skinTone = Color(0xFFECEFF1), hairColor = Color(0xFF40C4FF), hairStyle = "alien_horns",
+            scaleFactor = 3.08f, species = EnemySpecies.ALIEN, archetype = EnemyArchetype.ROBOT_ADVANCED,
+            bodyBuild = BodyBuild.HEAVY, fightingStyle = "plasma_combo", glowColor = Color(0xFF40C4FF)
+        ),
+        Fighter(
+            id = "robot_omega_boss", name = "Omega Mech Boss", isPlayer = false, x = 640f, y = 0f,
+            health = 1150f, maxHealth = 1150f, attackPower = 15.8f, defense = 3.6f,
+            primaryColor = Color(0xFF455A64), secondaryColor = Color(0xFF0D47A1), accentColor = Color(0xFFFF1744),
+            skinTone = Color(0xFF90A4AE), hairColor = Color(0xFFFF1744), hairStyle = "alien_crown",
+            scaleFactor = 3.30f, species = EnemySpecies.ALIEN, archetype = EnemyArchetype.ROBOT_ADVANCED,
+            bodyBuild = BodyBuild.GIANT, isBoss = true, specialTitle = "Cyber Overlord", glowColor = Color(0xFFFF1744)
+        )
+    )
+
+    val originalVillainEnemies: List<Fighter> = listOf(
+        Fighter(
+            id = "villain_dark_warlord", name = "Obsidian Warlord", isPlayer = false, x = 640f, y = 0f,
+            health = 880f, maxHealth = 880f, attackPower = 14.6f, defense = 3.2f,
+            primaryColor = Color(0xFF212121), secondaryColor = Color(0xFF4A148C), accentColor = Color(0xFFFFD700),
+            skinTone = Color(0xFF7B1FA2), hairColor = Color(0xFF101012), hairStyle = "buzz",
+            scaleFactor = 3.16f, species = EnemySpecies.HUMAN, archetype = EnemyArchetype.VILLAIN_ARMORED,
+            bodyBuild = BodyBuild.HEAVY, isBoss = true, specialTitle = "Dark Armored Villain", glowColor = Color(0xFFD500F9)
+        ),
+        Fighter(
+            id = "villain_emerald_mutant", name = "Emerald Mutant Titan", isPlayer = false, x = 640f, y = 0f,
+            health = 780f, maxHealth = 780f, attackPower = 14.2f, defense = 2.6f,
+            primaryColor = Color(0xFF2E7D32), secondaryColor = Color(0xFF311B92), accentColor = Color(0xFF76FF03),
+            skinTone = Color(0xFF4CAF50), hairColor = Color(0xFF1B5E20), hairStyle = "short",
+            scaleFactor = 3.32f, species = EnemySpecies.CREATURE, archetype = EnemyArchetype.MUTANT_GIANT,
+            bodyBuild = BodyBuild.GIANT, fightingStyle = "crushing_slam", glowColor = Color(0xFF76FF03)
+        ),
+        Fighter(
+            id = "villain_jester", name = "Chaos Jester", isPlayer = false, x = 640f, y = 0f,
+            health = 480f, maxHealth = 480f, attackPower = 12.2f, defense = 1.4f,
+            primaryColor = Color(0xFF6A1B9A), secondaryColor = Color(0xFF2E7D32), accentColor = Color(0xFFE53935),
+            skinTone = Color(0xFFF5F5F5), hairColor = Color(0xFF43A047), hairStyle = "curly",
+            scaleFactor = 2.86f, species = EnemySpecies.HUMAN, archetype = EnemyArchetype.VILLAIN_JESTER,
+            bodyBuild = BodyBuild.SLIM, fightingStyle = "evasive_dash", glowColor = Color(0xFFAB47BC)
+        ),
+        Fighter(
+            id = "villain_mech_genius", name = "Dr. Ironfang", isPlayer = false, x = 640f, y = 0f,
+            health = 580f, maxHealth = 580f, attackPower = 13.0f, defense = 2.4f,
+            primaryColor = Color(0xFF1B5E20), secondaryColor = Color(0xFF37474F), accentColor = Color(0xFFFFD54F),
+            skinTone = Color(0xFFD69E7A), hairColor = Color(0xFF212121), hairStyle = "undercut",
+            scaleFactor = 2.94f, species = EnemySpecies.HUMAN, archetype = EnemyArchetype.VILLAIN_MECH_GENIUS,
+            bodyBuild = BodyBuild.ATHLETIC, fightingStyle = "tactical_guard", glowColor = Color(0xFFFFD54F)
+        ),
+        Fighter(
+            id = "villain_volt_striker", name = "Volt Striker", isPlayer = false, x = 640f, y = 0f,
+            health = 540f, maxHealth = 540f, attackPower = 13.2f, defense = 1.8f,
+            primaryColor = Color(0xFF0277BD), secondaryColor = Color(0xFF0A192F), accentColor = Color(0xFF00E5FF),
+            skinTone = Color(0xFF81D4FA), hairColor = Color(0xFF00E5FF), hairStyle = "fade",
+            scaleFactor = 2.92f, species = EnemySpecies.ALIEN, archetype = EnemyArchetype.VILLAIN_ELECTRIC,
+            bodyBuild = BodyBuild.ATHLETIC, fightingStyle = "plasma_combo", glowColor = Color(0xFF00E5FF)
+        ),
+        Fighter(
+            id = "villain_shadow_assassin", name = "Nightshade Assassin", isPlayer = false, x = 640f, y = 0f,
+            health = 510f, maxHealth = 510f, attackPower = 13.8f, defense = 1.5f,
+            primaryColor = Color(0xFF1C1C22), secondaryColor = Color(0xFF880E4F), accentColor = Color(0xFFFF1744),
+            skinTone = Color(0xFFE0AC69), hairColor = Color(0xFF111111), hairStyle = "long",
+            scaleFactor = 2.84f, species = EnemySpecies.HUMAN, archetype = EnemyArchetype.VILLAIN_SHADOW_ASSASSIN,
+            bodyBuild = BodyBuild.SLIM, fightingStyle = "blade_flurry", glowColor = Color(0xFFFF1744)
+        )
+    )
+
+    fun createFinalBossLevel350(): Fighter = Fighter(
+        id = "boss_multiverse_apex_350",
+        name = "Omega Cyber-Titan (Final Boss)",
+        isPlayer = false, x = 640f, y = 0f,
+        health = 2850f, maxHealth = 2850f, attackPower = 19.2f, defense = 4.6f,
+        primaryColor = Color(0xFF1A092B), secondaryColor = Color(0xFF0D47A1), accentColor = Color(0xFFFFD700),
+        skinTone = Color(0xFF37474F), hairColor = Color(0xFFFF1744),
+        scaleFactor = 3.48f, species = EnemySpecies.ALIEN, archetype = EnemyArchetype.ROBOT_ADVANCED,
+        bodyBuild = BodyBuild.GIANT, fightingStyle = "omega_apocalypse",
+        isBoss = true, specialTitle = "Level 350 Supreme Boss",
+        specialDamageMultiplier = 1.5f, aiDifficulty = 1.0f, glowColor = Color(0xFFFFD700)
+    )
+
     /**
      * Bonus playable heroes unlocked via Chapter milestones (in addition to the 13 core characters).
      */

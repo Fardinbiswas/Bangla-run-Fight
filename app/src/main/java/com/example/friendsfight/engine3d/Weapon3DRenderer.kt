@@ -54,12 +54,26 @@ class Weapon3DRenderer {
                 stack.rotate(42f + pSwing * 88f, 1f, 0f, 0f)
                 stack.rotate(-18f + pSwing * 36f, 0f, 1f, 0f)
             }
-            "SWORD_SLASH" -> {
+            "SWORD_SLASH", "DUAL_SLASH" -> {
                 val pSwing = actionProgress.coerceIn(0f, 1f)
                 stack.rotate(34f + pSwing * 96f, 1f, 0f, 0f)
                 stack.rotate(-24f + pSwing * 52f, 0f, 0f, 1f)
             }
-            "HEAVY_WEAPON_SWING" -> {
+            "SPEAR_THRUST" -> {
+                val pSwing = actionProgress.coerceIn(0f, 1f)
+                stack.rotate(88f, 1f, 0f, 0f)
+                stack.translate(0f, sin(pSwing * 3.14159f) * 0.42f, 0f)
+            }
+            "STAFF_SPIN" -> {
+                val pSwing = actionProgress.coerceIn(0f, 1f)
+                stack.rotate(90f, 1f, 0f, 0f)
+                stack.rotate(pSwing * 360f, 0f, 0f, 1f)
+            }
+            "CHAIN_SPIN" -> {
+                stack.rotate(90f, 1f, 0f, 0f)
+                stack.rotate((animTime * 520f + actionProgress * 540f) % 360f, 0f, 1f, 0f)
+            }
+            "HAMMER_SLAM", "HEAVY_WEAPON_SWING" -> {
                 val pSwing = actionProgress.coerceIn(0f, 1f)
                 // Big overhead windup -> crushing forward slam
                 val pitch = if (pSwing < 0.35f) -24f else -24f + ((pSwing - 0.35f) / 0.65f) * 144f
@@ -181,6 +195,100 @@ class Weapon3DRenderer {
                 shader.setMaterial(p.red, p.green, p.blue, a = 0.62f, roughness = 0.08f,
                     emissiveR = p.red * (0.95f + swingBoost), emissiveG = p.green * (0.95f + swingBoost), emissiveB = p.blue * 1.0f)
                 drawCyl(shader, stack, vpMatrix, 0f, 0.60f, 0f, 0.048f * pulse, 0.96f, 0.048f * pulse)
+            }
+            "dual_swords" -> {
+                shader.setMaterial(0.95f, 0.84f, 0.30f, roughness = 0.22f, metallic = 0.9f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.08f, 0f, 0.18f, 0.032f, 0.048f)
+                shader.setMaterial(p.red, p.green, p.blue, roughness = 0.10f, metallic = 0.95f,
+                    emissiveR = a.red * (0.28f + glowBoost * 0.4f), emissiveG = a.green * 0.65f, emissiveB = a.blue * 0.9f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.48f, 0f, 0.056f, 0.78f, 0.015f)
+                drawCone(shader, stack, vpMatrix, 0f, 0.94f, 0f, 0.056f, 0.20f, 0.015f)
+            }
+            "storm_spear" -> {
+                shader.setMaterial(0.32f, 0.26f, 0.18f, roughness = 0.55f, metallic = 0.45f)
+                drawCyl(shader, stack, vpMatrix, 0f, 0.44f, 0f, 0.028f, 1.56f, 0.028f)
+                shader.setMaterial(p.red, p.green, p.blue, roughness = 0.2f, metallic = 0.92f)
+                drawCyl(shader, stack, vpMatrix, 0f, 1.18f, 0f, 0.054f, 0.12f, 0.054f)
+                shader.setMaterial(a.red, a.green, a.blue, roughness = 0.12f, metallic = 0.9f, emissiveG = 0.5f, emissiveB = 0.85f)
+                drawCone(shader, stack, vpMatrix, 0f, 1.40f, 0f, 0.064f, 0.34f, 0.020f)
+            }
+            "dragon_combat_staff" -> {
+                shader.setMaterial(0.45f, 0.26f, 0.10f, roughness = 0.48f, metallic = 0.4f)
+                drawCyl(shader, stack, vpMatrix, 0f, 0.18f, 0f, 0.032f, 1.48f, 0.032f)
+                shader.setMaterial(p.red, p.green, p.blue, roughness = 0.20f, metallic = 0.9f, emissiveR = 0.45f, emissiveG = 0.32f)
+                drawCyl(shader, stack, vpMatrix, 0f, 0.92f, 0f, 0.054f, 0.14f, 0.054f)
+                drawCyl(shader, stack, vpMatrix, 0f, -0.56f, 0f, 0.054f, 0.14f, 0.054f)
+                drawSphere(shader, stack, vpMatrix, 0f, 1.00f, 0f, 0.068f, 0.068f, 0.068f)
+            }
+            "heavy_war_hammer" -> {
+                shader.setMaterial(0.24f, 0.22f, 0.20f, roughness = 0.55f, metallic = 0.6f)
+                drawCyl(shader, stack, vpMatrix, 0f, 0.34f, 0f, 0.038f, 1.15f, 0.038f)
+                shader.setMaterial(p.red, p.green, p.blue, roughness = 0.28f, metallic = 0.88f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.94f, 0f, 0.38f, 0.24f, 0.24f)
+                shader.setMaterial(a.red, a.green, a.blue, roughness = 0.1f, emissiveR = 0.25f, emissiveG = 0.72f, emissiveB = 1.0f)
+                drawBox(shader, stack, vpMatrix, -0.20f, 0.94f, 0f, 0.035f, 0.20f, 0.20f)
+                drawBox(shader, stack, vpMatrix, 0.20f, 0.94f, 0f, 0.035f, 0.20f, 0.20f)
+            }
+            "solar_energy_sword" -> {
+                shader.setMaterial(0.22f, 0.18f, 0.14f, roughness = 0.3f, metallic = 0.88f)
+                drawCyl(shader, stack, vpMatrix, 0f, 0.0f, 0f, 0.036f, 0.22f, 0.036f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.12f, 0f, 0.22f, 0.042f, 0.056f)
+                shader.setMaterial(1.0f, 0.96f, 0.68f, roughness = 0.06f, emissiveR = 1.0f, emissiveG = 0.88f, emissiveB = 0.25f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.58f, 0f, 0.054f, 0.92f, 0.016f)
+                shader.setMaterial(p.red, p.green, p.blue, a = 0.60f, roughness = 0.08f, emissiveR = 1.0f, emissiveG = 0.45f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.58f, 0f, 0.095f, 0.96f, 0.036f)
+            }
+            "electric_gauntlets" -> {
+                val spark = 1.0f + 0.18f * sin(animTime * 22f)
+                shader.setMaterial(p.red, p.green, p.blue, roughness = 0.22f, metallic = 0.92f)
+                drawBox(shader, stack, vpMatrix, 0f, 0.0f, 0f, 0.15f, 0.16f, 0.16f)
+                shader.setMaterial(a.red, a.green, a.blue, roughness = 0.06f, emissiveR = 0.15f, emissiveG = 0.90f, emissiveB = 1.0f)
+                drawSphere(shader, stack, vpMatrix, 0f, 0.02f, 0.04f, 0.095f * spark, 0.095f * spark, 0.095f * spark)
+            }
+            "double_blade_glaive" -> {
+                shader.setMaterial(0.18f, 0.20f, 0.24f, roughness = 0.3f, metallic = 0.88f)
+                drawCyl(shader, stack, vpMatrix, 0f, 0.05f, 0f, 0.032f, 1.02f, 0.032f)
+                shader.setMaterial(p.red, p.green, p.blue, a = 0.85f, roughness = 0.10f, emissiveR = 0.72f, emissiveG = 0.10f, emissiveB = 0.95f)
+                drawCone(shader, stack, vpMatrix, 0f, 0.78f, 0f, 0.072f, 0.44f, 0.020f)
+                stack.push(); stack.translate(0f, -0.68f, 0f); stack.rotate(180f, 1f, 0f, 0f); drawCone(shader, stack, vpMatrix, 0f, 0f, 0f, 0.072f, 0.44f, 0.020f); stack.pop()
+            }
+            "spiked_chain_whip" -> {
+                // Articulated multi-link steel chain + swinging spiked mace ball + circular glowing motion ring!
+                val linkCount = 8
+                val swingR = if (isSwinging) 0.145f else 0.095f
+                val spinAngle = animTime * (if (isSwinging) 16f else 4.2f)
+                shader.setMaterial(0.68f, 0.72f, 0.76f, roughness = 0.22f, metallic = 0.94f)
+                var lx = 0f; var ly = 0f; var lz = 0f
+                for (i in 1..linkCount) {
+                    val f = i.toFloat() / linkCount
+                    val wave = sin(spinAngle + f * 2.2f) * (if (isSwinging) 0.12f else 0.04f)
+                    lx = wave
+                    ly = i * swingR
+                    lz = kotlin.math.cos(spinAngle + f * 1.4f) * (if (isSwinging) 0.10f else 0.03f)
+                    stack.push()
+                    stack.translate(lx, ly, lz)
+                    stack.rotate(if (i % 2 == 0) 90f else 0f, 0f, 1f, 0f)
+                    stack.scale(0.042f, 0.095f, 0.022f)
+                    sphere.draw(shader, stack, vpMatrix)
+                    stack.pop()
+                }
+                // Heavy spiked mace ball at end of chain
+                shader.setMaterial(0.24f, 0.26f, 0.28f, roughness = 0.28f, metallic = 0.92f)
+                drawSphere(shader, stack, vpMatrix, lx, ly + 0.08f, lz, 0.11f, 0.11f, 0.11f)
+                shader.setMaterial(a.red, a.green, a.blue, roughness = 0.12f, emissiveR = 1.0f, emissiveG = 0.45f)
+                for (k in 0..3) {
+                    val ang = k * 1.57f
+                    drawSphere(shader, stack, vpMatrix, lx + kotlin.math.cos(ang) * 0.12f, ly + 0.08f, lz + sin(ang) * 0.12f, 0.035f, 0.035f, 0.035f)
+                }
+                // Circular flaming orange motion trail ribbon while spinning!
+                if (isSwinging) {
+                    val ringR = linkCount * swingR * 0.85f
+                    shader.setMaterial(1.0f, 0.52f, 0.08f, a = 0.52f, roughness = 0.08f, emissiveR = 1.0f, emissiveG = 0.48f)
+                    for (tIdx in 0..9) {
+                        val ta = spinAngle - tIdx * 0.35f
+                        drawSphere(shader, stack, vpMatrix, kotlin.math.cos(ta) * ringR * 0.72f, ringR * 0.55f, sin(ta) * ringR * 0.72f, 0.08f, 0.04f, 0.08f)
+                    }
+                }
             }
         }
 

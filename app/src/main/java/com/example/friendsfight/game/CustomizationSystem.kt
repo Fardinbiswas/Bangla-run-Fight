@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.edit
 
 enum class CustomCategory(val labelBn: String) {
+    SUIT("সুপারহিরো স্যুট"),
     SHIRT("পোশাক"),
     PANTS("প্যান্ট"),
     SHOES("জুতা"),
@@ -26,6 +27,12 @@ data class CustomItemDef(
 
 object CustomizationCatalog {
     val allItems: List<CustomItemDef> = listOf(
+        // সুপারহিরো স্যুট (4 legally distinct superhero-inspired full-body heroic costumes — shared across Run & Fight Modes!)
+        CustomItemDef("suit_arachno_red", CustomCategory.SUIT, "রেড অ্যারাকনো স্যুট (Web Hero)", 600, isRare = true, colorArgb = 0xFFC62828, accentArgb = 0xFF1565C0),
+        CustomItemDef("suit_solar_sky", CustomCategory.SUIT, "স্কাই সোলার হিরো (Cape Suit)", 750, isRare = true, colorArgb = 0xFF1565C0, accentArgb = 0xFFD50000),
+        CustomItemDef("suit_midnight_knight", CustomCategory.SUIT, "মিডনাইট কেপ নাইট (Shadow Armor)", 850, isRare = true, colorArgb = 0xFF1C2026, accentArgb = 0xFFFFD54F),
+        CustomItemDef("suit_crimson_tech", CustomCategory.SUIT, "ক্রিমসন টেক আর্মার (Reactor Suit)", 950, isRare = true, colorArgb = 0xFFB71C1C, accentArgb = 0xFFFFD700),
+
         // পোশাক (Shirts / Outfits)
         CustomItemDef("shirt_royal_panjabi", CustomCategory.SHIRT, "রয়্যাল পানজাবি (সবুজ)", 180, colorArgb = 0xFF0E6B3A, accentArgb = 0xFFFFD700),
         CustomItemDef("shirt_tiger_jersey", CustomCategory.SHIRT, "বাংলাদেশ টাইগার জার্সি", 220, isRare = true, colorArgb = 0xFF006A4E, accentArgb = 0xFFF42A41),
@@ -68,6 +75,7 @@ object CustomizationCatalog {
 }
 
 data class CharacterOutfit(
+    val suitId: String? = null,
     val shirtId: String? = null,
     val pantsId: String? = null,
     val shoesId: String? = null,
@@ -140,6 +148,7 @@ class CustomizationRepository(context: Context) {
     }
 
     fun getOutfit(): CharacterOutfit = CharacterOutfit(
+        suitId = prefs.getString(prefKeyFor(CustomCategory.SUIT), null),
         shirtId = prefs.getString(prefKeyFor(CustomCategory.SHIRT), null),
         pantsId = prefs.getString(prefKeyFor(CustomCategory.PANTS), null),
         shoesId = prefs.getString(prefKeyFor(CustomCategory.SHOES), null),
@@ -154,10 +163,24 @@ class CustomizationRepository(context: Context) {
         private const val KEY_UNLOCKED = "custom_unlocked_items"
 
         /**
-         * Applies equipped outfit tints onto a Fighter copy WITHOUT altering original face,
-         * hair, skin tone, proportions, or identity!
+         * Applies equipped superhero suit or outfit tints onto a Fighter copy WITHOUT altering original face,
+         * hair, skin tone, proportions, or identity — shared identically between Fight Mode and Run Mode!
          */
         fun applyOutfitToFighter(base: Fighter, outfit: CharacterOutfit): Fighter {
+            val suit = CustomizationCatalog.findById(outfit.suitId)
+            if (suit != null) {
+                val pantsCol = when (suit.id) {
+                    "suit_arachno_red" -> Color(0xFF0D47A1)
+                    "suit_solar_sky" -> Color(0xFF0D47A1)
+                    "suit_midnight_knight" -> Color(0xFF15181E)
+                    else -> Color(0xFFB71C1C)
+                }
+                return base.copy(
+                    shirtColor = Color(suit.colorArgb),
+                    pantsColor = pantsCol,
+                    accentColor = Color(suit.accentArgb)
+                )
+            }
             val shirt = CustomizationCatalog.findById(outfit.shirtId)
             val pants = CustomizationCatalog.findById(outfit.pantsId)
             return base.copy(

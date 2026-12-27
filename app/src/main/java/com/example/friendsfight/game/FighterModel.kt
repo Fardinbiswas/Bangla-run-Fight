@@ -15,6 +15,11 @@ enum class FighterState {
     KNIFE_SLASH,
     STICK_SWING,
     SWORD_SLASH,
+    DUAL_SLASH,
+    SPEAR_THRUST,
+    STAFF_SPIN,
+    HAMMER_SLAM,
+    CHAIN_SPIN,
     HEAVY_WEAPON_SWING,
     KICKING,
     FRONT_KICK,
@@ -60,7 +65,20 @@ enum class EnemyArchetype {
     CREATURE_FLYING,
     CREATURE_FIRE,
     CREATURE_ICE,
-    CREATURE_FINAL_BOSS
+    CREATURE_FINAL_BOSS,
+    // Expanded enemy & villain archetypes
+    ZOMBIE_FAST,
+    ZOMBIE_HEAVY,
+    ZOMBIE_ARMORED,
+    ROBOT_WARRIOR,
+    ROBOT_ADVANCED,
+    MUTANT_GIANT,
+    VILLAIN_ARMORED,
+    VILLAIN_JESTER,
+    VILLAIN_MECH_GENIUS,
+    VILLAIN_ELECTRIC,
+    VILLAIN_SHADOW_ASSASSIN,
+    MINI_BOSS
 }
 
 enum class BodyBuild(val widthScale: Float, val heightScale: Float) {

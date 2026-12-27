@@ -76,6 +76,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         val shoeItem = CustomizationCatalog.findById(outfit?.shoesId)
         val watchItem = CustomizationCatalog.findById(outfit?.watchId)
         val accItem = CustomizationCatalog.findById(outfit?.accessoryId)
+        val suitItem = CustomizationCatalog.findById(outfit?.suitId)
+        val hasCape = suitItem?.id == "suit_solar_sky" || suitItem?.id == "suit_midnight_knight"
+        val hasTechReactor = suitItem?.id == "suit_crimson_tech"
 
         val faceTex = textures.getFaceTexture(fighter)
         val torsoTex = textures.getTorsoTexture(fighter)
@@ -155,19 +158,67 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         stack.translate(0f, 0.04f, 0f)
         stack.rotateEulerZYX(pose.spineRx, pose.spineRy, pose.spineRz)
 
-        // Torso with photo/custom clothing texture
+        // Torso with photo/custom clothing texture OR sleek Superhero-Inspired Suit armor tint!
         val emissiveGlow = if (showFardinAura && isFardin) 0.10f else 0f
-        shader.setMaterial(
-            r = if (isHurtFlash) 1.0f else 1.0f,
-            g = if (isHurtFlash) 0.45f else 1.0f,
-            b = if (isHurtFlash) 0.45f else 1.0f,
-            roughness = 0.68f,
-            emissiveR = emissiveGlow,
-            emissiveG = emissiveGlow * 0.75f,
-            textureId = torsoTex
-        )
+        if (suitItem != null) {
+            shader.setMaterial(
+                r = if (isHurtFlash) 1.0f else top.red,
+                g = if (isHurtFlash) 0.45f else top.green,
+                b = if (isHurtFlash) 0.45f else top.blue,
+                roughness = if (hasTechReactor) 0.22f else 0.42f,
+                metallic = if (hasTechReactor) 0.85f else 0.20f,
+                emissiveR = if (hasTechReactor) 0.12f else emissiveGlow
+            )
+        } else {
+            shader.setMaterial(
+                r = if (isHurtFlash) 1.0f else 1.0f,
+                g = if (isHurtFlash) 0.45f else 1.0f,
+                b = if (isHurtFlash) 0.45f else 1.0f,
+                roughness = 0.68f,
+                emissiveR = emissiveGlow,
+                emissiveG = emissiveGlow * 0.75f,
+                textureId = torsoTex
+            )
+        }
         val torsoMesh = if (isFemale) torsoFemale else torsoMale
         torsoMesh.draw(shader, stack, vpMatrix)
+
+        // Superhero-inspired original 3D suit accessories (flowing cape, glowing chest core, pauldrons!)
+        if (suitItem != null) {
+            if (hasCape) {
+                val capeCol = if (suitItem.id == "suit_solar_sky") Color(0xFFD50000) else Color(0xFF101318)
+                val flap = kotlin.math.sin(animTime * 6.5f) * 8f
+                stack.push()
+                stack.translate(0f, 0.44f, -0.14f)
+                stack.rotate(14f + flap, 1f, 0f, 0f)
+                shader.setMaterial(capeCol.red, capeCol.green, capeCol.blue, roughness = 0.68f)
+                stack.scale(0.36f, 0.72f, 0.032f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+            if (hasTechReactor) {
+                // Glowing cyan arc reactor emblem on chest + metallic gold shoulder armor!
+                shader.setMaterial(0.45f, 0.96f, 1.0f, roughness = 0.06f, emissiveR = 0.35f, emissiveG = 0.95f, emissiveB = 1.0f)
+                stack.push()
+                stack.translate(0f, 0.34f, 0.135f)
+                stack.scale(0.068f, 0.068f, 0.025f)
+                unitSphere.draw(shader, stack, vpMatrix)
+                stack.pop()
+                shader.setMaterial(1.0f, 0.80f, 0.16f, roughness = 0.22f, metallic = 0.92f)
+                for (sx in floatArrayOf(-0.21f, 0.21f)) {
+                    stack.push(); stack.translate(sx, 0.45f, 0f); stack.scale(0.12f, 0.08f, 0.14f); unitSphere.draw(shader, stack, vpMatrix); stack.pop()
+                }
+            } else {
+                // Geometric original chest emblem accent bar (no trademarked logos!)
+                shader.setMaterial(accent.red, accent.green, accent.blue, roughness = 0.28f, metallic = 0.45f)
+                stack.push()
+                stack.translate(0f, 0.34f, 0.132f)
+                stack.rotate(45f, 0f, 0f, 1f)
+                stack.scale(0.085f, 0.085f, 0.020f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+        }
 
         // Fardin dark brown folded polo collar (Image 1) or Elite/Boss armored pauldrons
         if (isFardin) {
@@ -304,7 +355,10 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             stack.pop()
         }
 
-        // --- ARMS ---
+        // --- ARMS (dual-wield automatically attaches off-hand sword/gauntlet to left hand!) ---
+        val offHandWeaponId = if (fighter.equippedWeaponId == "dual_swords" || fighter.equippedWeaponId == "electric_gauntlets") {
+            fighter.equippedWeaponId
+        } else null
         val shoulderX = if (isFemale) 0.185f else 0.215f
         val armY = shoulderHeight - 0.04f
         drawArm(
@@ -313,8 +367,11 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
             rx = pose.lShoulderRx, ry = pose.lShoulderRy, rz = pose.lShoulderRz,
             elbowRx = pose.lElbowRx,
             topColor = top, skinColor = skin, accentColor = accent,
-            isFardin = isFardin, isRiya = isRiya,
-            weaponId = null, weaponLevel = 0, animTime = animTime, isSwinging = false,
+            isFardin = isFardin && suitItem == null, isRiya = isRiya && suitItem == null,
+            weaponId = offHandWeaponId, weaponLevel = fighter.equippedWeaponLevel,
+            animTime = animTime,
+            isSwinging = offHandWeaponId != null && fighter.state != com.example.friendsfight.game.FighterState.IDLE,
+            attackStateName = attackStateName, actionProgress = actionProgress,
             customWatchColor = watchItem?.let { Color(it.colorArgb) },
             hasNeonBand = accItem?.id == "acc_neon_band"
         )
@@ -690,8 +747,8 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         shader.setMaterial(skinColor.red, skinColor.green, skinColor.blue, roughness = 0.56f)
         handMesh.draw(shader, stack, vpMatrix)
 
-        // Genuine 3D Equipped Weapon attached to right hand joint
-        if (!isLeft && !weaponId.isNullOrBlank()) {
+        // Genuine 3D Equipped Weapon attached to right hand (or left off-hand for dual weapons!)
+        if (!weaponId.isNullOrBlank()) {
             weaponRenderer.drawEquippedWeapon(
                 shader, stack, vpMatrix, weaponId, weaponLevel,
                 animTime, isSwinging, attackStateName, actionProgress

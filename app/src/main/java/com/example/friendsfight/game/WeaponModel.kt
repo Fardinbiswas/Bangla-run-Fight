@@ -9,7 +9,13 @@ enum class WeaponCategory(val label: String) {
     BATON("Combat Baton"),
     STAFF("Energy Staff"),
     HALBERD("Heavy Polearm"),
-    ENERGY_BLADE("Plasma Blade")
+    ENERGY_BLADE("Plasma Blade"),
+    DUAL_SWORDS("Dual Swords"),
+    SPEAR("Spear"),
+    HAMMER("Heavy Hammer"),
+    GAUNTLETS("Electric Gauntlets"),
+    DOUBLE_BLADE("Double Blade"),
+    CHAIN("Spinning Chain")
 }
 
 data class WeaponLevelStats(
@@ -192,6 +198,103 @@ object WeaponCatalog {
             primaryColor = Color(0xFF00E5FF),
             accentColor = Color(0xFFD500F9),
             description = "Alien-tech radiant energy blade built for Chapter 6 legends."
+        ),
+        // === 8 NEW PREMIUM WEAPONS ===
+        WeaponDef(
+            id = "dual_swords",
+            name = "Twin Azure Swords",
+            category = WeaponCategory.DUAL_SWORDS,
+            price = 3200,
+            baseDamageBonus = 6.8f,
+            baseSpeedMult = 1.24f,
+            baseRangeBonus = 30f,
+            primaryColor = Color(0xFF29B6F6),
+            accentColor = Color(0xFFE1F5FE),
+            description = "Dual-wielded rapid-combo blades slashing from both hands."
+        ),
+        WeaponDef(
+            id = "storm_spear",
+            name = "Vanguard Spear",
+            category = WeaponCategory.SPEAR,
+            price = 3600,
+            baseDamageBonus = 7.2f,
+            baseSpeedMult = 1.08f,
+            baseRangeBonus = 62f,
+            primaryColor = Color(0xFFFFD54F),
+            accentColor = Color(0xFF40C4FF),
+            description = "Long-range steel lance built for safe piercing thrusts."
+        ),
+        WeaponDef(
+            id = "dragon_combat_staff",
+            name = "Dragon Combat Staff",
+            category = WeaponCategory.STAFF,
+            price = 3900,
+            baseDamageBonus = 7.0f,
+            baseSpeedMult = 1.16f,
+            baseRangeBonus = 48f,
+            primaryColor = Color(0xFFFF8F00),
+            accentColor = Color(0xFFFFEB3B),
+            description = "Balanced spinning bo staff with sweeping golden combos."
+        ),
+        WeaponDef(
+            id = "heavy_war_hammer",
+            name = "Titan War Hammer",
+            category = WeaponCategory.HAMMER,
+            price = 5200,
+            baseDamageBonus = 11.2f,
+            baseSpeedMult = 0.88f,
+            baseRangeBonus = 44f,
+            primaryColor = Color(0xFF455A64),
+            accentColor = Color(0xFF40C4FF),
+            description = "Massive kinetic impact hammer shattering heavy armor."
+        ),
+        WeaponDef(
+            id = "solar_energy_sword",
+            name = "Solar Energy Sword",
+            category = WeaponCategory.ENERGY_BLADE,
+            price = 6800,
+            baseDamageBonus = 9.8f,
+            baseSpeedMult = 1.18f,
+            baseRangeBonus = 44f,
+            primaryColor = Color(0xFFFF6D00),
+            accentColor = Color(0xFFFFEA00),
+            description = "Superheated plasma blade leaving fiery blazing slash trails."
+        ),
+        WeaponDef(
+            id = "electric_gauntlets",
+            name = "Volt Electric Gauntlets",
+            category = WeaponCategory.GAUNTLETS,
+            price = 4800,
+            baseDamageBonus = 8.4f,
+            baseSpeedMult = 1.22f,
+            baseRangeBonus = 18f,
+            primaryColor = Color(0xFF283593),
+            accentColor = Color(0xFF00E5FF),
+            description = "Charged twin fist gauntlets arcing lightning on close strikes."
+        ),
+        WeaponDef(
+            id = "double_blade_glaive",
+            name = "Twin-Edge Glaive",
+            category = WeaponCategory.DOUBLE_BLADE,
+            price = 7400,
+            baseDamageBonus = 10.2f,
+            baseSpeedMult = 1.12f,
+            baseRangeBonus = 52f,
+            primaryColor = Color(0xFFD500F9),
+            accentColor = Color(0xFF00E5FF),
+            description = "Balanced double-bladed polearm slicing foes on every spin."
+        ),
+        WeaponDef(
+            id = "spiked_chain_whip",
+            name = "Inferno Chain Mace",
+            category = WeaponCategory.CHAIN,
+            price = 7900,
+            baseDamageBonus = 10.8f,
+            baseSpeedMult = 1.06f,
+            baseRangeBonus = 78f,
+            primaryColor = Color(0xFF616161),
+            accentColor = Color(0xFFFF6D00),
+            description = "Multi-link spinning spiked chain striking wide 360° area."
         )
     )
 
@@ -208,7 +311,13 @@ object WeaponCatalog {
             WeaponCategory.KNIFE -> FighterState.KNIFE_SLASH
             WeaponCategory.STICK, WeaponCategory.BATON -> if (isHeavy) FighterState.HEAVY_WEAPON_SWING else FighterState.STICK_SWING
             WeaponCategory.SWORD, WeaponCategory.ENERGY_BLADE -> if (isHeavy) FighterState.HEAVY_WEAPON_SWING else FighterState.SWORD_SLASH
-            WeaponCategory.STAFF, WeaponCategory.HALBERD -> FighterState.HEAVY_WEAPON_SWING
+            WeaponCategory.DUAL_SWORDS -> if (isHeavy) FighterState.DUAL_SLASH else FighterState.DUAL_SLASH
+            WeaponCategory.SPEAR -> FighterState.SPEAR_THRUST
+            WeaponCategory.STAFF, WeaponCategory.DOUBLE_BLADE -> FighterState.STAFF_SPIN
+            WeaponCategory.HAMMER -> FighterState.HAMMER_SLAM
+            WeaponCategory.HALBERD -> FighterState.HEAVY_WEAPON_SWING
+            WeaponCategory.GAUNTLETS -> FighterState.DUAL_SLASH
+            WeaponCategory.CHAIN -> FighterState.CHAIN_SPIN
         }
     }
 
@@ -219,9 +328,14 @@ object WeaponCatalog {
         val def = findById(weaponId) ?: return "punch"
         return when (def.category) {
             WeaponCategory.KNIFE -> "knife_slash"
-            WeaponCategory.SWORD, WeaponCategory.ENERGY_BLADE -> "sword_slash"
+            WeaponCategory.SWORD, WeaponCategory.DUAL_SWORDS -> "sword_slash"
+            WeaponCategory.ENERGY_BLADE -> "energy_slash"
             WeaponCategory.STICK, WeaponCategory.BATON -> "stick_swing"
-            WeaponCategory.STAFF, WeaponCategory.HALBERD -> "heavy_weapon_swing"
+            WeaponCategory.SPEAR -> "spear_thrust"
+            WeaponCategory.STAFF, WeaponCategory.DOUBLE_BLADE -> "staff_spin"
+            WeaponCategory.HAMMER, WeaponCategory.HALBERD -> "heavy_weapon_swing"
+            WeaponCategory.GAUNTLETS -> "electric_zap"
+            WeaponCategory.CHAIN -> "chain_spin"
         }
     }
 
@@ -229,9 +343,14 @@ object WeaponCatalog {
         val def = findById(weaponId) ?: return "hit"
         return when (def.category) {
             WeaponCategory.KNIFE -> "knife_hit"
-            WeaponCategory.SWORD, WeaponCategory.ENERGY_BLADE -> "weapon_hit"
+            WeaponCategory.SWORD, WeaponCategory.DUAL_SWORDS -> "weapon_hit"
+            WeaponCategory.ENERGY_BLADE -> "energy_slash"
             WeaponCategory.STICK, WeaponCategory.BATON -> "stick_crack"
-            WeaponCategory.STAFF, WeaponCategory.HALBERD -> "heavy_weapon_impact"
+            WeaponCategory.SPEAR -> "spear_thrust"
+            WeaponCategory.STAFF, WeaponCategory.DOUBLE_BLADE -> "weapon_hit"
+            WeaponCategory.HAMMER, WeaponCategory.HALBERD -> "hammer_slam"
+            WeaponCategory.GAUNTLETS -> "electric_zap"
+            WeaponCategory.CHAIN -> "chain_hit"
         }
     }
 
@@ -250,8 +369,11 @@ object WeaponCatalog {
         val (activeStart, activeEnd) = when (moveState) {
             FighterState.KNIFE_SLASH -> 0.24f to 0.72f
             FighterState.STICK_SWING -> 0.28f to 0.74f
-            FighterState.SWORD_SLASH -> 0.26f to 0.76f
-            FighterState.HEAVY_WEAPON_SWING -> 0.36f to 0.78f
+            FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 0.24f to 0.76f
+            FighterState.SPEAR_THRUST -> 0.22f to 0.74f
+            FighterState.STAFF_SPIN -> 0.20f to 0.82f
+            FighterState.CHAIN_SPIN -> 0.16f to 0.88f
+            FighterState.HAMMER_SLAM, FighterState.HEAVY_WEAPON_SWING -> 0.34f to 0.80f
             else -> return null
         }
         if (actionProgress !in activeStart..activeEnd) return null
@@ -260,12 +382,17 @@ object WeaponCatalog {
         val extension = kotlin.math.sin(phase * kotlin.math.PI.toFloat()).coerceIn(0.35f, 1f)
         val armReach = 74f
         val weaponSpan = (68f + stats.rangeBonus * 2.0f) * extension
-        return 30f to (armReach + weaponSpan)
+        return (if (moveState == FighterState.CHAIN_SPIN) 0f else 30f) to (armReach + weaponSpan)
     }
 
     fun isWeaponAttackState(state: FighterState): Boolean =
         state == FighterState.KNIFE_SLASH ||
             state == FighterState.STICK_SWING ||
             state == FighterState.SWORD_SLASH ||
+            state == FighterState.DUAL_SLASH ||
+            state == FighterState.SPEAR_THRUST ||
+            state == FighterState.STAFF_SPIN ||
+            state == FighterState.HAMMER_SLAM ||
+            state == FighterState.CHAIN_SPIN ||
             state == FighterState.HEAVY_WEAPON_SWING
 }

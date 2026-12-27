@@ -1,6 +1,10 @@
 package com.example.friendsfight.extra.chess
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,8 +24,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -29,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.friendsfight.extra.*
+import com.example.friendsfight.game.AudioManager
 import com.example.friendsfight.game.PlayerStatsRepository
 import com.example.friendsfight.multiplayer.ConnectionStatus
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +55,7 @@ enum class ChessPlayMode(val label: String) {
 fun ChessScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { ExtraGameStore(context) }
+    val audio = remember { AudioManager(context) }
     val playerRepo = remember { PlayerStatsRepository(context) }
     val localName = remember { playerRepo.getPlayerName() ?: "Player" }
     val lan = remember { ExtraGameLanManager() }
@@ -63,6 +73,24 @@ fun ChessScreen(onBack: () -> Unit) {
     var pendingPromo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var flipBoard by remember { mutableStateOf(false) }
     var resultRecorded by remember { mutableStateOf(false) }
+
+    // Smooth piece arrival slide animation
+    val slideProgress = remember { Animatable(1f) }
+    var lastHistoryCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(moveHistory.size) {
+        val count = moveHistory.size
+        if (count > lastHistoryCount && count > 0) {
+            val san = moveHistory.last()
+            when {
+                san.endsWith("#") || san.endsWith("+") -> audio.playSoundEffect("chess_check")
+                san.contains("x") -> audio.playSoundEffect("chess_capture")
+                else -> audio.playSoundEffect("chess_move")
+            }
+            slideProgress.snapTo(0f)
+            slideProgress.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        }
+        lastHistoryCount = count
+    }
 
     // 4-player Round-Robin Tournament state
     var tNames by remember { mutableStateOf(listOf(localName, "Riya", "Joy", "Nakib")) }
@@ -170,7 +198,7 @@ fun ChessScreen(onBack: () -> Unit) {
     // Background AI move
     LaunchedEffect(position, selectedMode, isGameOver, aiDifficulty) {
         if (selectedMode == ChessPlayMode.VS_AI && !isGameOver && position.sideToMove == ChessColor.BLACK) {
-            delay(280L)
+            delay(320L)
             val chosen = withContext(Dispatchers.Default) { ChessAi.chooseMove(position, aiDifficulty) }
             if (chosen != null) {
                 val res = position.tryMakeMove(chosen.from, chosen.to, chosen.promotion)
@@ -203,6 +231,7 @@ fun ChessScreen(onBack: () -> Unit) {
         selectedSq = -1
         pendingPromo = null
         undoStack = emptyList()
+        lastHistoryCount = 0
         if (selectedMode == ChessPlayMode.HOTSPOT_LAN) {
             if (lan.isHost) {
                 lan.hostPushState(encodeChessPayload(ChessPosition.standardStart(), emptyList()))
@@ -222,7 +251,7 @@ fun ChessScreen(onBack: () -> Unit) {
     val canInteract = !isGameOver && isMyTurnInLan &&
         !(selectedMode == ChessPlayMode.VS_AI && position.sideToMove == ChessColor.BLACK)
 
-    // Pawn promotion dialog
+    // Pawn promotion dialog featuring 3D-shaded pieces
     pendingPromo?.let { (from, to) ->
         AlertDialog(
             onDismissRequest = { pendingPromo = null },
@@ -235,13 +264,15 @@ fun ChessScreen(onBack: () -> Unit) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0xFF283A5E),
-                            border = BorderStroke(1.dp, Color(0xFFFFD700)),
-                            modifier = Modifier.clickable {
-                                pendingPromo = null
-                                executeMove(from, to, pt)
-                            }
+                            border = BorderStroke(1.5.dp, Color(0xFFFFD700)),
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clickable {
+                                    pendingPromo = null
+                                    executeMove(from, to, pt)
+                                }
                         ) {
-                            Text(p.glyph, fontSize = 32.sp, color = Color.White, modifier = Modifier.padding(12.dp))
+                            ChessPiece3D(piece = p, modifier = Modifier.fillMaxSize().padding(6.dp))
                         }
                     }
                 }
@@ -253,7 +284,7 @@ fun ChessScreen(onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0C1726), Color(0xFF162C22), Color(0xFF0B141D))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF16110D), Color(0xFF221A14), Color(0xFF0E1824))))
     ) {
         Column(
             modifier = Modifier
@@ -281,7 +312,7 @@ fun ChessScreen(onBack: () -> Unit) {
                             onBack()
                         }
                     },
-                    modifier = Modifier.size(38.dp).background(Color(0xFF1E324D), CircleShape)
+                    modifier = Modifier.size(38.dp).background(Color(0xFF2D2219), CircleShape)
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
@@ -290,7 +321,7 @@ fun ChessScreen(onBack: () -> Unit) {
                     Text(
                         text = "W:${store.getChessWins()}  L:${store.getChessLosses()}  D:${store.getChessDraws()}",
                         fontSize = 10.sp,
-                        color = Color(0xFF80CBC4),
+                        color = Color(0xFFE0C08B),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -307,14 +338,13 @@ fun ChessScreen(onBack: () -> Unit) {
             }
 
             if (selectedMode == null) {
-                // Mode Selection Menu
                 Text("Select Mode", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChessAiDifficulty.entries.forEach { diff ->
                         val active = aiDifficulty == diff
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) Color(0xFFFFB300) else Color(0xFF1A2A42),
+                            color = if (active) Color(0xFFFFB300) else Color(0xFF28201A),
                             modifier = Modifier.weight(1f).clickable {
                                 aiDifficulty = diff
                                 store.setChessAiDifficulty(diff.ordinal)
@@ -358,7 +388,7 @@ fun ChessScreen(onBack: () -> Unit) {
                     }
                 }
             } else if (selectedMode == ChessPlayMode.TOURNAMENT_4P && tourneySetupActive) {
-                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xDD132238), border = BorderStroke(1.5.dp, Color(0xFFFFD700)), modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xDD1E1813), border = BorderStroke(1.5.dp, Color(0xFFFFD700)), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("4-PLAYER ROUND-ROBIN SETUP", color = Color(0xFFFFD700), fontWeight = FontWeight.Black)
                         Text("Standard 2-player chess across 6 fair rotation matches.", color = Color.LightGray, fontSize = 11.sp)
@@ -383,8 +413,7 @@ fun ChessScreen(onBack: () -> Unit) {
                     }
                 }
             } else if (selectedMode == ChessPlayMode.HOTSPOT_LAN && !lanPlaying) {
-                // Hotspot / Wi-Fi Lobby
-                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xDD132238), border = BorderStroke(1.5.dp, Color(0xFF80D8FF)), modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xDD1E1813), border = BorderStroke(1.5.dp, Color(0xFF80D8FF)), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("CHESS HOTSPOT / LAN LOBBY", color = Color(0xFFFFD700), fontWeight = FontWeight.Black)
                         Text(lan.statusMessage.ifEmpty { "No internet needed — same Wi-Fi or Hotspot" }, color = Color(0xFF80D8FF), fontSize = 11.sp)
@@ -419,7 +448,7 @@ fun ChessScreen(onBack: () -> Unit) {
                             lan.discoveredRooms.filter { it.kind == ExtraGameKind.CHESS }.forEach { r ->
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFF1E324D),
+                                    color = Color(0xFF2E241C),
                                     border = BorderStroke(1.dp, Color(0xFF69F0AE)),
                                     modifier = Modifier.fillMaxWidth().clickable { lan.connectToHost(r.hostIp, localName, r.port) }
                                 ) {
@@ -454,7 +483,6 @@ fun ChessScreen(onBack: () -> Unit) {
                     }
                 }
             } else {
-                // Tournament banner & standings when in 4P mode
                 tournament?.let { t ->
                     val cm = t.currentMatch
                     Surface(shape = RoundedCornerShape(12.dp), color = Color(0xCC1B1038), border = BorderStroke(1.dp, Color(0xFFCE93D8)), modifier = Modifier.fillMaxWidth()) {
@@ -485,8 +513,8 @@ fun ChessScreen(onBack: () -> Unit) {
                 val adv = position.materialAdvantageWhite()
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (status == ChessGameStatus.CHECK || status == ChessGameStatus.CHECKMATE) Color(0xCC8E1C1C) else Color(0xCC132238),
-                    border = BorderStroke(1.dp, if (isGameOver) Color(0xFFFFD700) else Color(0xFF69F0AE)),
+                    color = if (status == ChessGameStatus.CHECK || status == ChessGameStatus.CHECKMATE) Color(0xCC8E1C1C) else Color(0xCC241C16),
+                    border = BorderStroke(1.dp, if (isGameOver) Color(0xFFFFD700) else Color(0xFFD4AF37)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -505,74 +533,134 @@ fun ChessScreen(onBack: () -> Unit) {
                     }
                 }
 
-                // 8x8 Standard Chessboard
+                // === PREMIUM POLISHED WALNUT & MAPLE 3D-STYLED CHESSBOARD ===
                 val checkKingSq = if (status == ChessGameStatus.CHECK || status == ChessGameStatus.CHECKMATE) position.findKing(position.sideToMove) else -1
+                val lastMove = position.lastMove
+                val slidingDest = if (lastMove != null && slideProgress.value < 0.999f) lastMove.to else -1
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(3.dp, Color(0xFFD7A86E), RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF5D3A24), Color(0xFF3E2723), Color(0xFF281814))
+                            )
+                        )
+                        .border(2.5.dp, Color(0xFFD4AF37), RoundedCornerShape(14.dp))
+                        .padding(10.dp)
                 ) {
-                    Column(Modifier.fillMaxSize()) {
-                        for (vr in 0..7) {
-                            Row(Modifier.weight(1f).fillMaxWidth()) {
-                                for (vc in 0..7) {
-                                    val r = if (flipBoard) 7 - vr else vr
-                                    val c = if (flipBoard) 7 - vc else vc
-                                    val sq = r * 8 + c
-                                    val piece = position.board[sq]
-                                    val isLight = (r + c) % 2 == 0
-                                    val isSelected = sq == selectedSq
-                                    val isLegalTarget = sq in legalTargets
-                                    val isLast = position.lastMove?.let { it.from == sq || it.to == sq } == true
-                                    val isKingCheck = sq == checkKingSq
-                                    val baseColor = if (isLight) Color(0xFFF0D9B5) else Color(0xFF769656)
-                                    val bgColor = when {
-                                        isKingCheck -> Color(0xFFE53935)
-                                        isSelected -> Color(0xFFFBC02D)
-                                        isLast -> if (isLight) Color(0xFFCDD26A) else Color(0xFFAAA23A)
-                                        else -> baseColor
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .background(bgColor)
-                                            .clickable(enabled = canInteract) {
-                                                if (selectedSq in 0..63 && sq in legalTargets) {
-                                                    val srcPiece = position.board[selectedSq]
-                                                    val destRow = sq / 8
-                                                    if (srcPiece?.type == PieceType.PAWN && (destRow == 0 || destRow == 7)) {
-                                                        pendingPromo = selectedSq to sq
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.5.dp, Color(0xAAFFD700), RoundedCornerShape(6.dp))
+                    ) {
+                        val sqDp = maxWidth / 8f
+                        Column(Modifier.fillMaxSize()) {
+                            for (vr in 0..7) {
+                                Row(Modifier.weight(1f).fillMaxWidth()) {
+                                    for (vc in 0..7) {
+                                        val r = if (flipBoard) 7 - vr else vr
+                                        val c = if (flipBoard) 7 - vc else vc
+                                        val sq = r * 8 + c
+                                        val piece = position.board[sq]
+                                        val isLight = (r + c) % 2 == 0
+                                        val isSelected = sq == selectedSq
+                                        val isLegalTarget = sq in legalTargets
+                                        val isLast = lastMove?.let { it.from == sq || it.to == sq } == true
+                                        val isKingCheck = sq == checkKingSq
+                                        val sqBrush = when {
+                                            isKingCheck -> Brush.radialGradient(listOf(Color(0xFFFF5252), Color(0xFFB71C1C)))
+                                            isSelected -> Brush.linearGradient(listOf(Color(0xFFFFE066), Color(0xFFD4A017)))
+                                            isLast && isLight -> Brush.linearGradient(listOf(Color(0xFFE6DC86), Color(0xFFCFC15E)))
+                                            isLast -> Brush.linearGradient(listOf(Color(0xFFA99D42), Color(0xFF8C7E2D)))
+                                            isLight -> Brush.linearGradient(listOf(Color(0xFFF3E4C6), Color(0xFFDCC39A)))
+                                            else -> Brush.linearGradient(listOf(Color(0xFF8A5E3B), Color(0xFF623F26)))
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .background(sqBrush)
+                                                .clickable(enabled = canInteract) {
+                                                    if (selectedSq in 0..63 && sq in legalTargets) {
+                                                        val srcPiece = position.board[selectedSq]
+                                                        val destRow = sq / 8
+                                                        if (srcPiece?.type == PieceType.PAWN && (destRow == 0 || destRow == 7)) {
+                                                            pendingPromo = selectedSq to sq
+                                                        } else {
+                                                            executeMove(selectedSq, sq)
+                                                        }
+                                                    } else if (piece != null && piece.color == position.sideToMove) {
+                                                        selectedSq = if (selectedSq == sq) -1 else sq
                                                     } else {
-                                                        executeMove(selectedSq, sq)
+                                                        selectedSq = -1
                                                     }
-                                                } else if (piece != null && piece.color == position.sideToMove) {
-                                                    selectedSq = if (selectedSq == sq) -1 else sq
-                                                } else {
-                                                    selectedSq = -1
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isLegalTarget) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(if (piece != null) 34.dp else 13.dp)
-                                                    .border(if (piece != null) 3.dp else 0.dp, Color(0xAA1B5E20), CircleShape)
-                                                    .background(if (piece != null) Color.Transparent else Color(0x771B5E20), CircleShape)
-                                            )
-                                        }
-                                        if (piece != null) {
-                                            Text(
-                                                text = piece.glyph,
-                                                fontSize = 29.sp,
-                                                color = if (piece.color == ChessColor.WHITE) Color(0xFFFFFFFF) else Color(0xFF141414),
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (vc == 0) {
+                                                Text(
+                                                    text = "${8 - r}",
+                                                    fontSize = 7.5.sp,
+                                                    color = if (isLight) Color(0xFF6B4423) else Color(0xFFEAD4B1),
+                                                    fontWeight = FontWeight.Black,
+                                                    modifier = Modifier.align(Alignment.TopStart).padding(2.dp)
+                                                )
+                                            }
+                                            if (vr == 7) {
+                                                Text(
+                                                    text = "${'a' + c}",
+                                                    fontSize = 7.5.sp,
+                                                    color = if (isLight) Color(0xFF6B4423) else Color(0xFFEAD4B1),
+                                                    fontWeight = FontWeight.Black,
+                                                    modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp)
+                                                )
+                                            }
+                                            if (isLegalTarget) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(if (piece != null) sqDp * 0.86f else sqDp * 0.34f)
+                                                        .border(if (piece != null) 3.dp else 0.dp, Color(0xCCFFD700), CircleShape)
+                                                        .background(if (piece != null) Color.Transparent else Color(0x88FFD700), CircleShape)
+                                                )
+                                            }
+                                            if (piece != null && sq != slidingDest) {
+                                                ChessPiece3D(
+                                                    piece = piece,
+                                                    isSelected = isSelected,
+                                                    modifier = Modifier.fillMaxSize(0.90f)
+                                                )
+                                            }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Smoothly sliding animated piece overlay during transitions!
+                        if (lastMove != null && slidingDest >= 0) {
+                            val movingPiece = position.board[lastMove.to]
+                            if (movingPiece != null) {
+                                val fromR = lastMove.from / 8; val fromC = lastMove.from % 8
+                                val toR = lastMove.to / 8; val toC = lastMove.to % 8
+                                val vFromR = if (flipBoard) 7 - fromR else fromR
+                                val vFromC = if (flipBoard) 7 - fromC else fromC
+                                val vToR = if (flipBoard) 7 - toR else toR
+                                val vToC = if (flipBoard) 7 - toC else toC
+                                val t = slideProgress.value
+                                val curC = vFromC + (vToC - vFromC) * t
+                                val curR = vFromR + (vToR - vFromR) * t
+                                val arcLift = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * 6f
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = sqDp * curC, y = sqDp * curR - arcLift.dp)
+                                        .size(sqDp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ChessPiece3D(piece = movingPiece, isSelected = false, isElevated = true, modifier = Modifier.fillMaxSize(0.92f))
                                 }
                             }
                         }
@@ -595,7 +683,7 @@ fun ChessScreen(onBack: () -> Unit) {
                                 }
                             },
                             enabled = undoStack.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3E3129)),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -633,10 +721,10 @@ fun ChessScreen(onBack: () -> Unit) {
                 if (moveHistory.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         itemsIndexed(moveHistory) { idx, san ->
-                            Surface(shape = RoundedCornerShape(6.dp), color = Color(0x990D1B2A)) {
+                            Surface(shape = RoundedCornerShape(6.dp), color = Color(0x99241C16)) {
                                 Text(
                                     text = if (idx % 2 == 0) "${idx / 2 + 1}.$san" else san,
-                                    color = if (idx % 2 == 0) Color.White else Color(0xFF80CBC4),
+                                    color = if (idx % 2 == 0) Color.White else Color(0xFFE0C08B),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -647,6 +735,174 @@ fun ChessScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Custom 3D-shaded carved wood / ivory / obsidian vector chess pieces with pedestals,
+ * ambient contact shadows, rim lighting, and gold royal accents.
+ */
+@Composable
+private fun ChessPiece3D(
+    piece: ChessPiece,
+    modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
+    isElevated: Boolean = false
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val isWhite = piece.color == ChessColor.WHITE
+
+        val bodyBrush = if (isWhite) {
+            Brush.linearGradient(
+                listOf(Color(0xFFFFFDF7), Color(0xFFEDE0C8), Color(0xFFB3956C)),
+                start = Offset(cx - w * 0.25f, h * 0.1f),
+                end = Offset(cx + w * 0.28f, h * 0.9f)
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(Color(0xFF6B7280), Color(0xFF282C34), Color(0xFF0C0E12)),
+                start = Offset(cx - w * 0.25f, h * 0.1f),
+                end = Offset(cx + w * 0.28f, h * 0.9f)
+            )
+        }
+        val outlineCol = if (isSelected) Color(0xFFFFD700) else if (isWhite) Color(0xFF5D4037) else Color(0xFFD4AF37).copy(alpha = 0.65f)
+        val goldAccent = Color(0xFFFFCA28)
+
+        // Contact drop shadow
+        val shadowAlpha = if (isElevated) 0.22f else 0.42f
+        val shadowSpread = if (isElevated) 0.44f else 0.36f
+        drawOval(
+            Color.Black.copy(alpha = shadowAlpha),
+            Offset(cx - w * shadowSpread, h * 0.78f),
+            Size(w * shadowSpread * 2f, h * 0.17f)
+        )
+
+        // Shared sculpted pedestal base
+        drawOval(
+            bodyBrush,
+            Offset(cx - w * 0.33f, h * 0.72f),
+            Size(w * 0.66f, h * 0.17f)
+        )
+        drawOval(outlineCol, Offset(cx - w * 0.33f, h * 0.72f), Size(w * 0.66f, h * 0.17f), style = Stroke(1.8f))
+
+        when (piece.type) {
+            PieceType.PAWN -> {
+                val torso = Path().apply {
+                    moveTo(cx - w * 0.21f, h * 0.76f)
+                    quadraticTo(cx - w * 0.10f, h * 0.50f, cx - w * 0.08f, h * 0.40f)
+                    lineTo(cx + w * 0.08f, h * 0.40f)
+                    quadraticTo(cx + w * 0.10f, h * 0.50f, cx + w * 0.21f, h * 0.76f)
+                    close()
+                }
+                drawPath(torso, bodyBrush)
+                drawPath(torso, outlineCol, style = Stroke(1.7f))
+                drawOval(bodyBrush, Offset(cx - w * 0.16f, h * 0.37f), Size(w * 0.32f, h * 0.08f))
+                drawCircle(bodyBrush, radius = w * 0.16f, center = Offset(cx, h * 0.28f))
+                drawCircle(outlineCol, radius = w * 0.16f, center = Offset(cx, h * 0.28f), style = Stroke(1.7f))
+                drawCircle(Color.White.copy(alpha = if (isWhite) 0.7f else 0.35f), radius = w * 0.05f, center = Offset(cx - w * 0.05f, h * 0.23f))
+            }
+            PieceType.ROOK -> {
+                val tower = Path().apply {
+                    moveTo(cx - w * 0.24f, h * 0.76f)
+                    lineTo(cx - w * 0.18f, h * 0.30f)
+                    lineTo(cx - w * 0.25f, h * 0.24f)
+                    lineTo(cx - w * 0.25f, h * 0.13f)
+                    lineTo(cx - w * 0.13f, h * 0.13f)
+                    lineTo(cx - w * 0.13f, h * 0.20f)
+                    lineTo(cx - w * 0.06f, h * 0.20f)
+                    lineTo(cx - w * 0.06f, h * 0.13f)
+                    lineTo(cx + w * 0.06f, h * 0.13f)
+                    lineTo(cx + w * 0.06f, h * 0.20f)
+                    lineTo(cx + w * 0.13f, h * 0.20f)
+                    lineTo(cx + w * 0.13f, h * 0.13f)
+                    lineTo(cx + w * 0.25f, h * 0.13f)
+                    lineTo(cx + w * 0.25f, h * 0.24f)
+                    lineTo(cx + w * 0.18f, h * 0.30f)
+                    lineTo(cx + w * 0.24f, h * 0.76f)
+                    close()
+                }
+                drawPath(tower, bodyBrush)
+                drawPath(tower, outlineCol, style = Stroke(1.8f))
+                drawLine(goldAccent.copy(alpha = 0.7f), Offset(cx - w * 0.18f, h * 0.31f), Offset(cx + w * 0.18f, h * 0.31f), strokeWidth = 2.2f)
+            }
+            PieceType.KNIGHT -> {
+                val horse = Path().apply {
+                    moveTo(cx - w * 0.23f, h * 0.76f)
+                    quadraticTo(cx - w * 0.22f, h * 0.45f, cx - w * 0.05f, h * 0.27f)
+                    lineTo(cx - w * 0.21f, h * 0.31f) // snout underside
+                    lineTo(cx - w * 0.26f, h * 0.25f) // nose tip
+                    lineTo(cx - w * 0.06f, h * 0.13f) // bridge of nose
+                    lineTo(cx + w * 0.00f, h * 0.06f) // ear
+                    lineTo(cx + w * 0.07f, h * 0.13f) // poll
+                    quadraticTo(cx + w * 0.27f, h * 0.25f, cx + w * 0.25f, h * 0.76f) // mane sweep
+                    close()
+                }
+                drawPath(horse, bodyBrush)
+                drawPath(horse, outlineCol, style = Stroke(1.8f))
+                drawCircle(if (isWhite) Color(0xFF4E342E) else goldAccent, radius = w * 0.032f, center = Offset(cx - w * 0.06f, h * 0.20f))
+            }
+            PieceType.BISHOP -> {
+                val body = Path().apply {
+                    moveTo(cx - w * 0.22f, h * 0.76f)
+                    quadraticTo(cx - w * 0.11f, h * 0.48f, cx - w * 0.15f, h * 0.33f)
+                    quadraticTo(cx - w * 0.18f, h * 0.16f, cx, h * 0.10f)
+                    quadraticTo(cx + w * 0.18f, h * 0.16f, cx + w * 0.15f, h * 0.33f)
+                    quadraticTo(cx + w * 0.11f, h * 0.48f, cx + w * 0.22f, h * 0.76f)
+                    close()
+                }
+                drawPath(body, bodyBrush)
+                drawPath(body, outlineCol, style = Stroke(1.8f))
+                drawLine(goldAccent, Offset(cx - w * 0.06f, h * 0.26f), Offset(cx + w * 0.08f, h * 0.17f), strokeWidth = 2.6f)
+                drawCircle(goldAccent, radius = w * 0.055f, center = Offset(cx, h * 0.09f))
+            }
+            PieceType.QUEEN -> {
+                val body = Path().apply {
+                    moveTo(cx - w * 0.25f, h * 0.76f)
+                    quadraticTo(cx - w * 0.14f, h * 0.50f, cx - w * 0.12f, h * 0.36f)
+                    lineTo(cx - w * 0.27f, h * 0.19f)
+                    lineTo(cx - w * 0.13f, h * 0.28f)
+                    lineTo(cx, h * 0.11f)
+                    lineTo(cx + w * 0.13f, h * 0.28f)
+                    lineTo(cx + w * 0.27f, h * 0.19f)
+                    lineTo(cx + w * 0.12f, h * 0.36f)
+                    quadraticTo(cx + w * 0.14f, h * 0.50f, cx + w * 0.25f, h * 0.76f)
+                    close()
+                }
+                drawPath(body, bodyBrush)
+                drawPath(body, outlineCol, style = Stroke(1.8f))
+                drawOval(goldAccent, Offset(cx - w * 0.16f, h * 0.35f), Size(w * 0.32f, h * 0.06f))
+                listOf(Offset(cx - w * 0.27f, h * 0.17f), Offset(cx, h * 0.09f), Offset(cx + w * 0.27f, h * 0.17f)).forEach {
+                    drawCircle(goldAccent, radius = w * 0.048f, center = it)
+                }
+            }
+            PieceType.KING -> {
+                val body = Path().apply {
+                    moveTo(cx - w * 0.26f, h * 0.76f)
+                    quadraticTo(cx - w * 0.15f, h * 0.50f, cx - w * 0.18f, h * 0.32f)
+                    lineTo(cx - w * 0.23f, h * 0.22f)
+                    quadraticTo(cx, h * 0.16f, cx + w * 0.23f, h * 0.22f)
+                    lineTo(cx + w * 0.18f, h * 0.32f)
+                    quadraticTo(cx + w * 0.15f, h * 0.50f, cx + w * 0.26f, h * 0.76f)
+                    close()
+                }
+                drawPath(body, bodyBrush)
+                drawPath(body, outlineCol, style = Stroke(1.9f))
+                drawOval(goldAccent, Offset(cx - w * 0.18f, h * 0.33f), Size(w * 0.36f, h * 0.065f))
+                // Royal golden cross finial
+                drawLine(goldAccent, Offset(cx, h * 0.04f), Offset(cx, h * 0.20f), strokeWidth = w * 0.075f)
+                drawLine(goldAccent, Offset(cx - w * 0.10f, h * 0.11f), Offset(cx + w * 0.10f, h * 0.11f), strokeWidth = w * 0.075f)
+            }
+        }
+        // Subtle specular side highlight on left flank
+        drawLine(
+            Color.White.copy(alpha = if (isWhite) 0.55f else 0.28f),
+            Offset(cx - w * 0.13f, h * 0.42f),
+            Offset(cx - w * 0.18f, h * 0.70f),
+            strokeWidth = 2.4f
+        )
     }
 }
 

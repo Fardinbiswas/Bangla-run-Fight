@@ -1508,6 +1508,77 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     /**
+     * Player-controlled Dhaka metallic-blue Sports Sedan with animated hinged driver door
+     * opening/closing during cinematic boarding & exiting, spinning/steering wheels, and brake lamps.
+     */
+    fun drawMissionSedan(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldX: Float,
+        worldZ: Float,
+        laneTilt: Float,
+        animTime: Float,
+        speedKmh: Float,
+        isBraking: Boolean,
+        doorOpenFrac: Float,
+        wheelSpinDeg: Float = 0f
+    ) {
+        val bounce = if (speedKmh > 1f) sin(animTime * 15f) * 0.012f else 0f
+        val steerDeg = (-laneTilt * 22f).coerceIn(-22f, 22f)
+        stack.push()
+        stack.translate(worldX, bounce, worldZ)
+        stack.rotate(-laneTilt * 10f, 0f, 1f, 0f)
+        drawGroundShadowAt(shader, stack, vpMatrix, 0f, 0f, 1.92f, 4.15f)
+
+        // 4 spinning grounded wheels (front wheels visibly steer!)
+        drawSpinningWheel(shader, stack, vpMatrix, -0.78f, 0.28f, -1.18f, 0.56f, wheelSpinDeg, steerDeg)
+        drawSpinningWheel(shader, stack, vpMatrix, 0.78f, 0.28f, -1.18f, 0.56f, wheelSpinDeg, steerDeg)
+        drawSpinningWheel(shader, stack, vpMatrix, -0.78f, 0.28f, 1.18f, 0.56f, wheelSpinDeg)
+        drawSpinningWheel(shader, stack, vpMatrix, 0.78f, 0.28f, 1.18f, 0.56f, wheelSpinDeg)
+
+        // Metallic Dhaka blue chassis, hood & trunk
+        shader.setMaterial(0.08f, 0.34f, 0.82f, roughness = 0.16f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.56f, 0f, 1.66f, 0.46f, 3.85f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.74f, -1.25f, 1.56f, 0.16f, 1.25f) // front hood
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.76f, 1.38f, 1.56f, 0.20f, 0.96f)  // rear trunk
+        drawBoxPart(shader, stack, vpMatrix, 0f, 1.24f, 0.16f, 1.40f, 0.12f, 1.58f)  // cabin roof
+        // Interior seats & dashboard
+        shader.setMaterial(0.16f, 0.18f, 0.22f, roughness = 0.75f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.76f, 0.12f, 1.32f, 0.18f, 1.35f)
+        drawBoxPart(shader, stack, vpMatrix, -0.34f, 0.94f, -0.18f, 0.42f, 0.32f, 0.24f)
+        drawBoxPart(shader, stack, vpMatrix, 0.34f, 0.94f, -0.18f, 0.42f, 0.32f, 0.24f)
+        // Animated hinged LEFT driver door opening outward cleanly during boarding/exit!
+        stack.push()
+        stack.translate(-0.84f, 0.68f, -0.45f)
+        stack.rotate(-doorOpenFrac * 62f, 0f, 1f, 0f)
+        shader.setMaterial(0.08f, 0.34f, 0.82f, roughness = 0.16f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0.48f, 0.08f, 0.56f, 0.96f)
+        shader.setMaterial(0.14f, 0.28f, 0.42f, a = 0.48f, roughness = 0.06f, metallic = 0.85f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.42f, 0.48f, 0.04f, 0.34f, 0.82f)
+        stack.pop()
+        // Solid right door & side mirrors
+        shader.setMaterial(0.08f, 0.34f, 0.82f, roughness = 0.16f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, 0.84f, 0.68f, 0.03f, 0.08f, 0.56f, 0.96f)
+        // Glowing taillights & headlights
+        val br = if (isBraking) 1.0f else 0.58f
+        val be = if (isBraking) 1.0f else 0.24f
+        shader.setMaterial(br, 0.06f, 0.06f, roughness = 0.08f, emissiveR = be)
+        drawBoxPart(shader, stack, vpMatrix, -0.58f, 0.66f, 1.94f, 0.36f, 0.14f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.58f, 0.66f, 1.94f, 0.36f, 0.14f, 0.06f)
+        shader.setMaterial(0.96f, 0.96f, 0.94f, roughness = 0.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.52f, 1.94f, 0.42f, 0.12f, 0.05f)
+        shader.setMaterial(1.0f, 0.96f, 0.72f, roughness = 0.08f, emissiveR = 0.95f, emissiveG = 0.90f, emissiveB = 0.55f)
+        drawBoxPart(shader, stack, vpMatrix, -0.58f, 0.58f, -1.94f, 0.32f, 0.14f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.58f, 0.58f, -1.94f, 0.32f, 0.14f, 0.06f)
+        // Tinted front/rear windshields drawn LAST
+        shader.setMaterial(0.10f, 0.22f, 0.36f, a = 0.50f, roughness = 0.06f, metallic = 0.88f)
+        stack.push(); stack.translate(0f, 1.00f, -0.68f); stack.rotate(30f, 1f, 0f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 1.32f, 0.50f, 0.04f); stack.pop()
+        stack.push(); stack.translate(0f, 1.00f, 0.98f); stack.rotate(-30f, 1f, 0f, 0f); drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 1.32f, 0.50f, 0.04f); stack.pop()
+        stack.pop()
+    }
+
+    /**
      * Renders a small traffic vehicle launched & tumbling toward the roadside after Bus Smash impact!
      */
     fun drawSmashedVehicle(
