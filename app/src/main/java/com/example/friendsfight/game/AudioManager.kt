@@ -425,15 +425,16 @@ class AudioManager(val context: Context) {
     }
 
     /**
-     * Expressive fast-paced humorous Bengali delivery (e.g., 3-car-crash reaction).
-     * Uses standard Android bn-BD TTS (or optional bundled res/raw clip if provided).
-     * Does NOT impersonate any real political figure's voice.
+     * Expressive very fast, energetic Bengali reaction (e.g., 3-car-crash milestone).
+     * Always plays an energetic sting SFX first, then checks optional res/raw/bn_joy_bangla_three_crash
+     * clip, falling back to high-energy Android bn-BD TTS. Does NOT impersonate any real person.
      */
-    fun speakBanglaExpressive(text: String, speechRate: Float = 1.42f, pitch: Float = 1.14f) {
+    fun speakBanglaExpressive(text: String, speechRate: Float = 1.62f, pitch: Float = 1.18f) {
         if (isSoundMuted() || !isVoiceAnnouncementsEnabled() || !isAllowedVoiceDialogue(text)) return
+        playSoundEffect("three_car_reaction")
         val voiceVol = getVoiceVolume()
         if (voiceVol <= 0.01f) return
-        duckBgmForSpeech(1800L)
+        duckBgmForSpeech(2000L)
         sharedScope.launch(Dispatchers.Main) {
             speak(appContext, text, false, voiceVol, speechRate = speechRate, pitch = pitch)
         }
@@ -913,6 +914,7 @@ class AudioManager(val context: Context) {
             "energy_slash" -> 185
             "electric_zap" -> 175
             "enemy_death" -> 380
+            "three_car_reaction" -> 420
             else -> 90
         }
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -1453,6 +1455,18 @@ class AudioManager(val context: Context) {
                     val freq = (320.0 - t * 620.0).coerceAtLeast(52.0)
                     val env = exp(-t * 6.5)
                     buffer[i] = ((sin(2.0 * PI * freq * t) * 0.65 + (Random.nextDouble() - 0.5) * 0.35) * 23500 * env).toInt().toShort()
+                }
+            }
+            "three_car_reaction" -> {
+                // Energetic fast comedic horn/crowd cheer sting played on 3rd unique car crash milestone
+                val notes = doubleArrayOf(587.33, 739.99, 880.0, 1174.66)
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val idx = (t / 0.085).toInt().coerceIn(0, notes.lastIndex)
+                    val nt = t - idx * 0.085
+                    val env = exp(-nt * 9.0)
+                    val brass = sin(2.0 * PI * notes[idx] * t) * 0.58 + sin(4.0 * PI * notes[idx] * t) * 0.30
+                    buffer[i] = (brass * 22500 * env).toInt().coerceIn(-32000, 32000).toShort()
                 }
             }
             else -> {

@@ -551,7 +551,61 @@ fun CityRunScreen(
             }
         }
 
-        // 3.5 Contextual Vehicle Mission Controls (VISIBLE ONLY during Train / Bus / Boat missions!)
+        // 3.2 Station-Based Train/Vehicle Mission Availability Prompt (natural approach — player chooses!)
+        if (engine.interactiveMission == InteractiveMissionMode.NONE &&
+            engine.pendingVehicleMission != InteractiveMissionMode.NONE &&
+            engine.hudRunnerState != RunnerState.GAME_OVER &&
+            !showPauseMenu
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xEE0B2E22),
+                border = BorderStroke(2.dp, Color(0xFFFFD700)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 22.dp)
+                    .zIndex(26f)
+                    .fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = engine.pendingMissionLabelBn,
+                        color = Color(0xFFFFEB3B),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = engine.pendingVehicleMission.storyBn,
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { engine.acceptPendingVehicleMission() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
+                        ) { Text("শুরু করুন ▶", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Black) }
+                        Button(
+                            onClick = { engine.dismissPendingVehicleMission() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF455A64)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) { Text("এড়িয়ে যান", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+
+        // 3.5 Contextual Vehicle Mission Controls (VISIBLE ONLY during Train / Bus / Car / Boat missions!)
         // Ordinary Run Mode remains 100% swipe-only with ZERO permanent movement buttons.
         if (engine.interactiveMission != InteractiveMissionMode.NONE && engine.hudRunnerState != RunnerState.GAME_OVER && !showPauseMenu) {
             val mode = engine.interactiveMission
@@ -635,123 +689,216 @@ fun CityRunScreen(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = Color(0xDD0D1B2A),
-                        border = BorderStroke(1.5.dp, if (showBrakeAlert) Color(0xFFFF5252) else Color(0xFFFFD700)),
+                        border = BorderStroke(
+                            1.8.dp,
+                            when {
+                                engine.missionStopZoneState == StopZoneState.INSIDE_STOP_ZONE -> Color(0xFF00E676)
+                                showBrakeAlert -> Color(0xFFFF5252)
+                                else -> Color(0xFFFFD700)
+                            }
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = mode.titleBn,
-                                    fontSize = 12.sp,
+                                    fontSize = 12.5.sp,
                                     color = Color(0xFFFFD700),
                                     fontWeight = FontWeight.Black,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF1A3252),
+                                    border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = "${engine.missionSpeedKmh.toInt()} km/h  •  G${engine.missionGear}",
+                                        fontSize = 11.5.sp,
+                                        color = if (showBrakeAlert && engine.missionSpeedKmh > VehicleScaleConfig.STOP_MAX_SPEED_KMH) Color(0xFFFF5252) else Color(0xFF69F0AE),
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            // Progress bar with visible golden STOP-ZONE tick near target!
+                            Box(modifier = Modifier.fillMaxWidth().height(7.dp)) {
+                                LinearProgressIndicator(
+                                    progress = { progRatio },
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)),
+                                    color = when {
+                                        engine.missionStopZoneState == StopZoneState.INSIDE_STOP_ZONE -> Color(0xFF00E676)
+                                        showBrakeAlert -> Color(0xFFFF5252)
+                                        else -> Color(0xFF69F0AE)
+                                    },
+                                    trackColor = Color(0xFF263238)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .fillMaxWidth(0.08f)
+                                        .fillMaxHeight()
+                                        .background(Color(0xFFFFEB3B).copy(alpha = 0.65f), RoundedCornerShape(3.dp))
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when {
+                                        engine.missionOvershotStop -> "স্টপেজ মিস! আবার চেষ্টা করুন।"
+                                        engine.missionStopZoneState == StopZoneState.INSIDE_STOP_ZONE -> "STOP ZONE! BRAKE চেপে থামান!"
+                                        showBrakeAlert -> engine.brakeWarningTextBn
+                                        mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE && engine.missionSafeDockActive ->
+                                            "সবাই উদ্ধার! নিরাপদ জেটিতে পৌঁছাও!"
+                                        mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE ->
+                                            "উদ্ধার: ${engine.missionRescuedCount}/${engine.missionStrandedTarget}"
+                                        mode == InteractiveMissionMode.DHAKA_BUS_RESCUE ->
+                                            "যাত্রী: ${engine.missionRescuedCount}/${engine.missionStrandedTarget} • ${engine.missionDrivingProgress.toInt()}/${mode.goalMeters.toInt()}m"
+                                        else -> "${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
+                                    },
+                                    fontSize = 10.sp,
+                                    color = when {
+                                        engine.missionStopZoneState == StopZoneState.INSIDE_STOP_ZONE -> Color(0xFF00E676)
+                                        engine.missionAwaitingBrakeStop || showBrakeAlert -> Color(0xFFFF5252)
+                                        else -> Color.White
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "${engine.missionSpeedKmh.toInt()} km/h",
-                                    fontSize = 12.sp,
-                                    color = if (showBrakeAlert && engine.missionSpeedKmh > VehicleScaleConfig.STOP_MAX_SPEED_KMH) Color(0xFFFF5252) else Color(0xFF69F0AE),
+                                    text = "থামতে: ${engine.missionDistanceToStopMeters.toInt()}m",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFFFEB3B),
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { progRatio },
-                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                                color = if (showBrakeAlert) Color(0xFFFF5252) else Color(0xFF69F0AE),
-                                trackColor = Color.DarkGray
-                            )
-                            Text(
-                                text = when {
-                                    engine.missionOvershotStop -> "স্টপেজ মিস! আবার চেষ্টা করুন।"
-                                    showBrakeAlert -> engine.brakeWarningTextBn
-                                    engine.missionAwaitingBrakeStop -> "স্টেশন/স্টপেজ সামনে! BRAKE চেপে থামাও!"
-                                    mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE && engine.missionSafeDockActive ->
-                                        "সবাই উদ্ধার! নিরাপদ জেটিতে পৌঁছাও!"
-                                    mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE ->
-                                        "উদ্ধার: ${engine.missionRescuedCount}/${engine.missionStrandedTarget} • নৌকা চালিয়ে যাত্রীদের কাছে যাও"
-                                    mode == InteractiveMissionMode.DHAKA_BUS_RESCUE ->
-                                        "যাত্রী: ${engine.missionRescuedCount}/${engine.missionStrandedTarget} • ${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
-                                    else -> "${engine.missionDrivingProgress.toInt()} / ${mode.goalMeters.toInt()} m"
-                                },
-                                fontSize = 10.sp,
-                                color = if (engine.missionAwaitingBrakeStop || showBrakeAlert) Color(0xFFFF5252) else Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
 
+                    // === RESPONSIVE TWO-TIER CONTROLS (ZERO clipping on 320dp portrait OR landscape!) ===
+                    // Tier 1: Compact Utility Strip (GEAR shifter + HORN/RESCUE + EXIT)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { engine.moveLeft() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xDD1F4068)),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                            ) { Text("◀ LEFT", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
-                            Button(
-                                onClick = { engine.moveRight() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xDD1F4068)),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                            ) { Text("RIGHT ▶", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xEE1565C0),
+                            border = BorderStroke(1.2.dp, Color(0xFF80D8FF)),
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .clickable { engine.cycleMissionGear() }
+                        ) {
+                            Text(
+                                text = "GEAR: G${engine.missionGear} ↻",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            )
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
-                                Button(
-                                    onClick = { engine.triggerMissionRescue() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                                ) { Text("RESCUE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black) }
-                            } else {
-                                Button(
-                                    onClick = { engine.triggerMissionHorn() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF8F00)),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                                ) { Text("HORN", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black) }
-                            }
+                        if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) {
                             Button(
-                                onClick = { engine.requestExitVehicle() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF455A64)),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                            ) { Text("EXIT", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black) }
-                            val brakeColor = if (showBrakeAlert) {
-                                lerp(Color(0xFFD50000), Color(0xFFFF5252), warnBlink)
-                            } else {
-                                Color(0xDDD32F2F)
-                            }
-                            val brakeScale = if (showBrakeAlert) 1.0f + 0.14f * warnBlink else 1.0f
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = brakeColor,
-                                border = if (showBrakeAlert) BorderStroke(2.4.dp, Color(0xFFFFEB3B)) else null,
-                                modifier = Modifier
-                                    .scale(brakeScale)
-                                    .pointerInput(engine) {
-                                        awaitEachGesture {
-                                            awaitFirstDown(requireUnconsumed = false)
-                                            engine.setMissionBrake(true)
-                                            waitForUpOrCancellation()
-                                            engine.setMissionBrake(false)
-                                        }
+                                onClick = { engine.triggerMissionRescue() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("RESCUE", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Black, maxLines = 1) }
+                        } else {
+                            Button(
+                                onClick = { engine.triggerMissionHorn() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF8F00)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("HORN", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Black, maxLines = 1) }
+                        }
+                        Button(
+                            onClick = { engine.requestExitVehicle() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF455A64)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(0.9f)
+                        ) { Text("EXIT", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Black, maxLines = 1) }
+                    }
+
+                    // Tier 2: Primary Thumb Pedals (LEFT/RIGHT steer + always-visible BRAKE & DRIVE!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { engine.moveLeft() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xDD1F4068)),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("◀ LEFT", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                        Button(
+                            onClick = { engine.moveRight() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xDD1F4068)),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("RIGHT ▶", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+
+                        val brakeColor = if (showBrakeAlert) {
+                            lerp(Color(0xFFD50000), Color(0xFFFF5252), warnBlink)
+                        } else {
+                            Color(0xDDD32F2F)
+                        }
+                        val brakeScale = if (showBrakeAlert) 1.0f + 0.08f * warnBlink else 1.0f
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = brakeColor,
+                            border = BorderStroke(if (showBrakeAlert) 2.2.dp else 1.dp, if (showBrakeAlert) Color(0xFFFFEB3B) else Color.White.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .scale(brakeScale)
+                                .pointerInput(engine) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        engine.setMissionBrake(true)
+                                        waitForUpOrCancellation()
+                                        engine.setMissionBrake(false)
                                     }
-                            ) {
-                                Text("BRAKE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xDD2E7D32),
-                                modifier = Modifier.pointerInput(engine) {
+                                }
+                        ) {
+                            Text(
+                                "BRAKE",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (engine.missionAccelHeld) Color(0xFF00C853) else Color(0xEE2E7D32),
+                            border = BorderStroke(1.6.dp, Color(0xFFA5D6A7)),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .pointerInput(engine) {
                                     awaitEachGesture {
                                         awaitFirstDown(requireUnconsumed = false)
                                         engine.setMissionAccelerate(true)
@@ -759,9 +906,16 @@ fun CityRunScreen(
                                         engine.setMissionAccelerate(false)
                                     }
                                 }
-                            ) {
-                                Text("DRIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
-                            }
+                        ) {
+                            Text(
+                                "DRIVE ▶",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp)
+                            )
                         }
                     }
                 }

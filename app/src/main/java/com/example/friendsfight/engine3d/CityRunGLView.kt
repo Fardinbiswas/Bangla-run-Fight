@@ -541,14 +541,18 @@ private class CityRunRenderer(
             laneTilt = engine.laneTilt
         )
 
-        // Smooth cinematic hero boarding/exit interpolation (never disappears or teleports!)
+        // Smooth cinematic hero boarding/exit interpolation (never stuck outside the train!)
         val boardFrac = when (engine.vehicleTransitionPhase) {
             VehicleTransitionPhase.BOARDING -> engine.vehicleTransitionProgress.coerceIn(0f, 1f)
             VehicleTransitionPhase.EXITING -> (1f - engine.vehicleTransitionProgress).coerceIn(0f, 1f)
             VehicleTransitionPhase.DRIVING -> 1f
             VehicleTransitionPhase.NONE -> 0f
         }
-        val outsideOffsetX = if (missionMode == InteractiveMissionMode.NONE) 0f else -1.15f * (1f - boardFrac)
+        val outsideOffsetX = when {
+            missionMode == InteractiveMissionMode.NONE -> 0f
+            missionMode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE && boardFrac >= 0.35f -> 0f
+            else -> -1.05f * (1f - boardFrac)
+        }
         val rideXOffset = when (missionMode) {
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> 0.46f * VehicleScaleConfig.BUS_SCALE * boardFrac + outsideOffsetX
             InteractiveMissionMode.DHAKA_CAR_ESCAPE -> 0.36f * boardFrac + outsideOffsetX

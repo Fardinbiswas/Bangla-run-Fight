@@ -75,11 +75,12 @@ object VehicleScaleConfig {
     const val BOAT_WATERLINE_Y = -0.08f           // keel submerged ~6.4cm, chine flush at +0.01m water surface
     const val BOAT_HIT_HALF_Z = 0.034f
 
-    // Smart Brake Warning thresholds (distance-based, NEVER random, NEVER auto-brake!)
-    const val STOP_WARNING_LEAD_METERS = 75f
-    const val STOP_ZONE_BEFORE_METERS = 14f
+    // Smart Brake Warning thresholds (distance-based, visible stopping trigger box!)
+    const val STOP_WARNING_LEAD_METERS = 85f
+    const val STOP_ZONE_BEFORE_METERS = 22f
     const val STOP_OVERSHOOT_METERS = 18f
-    const val STOP_MAX_SPEED_KMH = 12f
+    const val STOP_MAX_SPEED_KMH = 18f
+    const val STOP_APPROACH_ASSIST_METERS = 42f
     const val MISSION_WORLD_Z_PER_METER = 0.028f * 58f // matches CityRunGLView Z_SCALE=58f
 
     // Consistent hero proportions inside each vehicle cabin/cockpit
@@ -309,6 +310,13 @@ enum class VehicleTransitionPhase {
     BOARDING,
     DRIVING,
     EXITING
+}
+
+enum class StopZoneState {
+    NONE,
+    APPROACHING,
+    INSIDE_STOP_ZONE,
+    OVERSHOT
 }
 
 enum class InteractiveMissionMode(
@@ -659,6 +667,14 @@ class CityRunEngine(
     var interactiveMission by mutableStateOf(InteractiveMissionMode.NONE)
     var missionDrivingProgress by mutableFloatStateOf(0f)
     var missionSpeedKmh by mutableFloatStateOf(0f)
+    var missionGear by mutableIntStateOf(2)
+    var missionDistanceToStopMeters by mutableFloatStateOf(0f)
+    var missionStopZoneState by mutableStateOf(StopZoneState.NONE)
+    var pendingVehicleMission by mutableStateOf(InteractiveMissionMode.NONE)
+    var pendingMissionLabelBn by mutableStateOf("")
+    private var pendingMissionTimer = 0f
+    private var offeredStationIds = mutableSetOf<String>()
+    private var midRouteOfferCooldownMeters = 320f
     var missionRescuedCount by mutableIntStateOf(0)
     var missionStrandedTarget by mutableIntStateOf(3)
     var missionAwaitingBrakeStop by mutableStateOf(false)
@@ -933,6 +949,14 @@ class CityRunEngine(
         interactiveMission = InteractiveMissionMode.NONE
         missionDrivingProgress = 0f
         missionSpeedKmh = 0f
+        missionGear = 2
+        missionDistanceToStopMeters = 0f
+        missionStopZoneState = StopZoneState.NONE
+        pendingVehicleMission = InteractiveMissionMode.NONE
+        pendingMissionLabelBn = ""
+        pendingMissionTimer = 0f
+        offeredStationIds.clear()
+        midRouteOfferCooldownMeters = 320f
         missionRescuedCount = 0
         missionAwaitingBrakeStop = false
         vehicleTransitionPhase = VehicleTransitionPhase.NONE
@@ -1069,6 +1093,13 @@ class CityRunEngine(
         if (npcDialogueTimer > 0f) {
             npcDialogueTimer -= dt
             if (npcDialogueTimer <= 0f) npcDialogueText = ""
+        }
+        if (pendingMissionTimer > 0f && interactiveMission == InteractiveMissionMode.NONE) {
+            pendingMissionTimer -= dt
+            if (pendingMissionTimer <= 0f) {
+                pendingVehicleMission = InteractiveMissionMode.NONE
+                pendingMissionLabelBn = ""
+            }
         }
         if (npcDialogueCooldown > 0f) npcDialogueCooldown = (npcDialogueCooldown - dt).coerceAtLeast(0f)
         if (banglaSpeechCooldown > 0f) banglaSpeechCooldown = (banglaSpeechCooldown - dt).coerceAtLeast(0f)
@@ -1339,7 +1370,15 @@ class CityRunEngine(
                         if (hit) {
                             collidedThisFrame = true
                             passed = true
+                            if (obs.type == ObstacleType.CAR) {
+                                // Count every qualifying CAR collision in Run Mode toward the 3-car Bengali reaction!
+                                registerKnockedAwayCar(obs.id, obs.type, (runSpeedZ * 120f).coerceAtLeast(35f))
+                            }
                             onPlayerHitObstacle()
+                        } else if (obs.type == ObstacleType.CAR && activeBonusPowerUp == PowerUpType.SPEED_BOOST) {
+                            // Speed boost smashes right through cars!
+                            passed = true
+                            registerKnockedAwayCar(obs.id, obs.type, 72f)
                         }
                     } else if (nextZ > maxZ) {
                         passed = true
@@ -1526,20 +1565,20 @@ class CityRunEngine(
                 announceBangla(entered.fullBannerBn, duration = 2.2f)
             }
 
-        // Trigger Interactive Story Vehicle Missions (Rajbari Train / Dhaka Bus / Dhaka Sedan / Rangamati Boat!)
-            if (interactiveMission == InteractiveMissionMode.NONE && entered.id !in triggeredStoryMissionIds) {
-                val modeToLaunch = when {
-                    city == CityType.RAJBARI && entered.id == "rb_khankhanapur" -> InteractiveMissionMode.RAJBARI_TRAIN_RESCUE
-                    city == CityType.DHAKA && entered.id == "dh_motijheel" -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
-                    city == CityType.DHAKA && entered.id == "dh_gulistan" -> InteractiveMissionMode.DHAKA_BUS_RESCUE
-                    city == CityType.RANGAMATI && entered.id == "rm_kaptai" -> InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
-                    city == CityType.GAZIPUR && distanceMeters >= 180f -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
-                    else -> InteractiveMissionMode.NONE
-                }
-                if (modeToLaunch != InteractiveMissionMode.NONE) {
-                    triggeredStoryMissionIds.add(entered.id)
-                    startInteractiveMission(modeToLaunch)
-                    return
+        // Natural Station-Based Train/Bus/Car/Boat Mission Offer (NO sudden track teleport!)
+            if (interactiveMission == InteractiveMissionMode.NONE &&
+                pendingVehicleMission == InteractiveMissionMode.NONE &&
+                entered.id !in triggeredStoryMissionIds &&
+                entered.id !in offeredStationIds
+            ) {
+                val modeToOffer = resolveNaturalMissionOffer(entered)
+                if (modeToOffer != InteractiveMissionMode.NONE) {
+                    offeredStationIds.add(entered.id)
+                    pendingVehicleMission = modeToOffer
+                    pendingMissionLabelBn = "${entered.banglaName} • ${modeToOffer.titleBn}"
+                    pendingMissionTimer = 14.0f
+                    showEventBanner("${entered.banglaName}: ${modeToOffer.titleBn} প্রস্তুত!", 3.2f)
+                    audioManager.playSoundEffect(if (modeToOffer == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) "train_horn" else "gap_bonus")
                 }
             }
 
@@ -1637,15 +1676,91 @@ class CityRunEngine(
         }
     }
 
+    /**
+     * Progression-weighted natural station/location mission selector.
+     * Ensures train missions appear naturally at SOME railway stations (not every station!),
+     * plus occasional mid-route track/city missions as distance progresses.
+     */
+    fun resolveNaturalMissionOffer(entered: BanglaLocationDef): InteractiveMissionMode {
+        return when {
+            city == CityType.RAJBARI && entered.style == LocationStyle.RAILWAY_STATION -> {
+                val eligible = entered.hasStationMission || entered.id == "rb_rajbari" || entered.id == "rb_pachuria"
+                if (eligible && (distanceMeters >= 55f)) InteractiveMissionMode.RAJBARI_TRAIN_RESCUE else InteractiveMissionMode.NONE
+            }
+            city == CityType.DHAKA && entered.id == "dh_motijheel" -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
+            city == CityType.DHAKA && entered.id == "dh_gulistan" -> InteractiveMissionMode.DHAKA_BUS_RESCUE
+            city == CityType.DHAKA && entered.id == "dh_mirpur" -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
+            city == CityType.RANGAMATI && entered.id == "rm_kaptai" -> InteractiveMissionMode.RANGAMATI_BOAT_RESCUE
+            city == CityType.GAZIPUR && entered.id == "gz_tongi" -> InteractiveMissionMode.DHAKA_CAR_ESCAPE
+            city == CityType.GAZIPUR && entered.id == "gz_joydebpur" -> InteractiveMissionMode.RAJBARI_TRAIN_RESCUE
+            else -> InteractiveMissionMode.NONE
+        }
+    }
+
+    fun acceptPendingVehicleMission() {
+        val m = pendingVehicleMission
+        if (m == InteractiveMissionMode.NONE) return
+        activeLocationDef?.id?.let { triggeredStoryMissionIds.add(it) }
+        pendingVehicleMission = InteractiveMissionMode.NONE
+        pendingMissionLabelBn = ""
+        pendingMissionTimer = 0f
+        startInteractiveMission(m)
+    }
+
+    fun dismissPendingVehicleMission() {
+        pendingVehicleMission = InteractiveMissionMode.NONE
+        pendingMissionLabelBn = ""
+        pendingMissionTimer = 0f
+    }
+
+    fun cycleMissionGear() {
+        missionGear = (missionGear % 4) + 1
+        playSfx("ludo_select")
+    }
+
+    fun shiftMissionGearUp() {
+        if (missionGear < 4) {
+            missionGear++
+            playSfx("ludo_select")
+        }
+    }
+
+    fun shiftMissionGearDown() {
+        if (missionGear > 1) {
+            missionGear--
+            playSfx("ludo_select")
+        }
+    }
+
+    fun gearMaxSpeedMultiplier(gear: Int): Float = when (gear.coerceIn(1, 4)) {
+        1 -> 0.42f
+        2 -> 0.66f
+        3 -> 0.86f
+        else -> 1.0f
+    }
+
+    fun gearAccelMultiplier(gear: Int): Float = when (gear.coerceIn(1, 4)) {
+        1 -> 1.25f
+        2 -> 1.05f
+        3 -> 0.88f
+        else -> 0.72f
+    }
+
     fun startInteractiveMission(mode: InteractiveMissionMode) {
         if (mode == InteractiveMissionMode.NONE) return
+        pendingVehicleMission = InteractiveMissionMode.NONE
+        pendingMissionLabelBn = ""
+        pendingMissionTimer = 0f
         interactiveMission = mode
         missionDrivingProgress = 0f
+        missionGear = 2
+        missionDistanceToStopMeters = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) mode.goalMeters * 0.65f else mode.goalMeters
+        missionStopZoneState = StopZoneState.APPROACHING
         missionSpeedKmh = when (mode) {
-            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 18f
-            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 14f
-            InteractiveMissionMode.DHAKA_CAR_ESCAPE -> 16f
-            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 12f
+            InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 22f
+            InteractiveMissionMode.DHAKA_BUS_RESCUE -> 18f
+            InteractiveMissionMode.DHAKA_CAR_ESCAPE -> 20f
+            InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 14f
             InteractiveMissionMode.NONE -> 0f
         }
         vehicleTransitionPhase = VehicleTransitionPhase.BOARDING
@@ -1859,7 +1974,7 @@ class CityRunEngine(
         val mode = interactiveMission
         // Smooth cinematic BOARDING / EXITING animation phases synchronized with vehicle doors & hero position
         if (vehicleTransitionPhase == VehicleTransitionPhase.BOARDING) {
-            vehicleTransitionProgress = (vehicleTransitionProgress + dt / 0.95f).coerceIn(0f, 1f)
+            vehicleTransitionProgress = (vehicleTransitionProgress + dt / 0.55f).coerceIn(0f, 1f)
             carDoorOpenFraction = kotlin.math.sin(vehicleTransitionProgress * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
             if (vehicleTransitionProgress >= 1f) {
                 vehicleTransitionPhase = VehicleTransitionPhase.DRIVING
@@ -1878,20 +1993,33 @@ class CityRunEngine(
             }
         }
 
-        val maxSpeed = when (mode) {
+        val baseMaxSpeed = when (mode) {
             InteractiveMissionMode.RAJBARI_TRAIN_RESCUE -> 92f
             InteractiveMissionMode.DHAKA_BUS_RESCUE -> 76f
             InteractiveMissionMode.DHAKA_CAR_ESCAPE -> 88f
             InteractiveMissionMode.RANGAMATI_BOAT_RESCUE -> 56f
             InteractiveMissionMode.NONE -> 0f
         }
-        val accelRate = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 26f else 34f
-        val brakeRate = if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 42f else 54f
-        val coastDrag = 6.5f
+        val maxSpeed = baseMaxSpeed * gearMaxSpeedMultiplier(missionGear)
+        val accelRate = (if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 28f else 36f) * gearAccelMultiplier(missionGear)
+        val targetStopForAssist = if (mode == InteractiveMissionMode.RANGAMATI_BOAT_RESCUE) mode.goalMeters * 0.65f else mode.goalMeters
+        val remPre = targetStopForAssist - missionDrivingProgress
+        val approachAssistDrag = if (remPre in -8f..VehicleScaleConfig.STOP_APPROACH_ASSIST_METERS) {
+            // Gradual realistic deceleration approaching the station/stop so players never randomly fly past!
+            10f + (1f - (remPre.coerceAtLeast(0f) / VehicleScaleConfig.STOP_APPROACH_ASSIST_METERS)) * 14f
+        } else 0f
+        val brakeBoost = if (remPre in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_ZONE_BEFORE_METERS) 1.65f else 1.0f
+        val brakeRate = (if (mode == InteractiveMissionMode.RAJBARI_TRAIN_RESCUE) 48f else 58f) * brakeBoost
+        val coastDrag = 6.5f + approachAssistDrag
 
         when {
             missionBrakeHeld -> missionSpeedKmh = (missionSpeedKmh - brakeRate * dt).coerceAtLeast(0f)
-            missionAccelHeld -> missionSpeedKmh = (missionSpeedKmh + accelRate * dt).coerceAtMost(maxSpeed)
+            missionAccelHeld -> {
+                val targetCap = if (remPre in -6f..VehicleScaleConfig.STOP_APPROACH_ASSIST_METERS && approachAssistDrag > 16f) {
+                    maxSpeed * 0.72f
+                } else maxSpeed
+                missionSpeedKmh = (missionSpeedKmh + accelRate * dt).coerceAtMost(targetCap)
+            }
             else -> missionSpeedKmh = (missionSpeedKmh - coastDrag * dt).coerceAtLeast(0f)
         }
 
@@ -1929,6 +2057,7 @@ class CityRunEngine(
             mode.goalMeters
         }
         val remaining = targetStopMeters - missionDrivingProgress
+        missionDistanceToStopMeters = remaining.coerceAtLeast(0f)
         missionDestinationZ = (PLAYER_Z - remaining * 0.028f).coerceIn(-0.45f, PLAYER_Z + 0.16f)
 
         // Spawn steering/smashable vehicles during Bus, Car Escape & Boat rescue
@@ -2046,8 +2175,17 @@ class CityRunEngine(
                 }
                 val inStopWindow = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_ZONE_BEFORE_METERS
                 val approaching = remaining in -VehicleScaleConfig.STOP_OVERSHOOT_METERS..VehicleScaleConfig.STOP_WARNING_LEAD_METERS
+                missionStopZoneState = when {
+                    remaining < -VehicleScaleConfig.STOP_OVERSHOOT_METERS -> StopZoneState.OVERSHOT
+                    inStopWindow -> StopZoneState.INSIDE_STOP_ZONE
+                    else -> StopZoneState.APPROACHING
+                }
                 brakeWarningActive = approaching && !missionOvershotStop && missionSpeedKmh > VehicleScaleConfig.STOP_MAX_SPEED_KMH
-                brakeWarningTextBn = if (brakeWarningActive) warnText else ""
+                brakeWarningTextBn = when {
+                    inStopWindow && brakeWarningActive -> "STOP ZONE! এখনই ব্রেক চাপুন!"
+                    brakeWarningActive -> warnText
+                    else -> ""
+                }
                 missionAwaitingBrakeStop = inStopWindow && !missionOvershotStop
 
                 if (remaining < -VehicleScaleConfig.STOP_OVERSHOOT_METERS) {
@@ -2055,9 +2193,11 @@ class CityRunEngine(
                     brakeWarningActive = false
                     brakeWarningTextBn = ""
                     missionAwaitingBrakeStop = false
-                } else if (inStopWindow && missionSpeedKmh <= VehicleScaleConfig.STOP_MAX_SPEED_KMH) {
+                } else if (inStopWindow && (missionSpeedKmh <= VehicleScaleConfig.STOP_MAX_SPEED_KMH || (missionBrakeHeld && missionSpeedKmh <= 26f))) {
+                    missionSpeedKmh = 0f
                     brakeWarningActive = false
                     brakeWarningTextBn = ""
+                    missionStopZoneState = StopZoneState.NONE
                     finishInteractiveMission(completed = true)
                 }
             }

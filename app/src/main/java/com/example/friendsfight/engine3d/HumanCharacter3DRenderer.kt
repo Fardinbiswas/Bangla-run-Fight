@@ -77,8 +77,9 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         val watchItem = CustomizationCatalog.findById(outfit?.watchId)
         val accItem = CustomizationCatalog.findById(outfit?.accessoryId)
         val suitItem = CustomizationCatalog.findById(outfit?.suitId)
-        val hasCape = suitItem?.id == "suit_solar_sky" || suitItem?.id == "suit_midnight_knight"
-        val hasTechReactor = suitItem?.id == "suit_crimson_tech"
+        val suitStyle = suitItem?.suitStyle
+        val hasCape = suitStyle?.hasCape == true
+        val hasTechReactor = suitStyle?.hasChestReactor == true
 
         val faceTex = textures.getFaceTexture(fighter)
         val torsoTex = textures.getTorsoTexture(fighter)
@@ -183,39 +184,60 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         val torsoMesh = if (isFemale) torsoFemale else torsoMale
         torsoMesh.draw(shader, stack, vpMatrix)
 
-        // Superhero-inspired original 3D suit accessories (flowing cape, glowing chest core, pauldrons!)
-        if (suitItem != null) {
+        // Original 3D suit accessories driven by SuitStyle3D (cape, reactor, shield, pauldrons, ring aura!)
+        if (suitItem != null && suitStyle != null) {
             if (hasCape) {
-                val capeCol = if (suitItem.id == "suit_solar_sky") Color(0xFFD50000) else Color(0xFF101318)
+                val capeCol = Color(suitStyle.capeHex)
                 val flap = kotlin.math.sin(animTime * 6.5f) * 8f
                 stack.push()
                 stack.translate(0f, 0.44f, -0.14f)
                 stack.rotate(14f + flap, 1f, 0f, 0f)
                 shader.setMaterial(capeCol.red, capeCol.green, capeCol.blue, roughness = 0.68f)
-                stack.scale(0.36f, 0.72f, 0.032f)
+                stack.scale(0.38f, 0.76f, 0.032f)
                 unitCube.draw(shader, stack, vpMatrix)
                 stack.pop()
             }
+            if (suitStyle.hasBackShield) {
+                // Round sculpted tactical shield strapped cleanly across upper back
+                stack.push()
+                stack.translate(0f, 0.30f, -0.17f)
+                shader.setMaterial(accent.red, accent.green, accent.blue, roughness = 0.22f, metallic = 0.85f)
+                stack.push(); stack.scale(0.28f, 0.28f, 0.045f); unitSphere.draw(shader, stack, vpMatrix); stack.pop()
+                shader.setMaterial(0.95f, 0.95f, 0.98f, roughness = 0.2f, metallic = 0.85f)
+                stack.push(); stack.translate(0f, 0f, -0.015f); stack.scale(0.18f, 0.18f, 0.04f); unitSphere.draw(shader, stack, vpMatrix); stack.pop()
+                stack.pop()
+            }
+            if (suitStyle.hasPauldrons) {
+                shader.setMaterial(accent.red, accent.green, accent.blue, roughness = if (suitStyle.isMetallicArmor) 0.22f else 0.42f, metallic = if (suitStyle.isMetallicArmor) 0.88f else 0.35f)
+                for (sx in floatArrayOf(-0.21f, 0.21f)) {
+                    stack.push(); stack.translate(sx, 0.45f, 0f); stack.scale(0.125f, 0.088f, 0.145f); unitSphere.draw(shader, stack, vpMatrix); stack.pop()
+                }
+            }
             if (hasTechReactor) {
-                // Glowing cyan arc reactor emblem on chest + metallic gold shoulder armor!
-                shader.setMaterial(0.45f, 0.96f, 1.0f, roughness = 0.06f, emissiveR = 0.35f, emissiveG = 0.95f, emissiveB = 1.0f)
+                shader.setMaterial(0.45f, 0.96f, 1.0f, roughness = 0.06f, emissiveR = accent.red * 0.65f, emissiveG = accent.green * 0.95f, emissiveB = accent.blue * 1.0f)
                 stack.push()
                 stack.translate(0f, 0.34f, 0.135f)
                 stack.scale(0.068f, 0.068f, 0.025f)
                 unitSphere.draw(shader, stack, vpMatrix)
                 stack.pop()
-                shader.setMaterial(1.0f, 0.80f, 0.16f, roughness = 0.22f, metallic = 0.92f)
-                for (sx in floatArrayOf(-0.21f, 0.21f)) {
-                    stack.push(); stack.translate(sx, 0.45f, 0f); stack.scale(0.12f, 0.08f, 0.14f); unitSphere.draw(shader, stack, vpMatrix); stack.pop()
-                }
             } else {
-                // Geometric original chest emblem accent bar (no trademarked logos!)
+                // Original geometric diamond chest emblem
                 shader.setMaterial(accent.red, accent.green, accent.blue, roughness = 0.28f, metallic = 0.45f)
                 stack.push()
                 stack.translate(0f, 0.34f, 0.132f)
                 stack.rotate(45f, 0f, 0f, 1f)
                 stack.scale(0.085f, 0.085f, 0.020f)
                 unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+            if (suitStyle.hasEnergyRingAura) {
+                val pulse = 1.0f + 0.08f * kotlin.math.sin(animTime * 6f)
+                val ringCol = Color(suitStyle.eyeGlowHex)
+                shader.setMaterial(ringCol.red, ringCol.green, ringCol.blue, a = 0.42f, roughness = 0.1f, emissiveR = ringCol.red * 0.8f, emissiveG = ringCol.green * 0.8f, emissiveB = ringCol.blue * 0.8f)
+                stack.push()
+                stack.translate(0f, -0.78f, 0f)
+                stack.scale(0.68f * pulse, 0.03f, 0.68f * pulse)
+                unitSphere.draw(shader, stack, vpMatrix)
                 stack.pop()
             }
         }
@@ -292,9 +314,63 @@ class HumanCharacter3DRenderer(private val textures: TextureManager) {
         // Genuine 3D Sculpted Facial Features (3D eyeballs, irises, pupils, eyebrows, lips)
         draw3DFacialGeometry(shader, stack, vpMatrix, fighter, isFemale)
 
-        // 3D Sculpted Hair
-        shader.setMaterial(hair.red, hair.green, hair.blue, roughness = 0.65f, metallic = 0.05f)
-        getHairMesh(fighter.hairStyle).draw(shader, stack, vpMatrix)
+        // 3D Sculpted Hair (hidden when full combat helmet/mask is worn!)
+        if (suitStyle?.hasFullMask != true) {
+            shader.setMaterial(hair.red, hair.green, hair.blue, roughness = 0.65f, metallic = 0.05f)
+            getHairMesh(fighter.hairStyle).draw(shader, stack, vpMatrix)
+        } else {
+            // Sculpted 3D combat mask / helmet shell + glowing visor lenses
+            shader.setMaterial(top.red, top.green, top.blue, roughness = if (suitStyle.isMetallicArmor) 0.18f else 0.40f, metallic = if (suitStyle.isMetallicArmor) 0.88f else 0.25f)
+            stack.push()
+            stack.translate(0f, 0.115f, 0.01f)
+            stack.scale(0.128f, 0.146f, 0.132f)
+            unitSphere.draw(shader, stack, vpMatrix)
+            stack.pop()
+            if (suitStyle.hasGlowingEyes) {
+                val eg = Color(suitStyle.eyeGlowHex)
+                shader.setMaterial(eg.red, eg.green, eg.blue, roughness = 0.08f, emissiveR = eg.red * 0.9f, emissiveG = eg.green * 0.9f, emissiveB = eg.blue * 0.9f)
+                for (side in floatArrayOf(-1f, 1f)) {
+                    stack.push()
+                    stack.translate(side * 0.044f, 0.132f, 0.126f)
+                    stack.rotate(side * -14f, 0f, 0f, 1f)
+                    stack.scale(0.036f, 0.015f, 0.018f)
+                    unitSphere.draw(shader, stack, vpMatrix)
+                    stack.pop()
+                }
+            }
+        }
+        // Sculpted 3D Cowl Ears / Trickster Horns / Warrior Tiara
+        if (suitStyle?.hasCowlEars == true) {
+            shader.setMaterial(top.red, top.green, top.blue, roughness = 0.25f, metallic = 0.55f)
+            for (side in floatArrayOf(-1f, 1f)) {
+                stack.push()
+                stack.translate(side * 0.082f, 0.245f, -0.01f)
+                stack.rotate(side * -12f, 0f, 0f, 1f)
+                stack.scale(0.032f, 0.115f, 0.042f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+        }
+        if (suitStyle?.hasHorns == true) {
+            shader.setMaterial(accent.red, accent.green, accent.blue, roughness = 0.20f, metallic = 0.92f)
+            for (side in floatArrayOf(-1f, 1f)) {
+                stack.push()
+                stack.translate(side * 0.090f, 0.255f, 0.035f)
+                stack.rotate(side * -28f, 0f, 0f, 1f)
+                stack.rotate(20f, 1f, 0f, 0f)
+                stack.scale(0.026f, 0.155f, 0.026f)
+                unitCube.draw(shader, stack, vpMatrix)
+                stack.pop()
+            }
+        }
+        if (suitStyle?.hasTiara == true) {
+            shader.setMaterial(1.0f, 0.84f, 0.18f, roughness = 0.18f, metallic = 0.92f)
+            stack.push()
+            stack.translate(0f, 0.195f, 0.095f)
+            stack.scale(0.16f, 0.026f, 0.05f)
+            unitCube.draw(shader, stack, vpMatrix)
+            stack.pop()
+        }
 
         // Optional equipped 3D Cap / Beanie / Tupi / Crown (never alters face/identity!)
         if (capItem != null) {

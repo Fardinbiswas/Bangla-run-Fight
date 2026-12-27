@@ -67,17 +67,29 @@ class MasterUpgradeTest {
     }
 
     @Test
-    fun testSuperheroSuitsSharedAcrossRunAndFightModes() {
+    fun testAll31HeroAndVillainSuitsSharedAcrossRunAndFightModes() {
         val suits = CustomizationCatalog.itemsFor(CustomCategory.SUIT)
-        assertEquals(4, suits.size)
+        assertEquals(31, suits.size)
+        assertEquals(10, CustomizationCatalog.suitsFor(SuitFaction.COSMIC_HERO).size)
+        assertEquals(7, CustomizationCatalog.suitsFor(SuitFaction.GUARDIAN_HERO).size)
+        assertEquals(7, CustomizationCatalog.suitsFor(SuitFaction.GALACTIC_VILLAIN).size)
+        assertEquals(7, CustomizationCatalog.suitsFor(SuitFaction.CHAOS_VILLAIN).size)
         val baseFardin = createFardin(0f)
         for (s in suits) {
+            assertNotNull("Suit ${s.id} must define 3D SuitStyle3D geometry", s.suitStyle)
             val tinted = CustomizationRepository.applyOutfitToFighter(baseFardin, CharacterOutfit(suitId = s.id))
             assertEquals("Suit ${s.id} must preserve original identity", baseFardin.id, tinted.id)
             assertEquals("Suit ${s.id} must preserve original hair", baseFardin.hairStyle, tinted.hairStyle)
             assertEquals("Suit ${s.id} must preserve original skin tone", baseFardin.skinTone, tinted.skinTone)
             assertEquals("Suit ${s.id} shirtColor must match suit primary color", Color(s.colorArgb), tinted.shirtColor)
         }
+    }
+
+    @Test
+    fun testStopZoneAndNaturalGearMultipliers() {
+        assertTrue(VehicleScaleConfig.STOP_ZONE_BEFORE_METERS >= 20f)
+        assertTrue(VehicleScaleConfig.STOP_MAX_SPEED_KMH >= 15f)
+        assertTrue(VehicleScaleConfig.STOP_APPROACH_ASSIST_METERS > VehicleScaleConfig.STOP_ZONE_BEFORE_METERS)
     }
 
     @Test

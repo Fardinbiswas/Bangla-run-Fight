@@ -1757,7 +1757,8 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
     }
 
     /**
-     * Approaching destination zone arch / platform / jetty dock so players visually know where to brake & stop!
+     * High-visibility illuminated stopping zone corridor, checkered stop bar, pulsing corner beacons
+     * & overhead gantry arch so players can unmistakably see where to brake and stop!
      */
     fun drawMissionDestinationZone(
         shader: LitShaderProgram,
@@ -1767,32 +1768,54 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
         isBoatJetty: Boolean,
         isRailway: Boolean
     ) {
-        if (worldZ < -72f || worldZ > 16f) return
+        if (worldZ < -88f || worldZ > 24f) return
+        val zoneHalfLen = 14.5f // unmistakable long glowing stopping pad matching trigger window!
         if (isBoatJetty) {
-            // Wooden safe rescue jetty dock on Kaptai Lake with emerald beacon posts
+            // Wooden safe rescue jetty dock on Kaptai Lake with emerald beacon corridor
             shader.setMaterial(0.46f, 0.28f, 0.14f, roughness = 0.85f)
-            drawBoxPart(shader, stack, vpMatrix, 0f, 0.18f, worldZ, 8.6f, 0.30f, 3.8f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0.18f, worldZ, 8.8f, 0.30f, 5.2f)
+            shader.setMaterial(0.08f, 0.92f, 0.56f, a = 0.36f, roughness = 0.2f, emissiveG = 0.72f, emissiveB = 0.36f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0.07f, worldZ + zoneHalfLen * 0.5f, 7.6f, 0.06f, zoneHalfLen)
             for (px in floatArrayOf(-3.6f, 3.6f)) {
                 shader.setMaterial(0.32f, 0.20f, 0.10f, roughness = 0.9f)
-                drawBoxPart(shader, stack, vpMatrix, px, 1.25f, worldZ, 0.28f, 2.5f, 0.28f)
-                shader.setMaterial(0.18f, 1.0f, 0.55f, roughness = 0.1f, emissiveG = 0.95f, emissiveB = 0.5f)
-                stack.push(); stack.translate(px, 2.65f, worldZ); stack.scale(0.42f, 0.42f, 0.42f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                drawBoxPart(shader, stack, vpMatrix, px, 1.35f, worldZ, 0.30f, 2.7f, 0.30f)
+                shader.setMaterial(0.18f, 1.0f, 0.55f, roughness = 0.1f, emissiveG = 0.98f, emissiveB = 0.5f)
+                stack.push(); stack.translate(px, 2.85f, worldZ); stack.scale(0.52f, 0.52f, 0.52f); sphere.draw(shader, stack, vpMatrix); stack.pop()
             }
-            shader.setMaterial(0.08f, 0.68f, 0.44f, roughness = 0.3f, emissiveG = 0.45f, emissiveB = 0.28f)
-            drawBoxPart(shader, stack, vpMatrix, 0f, 2.75f, worldZ, 7.6f, 0.55f, 0.22f)
+            shader.setMaterial(0.08f, 0.72f, 0.44f, roughness = 0.3f, emissiveG = 0.55f, emissiveB = 0.30f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 2.95f, worldZ, 7.8f, 0.62f, 0.26f)
         } else {
-            // High-visibility checkered stop/platform arch over railway tracks or Dhaka bus avenue
-            val barR = if (isRailway) 0.98f else 0.12f
-            val barG = if (isRailway) 0.78f else 0.78f
-            val barB = if (isRailway) 0.10f else 0.44f
+            val barR = if (isRailway) 1.0f else 0.12f
+            val barG = if (isRailway) 0.80f else 0.88f
+            val barB = if (isRailway) 0.08f else 0.48f
+            // Illuminated green/gold stopping pad spanning the full entry zone ahead of the stop line
+            shader.setMaterial(0.08f, 0.88f, 0.42f, a = 0.28f, roughness = 0.25f, emissiveG = 0.58f, emissiveB = 0.22f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 0.065f, worldZ + zoneHalfLen * 0.42f, 7.4f, 0.04f, zoneHalfLen * 0.95f)
+            // Side glowing bumper guide rails flanking the stopping box
+            for (sx in floatArrayOf(-3.8f, 3.8f)) {
+                shader.setMaterial(barR, barG, barB, roughness = 0.25f, emissiveR = barR * 0.55f, emissiveG = barG * 0.55f, emissiveB = barB * 0.55f)
+                drawBoxPart(shader, stack, vpMatrix, sx, 0.22f, worldZ + zoneHalfLen * 0.42f, 0.22f, 0.34f, zoneHalfLen * 0.95f)
+                // Twin front & rear beacon lights
+                for (bz in floatArrayOf(worldZ, worldZ + zoneHalfLen * 0.9f)) {
+                    shader.setMaterial(1.0f, 0.22f, 0.16f, roughness = 0.1f, emissiveR = 1.0f, emissiveG = 0.22f)
+                    stack.push(); stack.translate(sx, 1.35f, bz); stack.scale(0.42f, 0.42f, 0.42f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+                    shader.setMaterial(0.32f, 0.36f, 0.42f, roughness = 0.4f, metallic = 0.75f)
+                    drawBoxPart(shader, stack, vpMatrix, sx, 0.65f, bz, 0.18f, 1.3f, 0.18f)
+                }
+            }
+            // Overhead high-visibility gantry arch
             shader.setMaterial(0.34f, 0.38f, 0.44f, roughness = 0.4f, metallic = 0.75f)
-            drawBoxPart(shader, stack, vpMatrix, -4.1f, 2.5f, worldZ, 0.28f, 5.0f, 0.28f)
-            drawBoxPart(shader, stack, vpMatrix, 4.1f, 2.5f, worldZ, 0.28f, 5.0f, 0.28f)
-            shader.setMaterial(barR, barG, barB, roughness = 0.25f, emissiveR = barR * 0.45f, emissiveG = barG * 0.45f, emissiveB = barB * 0.45f)
-            drawBoxPart(shader, stack, vpMatrix, 0f, 4.7f, worldZ, 8.6f, 0.68f, 0.36f)
-            // Ground stop line strip across all 3 lanes
-            shader.setMaterial(1.0f, 0.86f, 0.12f, roughness = 0.45f, emissiveR = 0.35f, emissiveG = 0.28f)
-            drawBoxPart(shader, stack, vpMatrix, 0f, 0.08f, worldZ, 7.4f, 0.06f, 0.95f)
+            drawBoxPart(shader, stack, vpMatrix, -4.1f, 2.7f, worldZ, 0.32f, 5.4f, 0.32f)
+            drawBoxPart(shader, stack, vpMatrix, 4.1f, 2.7f, worldZ, 0.32f, 5.4f, 0.32f)
+            shader.setMaterial(barR, barG, barB, roughness = 0.22f, emissiveR = barR * 0.60f, emissiveG = barG * 0.60f, emissiveB = barB * 0.60f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 5.05f, worldZ, 8.8f, 0.80f, 0.40f)
+            // Crisp white/red checkered target STOP strip across all 3 lanes
+            for (ci in 0..7) {
+                val isRed = ci % 2 == 0
+                if (isRed) shader.setMaterial(0.95f, 0.12f, 0.12f, roughness = 0.3f, emissiveR = 0.55f)
+                else shader.setMaterial(0.98f, 0.98f, 0.96f, roughness = 0.3f, emissiveR = 0.25f, emissiveG = 0.25f, emissiveB = 0.25f)
+                drawBoxPart(shader, stack, vpMatrix, -3.22f + ci * 0.92f, 0.09f, worldZ, 0.92f, 0.07f, 1.35f)
+            }
         }
     }
 
