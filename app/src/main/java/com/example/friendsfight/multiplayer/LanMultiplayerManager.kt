@@ -45,6 +45,7 @@ class LanMultiplayerManager(
     private var acceptJob: Job? = null
     private var heartbeatJob: Job? = null
     private var clientReadJob: Job? = null
+    private var countdownJob: Job? = null
 
     private var lastHostTargetIp: String? = null
     private var lastLocalPlayer: LobbyPlayer? = null
@@ -72,7 +73,9 @@ class LanMultiplayerManager(
         hostPlayer: LobbyPlayer,
         mode: MultiplayerMode = MultiplayerMode.RUN_RACE,
         city: CityType = CityType.BANGLADESHI_VILLAGE,
-        arena: ArenaTheme = ArenaTheme.CITY_ARENA
+        arena: ArenaTheme = ArenaTheme.CITY_ARENA,
+        runMatchType: RunMatchType = RunMatchType.CLASSIC_RACE,
+        fightMatchType: FightMatchType = if (mode == MultiplayerMode.COOP_BATTLE) FightMatchType.COOP_BATTLE else FightMatchType.FREE_FOR_ALL
     ): Boolean {
         stopAll()
         isHost = true
@@ -81,8 +84,9 @@ class LanMultiplayerManager(
         localHostIp = ip
         roomCode = MultiplayerConstants.makeRoomCode(ip)
         val sessionId = MultiplayerConstants.newId()
+        val worldSeed = System.currentTimeMillis() xor sessionId.hashCode().toLong()
 
-        val readyHost = hostPlayer.copy(isHost = true, isReady = true, isConnected = true)
+        val readyHost = hostPlayer.copy(isHost = true, isReady = true, isConnected = true, teamId = 0)
         lobbyPlayers.clear()
         raceMap.clear()
         lobbyPlayers[readyHost.id] = readyHost
@@ -100,7 +104,11 @@ class LanMultiplayerManager(
                 mode = mode,
                 city = city,
                 arena = arena,
-                players = listOf(readyHost)
+                players = listOf(readyHost),
+                runMatchType = runMatchType,
+                fightMatchType = fightMatchType,
+                worldSeed = worldSeed,
+                countdownSec = 0
             )
             currentSnapshot = initialSnap
             connectionStatus = ConnectionStatus.HOSTING
@@ -118,12 +126,115 @@ class LanMultiplayerManager(
         }
     }
 
-    fun updateHostLobbySettings(mode: MultiplayerMode, city: CityType, arena: ArenaTheme) {
+    fun updateHostLobbySettings(
+        mode: MultiplayerMode,
+        city: CityType,
+        arena: ArenaTheme,
+        runMatchType: RunMatchType? = null,
+        fightMatchType: FightMatchType? = null
+    ) {
         if (!isHost) return
         val snap = currentSnapshot ?: return
-        val next = snap.copy(mode = mode, city = city, arena = arena)
+        val nextFight = fightMatchType ?: if (mode == MultiplayerMode.COOP_BATTLE) FightMatchType.COOP_BATTLE else snap.fightMatchType
+        val nextRun = runMatchType ?: snap.runMatchType
+        val next = snap.copy(mode = mode, city = city, arena = arena, runMatchType = nextRun, fightMatchType = nextFight)
         currentSnapshot = next
         broadcastSnapshot(next)
+    }
+
+    fun updateLocalTeam(teamId: Int) {
+        val clamped = teamId.coerceIn(0, 1)
+        if (isHost) {
+            assignPlayerTeam(localPlayerId, clamped)
+        } else {
+            sendToHost(listOf("TEAM", WireCodec.esc(localPlayerId), clamped.toString()).joinToString("|"))
+        }
+    }
+
+    fun assignPlayerTeam(playerId: String, teamId: Int) {
+        if (!isHost) return
+        val existing = lobbyPlayers[playerId] ?: return
+        lobbyPlayers[playerId] = existing.copy(teamId = teamId.coerceIn(0, 1))
+        pushLobbySnapshot()
+    }
+
+    fun autoBalanceTeams(fightMatchType: FightMatchType) {
+        if (!isHost) return
+        val ordered = lobbyPlayers.values.toList().sortedByDescending { it.isHost }
+        ordered.forEachIndexed { idx, p ->
+            val team = when (fightMatchType) {
+                FightMatchType.COOP_BATTLE -> 0
+                FightMatchType.ONE_V_TWO -> if (idx == 0) 0 else 1
+                else -> idx % 2
+            }
+            lobbyPlayers[p.id] = p.copy(teamId = team)
+        }
+        pushLobbySnapshot()
+    }
+
+    fun hostPublishWeather(timeOfDayName: String, weatherName: String) {
+        if (!isHost) return
+        val snap = currentSnapshot ?: return
+        val next = snap.copy(timeOfDayName = timeOfDayName, weatherName = weatherName)
+        currentSnapshot = next
+        broadcastSnapshot(next)
+    }
+
+    /**
+     * Synchronized 3 -> 2 -> 1 -> GO lobby countdown before launching match on all peers.
+     */
+    fun startHostMatchWithCountdown(
+        initialCombatStates: List<CombatFighterNetState> = emptyList(),
+        seconds: Int = 3
+    ) {
+        if (!isHost) return
+        countdownJob?.cancel()
+        countdownJob = scope.launch {
+            for (sec in seconds downTo 1) {
+                val snap = currentSnapshot ?: return@launch
+                val ticking = snap.copy(countdownSec = sec, players = lobbyPlayers.values.toList().sortedByDescending { it.isHost })
+                currentSnapshot = ticking
+                broadcastSnapshot(ticking)
+                delay(900L)
+            }
+            startHostMatch(initialCombatStates)
+        }
+    }
+
+    /**
+     * Rematches immediately inside the same room without dropping any connected players.
+     */
+    fun rematchMatch(initialCombatStates: List<CombatFighterNetState> = emptyList()) {
+        if (!isHost) return
+        val snap = currentSnapshot ?: return
+        raceMap.clear()
+        val playersList = lobbyPlayers.values.toList().sortedByDescending { it.isHost }
+        if (snap.mode == MultiplayerMode.RUN_RACE) {
+            playersList.forEach { p ->
+                raceMap[p.id] = RacePlayerNetState(p.id, p.name, p.characterId)
+            }
+        }
+        val newSession = MultiplayerConstants.newId()
+        val newSeed = System.currentTimeMillis() xor newSession.hashCode().toLong()
+        val restarted = snap.copy(
+            sessionId = newSession,
+            worldSeed = newSeed,
+            rematchCount = snap.rematchCount + 1,
+            matchStarted = true,
+            matchOver = false,
+            winnerLabel = "",
+            roundTimer = 99,
+            countdownSec = 0,
+            bossPhase = 1,
+            coopWave = 1,
+            rewardCoins = 0,
+            players = playersList,
+            raceStates = raceMap.values.toList(),
+            combatStates = initialCombatStates
+        )
+        currentSnapshot = restarted
+        broadcastSnapshot(restarted)
+        onHostGameStarted?.invoke(restarted)
     }
 
     fun updateLocalCharacter(characterId: String, weaponId: String?, weaponLevel: Int, ready: Boolean) {
@@ -172,6 +283,7 @@ class LanMultiplayerManager(
             matchOver = false,
             winnerLabel = "",
             roundTimer = 99,
+            countdownSec = 0,
             players = playersList,
             raceStates = raceMap.values.toList(),
             combatStates = initialCombatStates
@@ -216,7 +328,7 @@ class LanMultiplayerManager(
     ) {
         val snap = currentSnapshot ?: return
         val me = snap.players.firstOrNull { it.id == localPlayerId } ?: lastLocalPlayer ?: return
-        val finished = distanceMeters >= MultiplayerConstants.RACE_TARGET_METERS
+        val finished = snap.runMatchType == RunMatchType.CLASSIC_RACE && distanceMeters >= MultiplayerConstants.RACE_TARGET_METERS
         val state = RacePlayerNetState(
             id = me.id, name = me.name, characterId = me.characterId,
             lanePos = lanePos, playerY = playerY, distanceMeters = distanceMeters,
@@ -472,6 +584,12 @@ class LanMultiplayerManager(
                                 }
                             }
                         }
+                        line.startsWith("TEAM|") -> {
+                            val parts = line.split('|')
+                            if (parts.size >= 3) {
+                                assignPlayerTeam(WireCodec.unesc(parts[1]), parts[2].toIntOrNull() ?: 0)
+                            }
+                        }
                         line.startsWith("RACE|") -> {
                             WireCodec.decodeRaceState(line.removePrefix("RACE|"))?.let { rs ->
                                 raceMap[rs.id] = rs
@@ -523,15 +641,61 @@ class LanMultiplayerManager(
     private fun evaluateAndBroadcastRace() {
         val snap = currentSnapshot ?: return
         val states = raceMap.values.toList().sortedByDescending { it.distanceMeters }
-        val allDone = states.isNotEmpty() && states.all { it.finished || it.eliminated }
-        val winner = states.firstOrNull { it.finished } ?: states.firstOrNull()
-        val matchOver = snap.matchOver || allDone
+        val playersList = lobbyPlayers.values.toList().sortedByDescending { it.isHost }
+        val living = states.filter { !it.eliminated }
+        val (isOver, label) = when (snap.runMatchType) {
+            RunMatchType.SURVIVAL -> {
+                if (states.size >= 2 && living.size <= 1) {
+                    val champ = living.firstOrNull() ?: states.firstOrNull()
+                    true to (if (champ != null) "${champ.name.uppercase()} SURVIVED!" else "DRAW!")
+                } else if (states.size == 1 && living.isEmpty()) {
+                    true to "RUN ENDED"
+                } else {
+                    false to ""
+                }
+            }
+            RunMatchType.TEAM_RUN -> {
+                val allDone = states.isNotEmpty() && states.all { it.finished || it.eliminated }
+                if (allDone) {
+                    val teamById = playersList.associate { it.id to it.teamId }
+                    val scoreA = states.filter { (teamById[it.id] ?: 0) == 0 }.sumOf { it.distanceMeters.toInt() + it.coins * 5 }
+                    val scoreB = states.filter { (teamById[it.id] ?: 0) == 1 }.sumOf { it.distanceMeters.toInt() + it.coins * 5 }
+                    val winText = when {
+                        scoreA > scoreB -> "TEAM A WINS! ($scoreA vs $scoreB)"
+                        scoreB > scoreA -> "TEAM B WINS! ($scoreB vs $scoreA)"
+                        else -> "TEAM DRAW! ($scoreA)"
+                    }
+                    true to winText
+                } else {
+                    false to ""
+                }
+            }
+            RunMatchType.ENDLESS_RACE -> {
+                val allOut = states.isNotEmpty() && states.all { it.eliminated }
+                if (allOut) {
+                    val winner = states.firstOrNull()
+                    true to (if (winner != null) "${winner.name.uppercase()} #1 (${winner.distanceMeters.toInt()}m)!" else "DONE!")
+                } else {
+                    false to ""
+                }
+            }
+            RunMatchType.CLASSIC_RACE -> {
+                val allDone = states.isNotEmpty() && states.all { it.finished || it.eliminated }
+                if (allDone) {
+                    val winner = states.firstOrNull { it.finished } ?: states.firstOrNull()
+                    true to (if (winner != null) "${winner.name.uppercase()} WINS!" else "RACE DONE!")
+                } else {
+                    false to ""
+                }
+            }
+        }
+        val matchOver = snap.matchOver || isOver
         val next = snap.copy(
             raceStates = states,
             matchOver = matchOver,
-            winnerLabel = if (matchOver && winner != null) "${winner.name.uppercase()} WINS!" else "",
+            winnerLabel = if (matchOver) (label.ifEmpty { snap.winnerLabel }) else "",
             rewardCoins = if (matchOver) 220 else 0,
-            players = lobbyPlayers.values.toList().sortedByDescending { it.isHost }
+            players = playersList
         )
         currentSnapshot = next
         broadcastSnapshot(next)
@@ -681,6 +845,8 @@ class LanMultiplayerManager(
     }
 
     fun stopAll() {
+        countdownJob?.cancel()
+        countdownJob = null
         beaconJob?.cancel()
         acceptJob?.cancel()
         heartbeatJob?.cancel()

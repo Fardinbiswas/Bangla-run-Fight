@@ -38,6 +38,11 @@ enum class CityType(val cityName: String, val description: String, val primaryCo
         "RANGAMATI",
         "কাপ্তাই লেক, ঝুলন্ত সেতু, সবুজ পাহাড় ও নৌকা উদ্ধার মিশন",
         Color(0xFF00897B)
+    ),
+    PADMA_BRIDGE(
+        "PADMA BRIDGE",
+        "মাওয়া প্রান্ত, বিশাল পদ্মা সেতু, মাঝনদী পাইলন ও জাজিরা প্রান্ত",
+        Color(0xFF0288D1)
     )
 }
 
@@ -478,7 +483,9 @@ class CityRunEngine(
     val city: CityType,
     val character: Fighter,
     context: Context,
-    val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE
+    val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE,
+    val enableSoloAiRivals: Boolean = true,
+    val worldSeed: Long = 0L
 ) {
     companion object {
         const val LANE_LEFT = 0
@@ -871,6 +878,28 @@ class CityRunEngine(
     private var spawnDistanceAccum = 0f
     private var lastSafeLane = LANE_CENTER
     private var runSeedCounter = 0
+    private var runRng: Random = if (worldSeed != 0L) Random(worldSeed) else Random.Default
+
+    // Solo AI Rivals, Dynamic Weather/Time-of-Day, Police Chase, Near-Miss & Stunt Systems
+    val soloAiManager = SoloAiRunnerManager()
+    val weatherController = WeatherCycleController(phaseSeconds = 52f, seed = worldSeed)
+    val policeChase = PoliceChaseController()
+    var soloRank by mutableIntStateOf(1)
+    var weatherKind by mutableStateOf(WeatherKind.CLEAR)
+    var timeOfDay by mutableStateOf(TimeOfDay.DAY)
+    var policeChaseActive by mutableStateOf(false)
+    var policeEscapeCount by mutableIntStateOf(0)
+    var nearMissCount by mutableIntStateOf(0)
+    var stuntJumpCount by mutableIntStateOf(0)
+    private val nearMissAwardedIds = HashSet<Long>()
+    private var recentCollisionTimer = 0f
+    private var policeSirenWarned = false
+
+    fun applyMultiplayerWeather(timeName: String, weatherName: String) {
+        weatherController.applyRemoteOverride(timeName, weatherName)
+        timeOfDay = weatherController.timeOfDay
+        weatherKind = weatherController.weatherKind
+    }
 
     @Volatile var isPaused: Boolean = false
         private set
@@ -1031,6 +1060,24 @@ class CityRunEngine(
         newAchievements = emptyList()
 
         runSeedCounter = (System.currentTimeMillis() / 1000L).toInt() + prefs.getInt("run_lifetime_missions", 0)
+        runRng = if (worldSeed != 0L) Random(worldSeed) else Random.Default
+        if (enableSoloAiRivals) {
+            soloAiManager.reset(character.id, 0f)
+        } else {
+            soloAiManager.runners.clear()
+        }
+        weatherController.reset(worldSeed)
+        weatherKind = weatherController.weatherKind
+        timeOfDay = weatherController.timeOfDay
+        policeChase.reset()
+        policeChaseActive = false
+        policeEscapeCount = 0
+        policeSirenWarned = false
+        nearMissCount = 0
+        stuntJumpCount = 0
+        nearMissAwardedIds.clear()
+        recentCollisionTimer = 0f
+        soloRank = if (enableSoloAiRivals) soloAiManager.computePlayerRank(0f) else 1
         activeMissions = RunMissionLogic.buildActiveMissionsForRun(runSeedCounter, specialChallenge)
         eventBannerText = ""
         eventBannerTimer = 0f
@@ -1114,6 +1161,12 @@ class CityRunEngine(
         if (trainPassSfxCooldown > 0f) trainPassSfxCooldown = (trainPassSfxCooldown - dt).coerceAtLeast(0f)
         if (trainSpawnCooldown > 0f) trainSpawnCooldown = (trainSpawnCooldown - dt).coerceAtLeast(0f)
         if (rewardPathActiveTimer > 0f) rewardPathActiveTimer = (rewardPathActiveTimer - dt).coerceAtLeast(0f)
+        if (recentCollisionTimer > 0f) recentCollisionTimer = (recentCollisionTimer - dt).coerceAtLeast(0f)
+
+        // Advance Time-of-Day & Weather Cycle (Day/Sunset/Night + Clear/Fog/Rain)
+        weatherController.update(dt)
+        weatherKind = weatherController.weatherKind
+        timeOfDay = weatherController.timeOfDay
 
         if (landingProtectionActive && !isLandingFromFlight) {
             landingProtectionTimer = (landingProtectionTimer - dt).coerceAtLeast(0f)
@@ -1385,6 +1438,15 @@ class CityRunEngine(
                         if (obs.laneIndex == playerLane && obs.type.requiresJump && playerY >= obs.type.jumpClearance) {
                             obstaclesJumped++
                         }
+                    } else if (abs(obs.laneIndex - playerLane) == 1 && nextZ in (PLAYER_Z - 0.015f)..(PLAYER_Z + 0.025f) &&
+                        !onTrainRoof && obs.id !in nearMissAwardedIds && invulnerableTimer <= 0f
+                    ) {
+                        // Thrilling Near-Miss Bonus when skimming right past traffic/barriers!
+                        nearMissAwardedIds.add(obs.id)
+                        nearMissCount++
+                        bonusScoreAccum += 25
+                        spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFF00E5FF), 4)
+                        showEventBanner("NEAR MISS +25", 0.95f)
                     }
                 }
                 if (nextZ <= 1.20f) {
@@ -1494,7 +1556,37 @@ class CityRunEngine(
             }
         }
 
-        // 11. Live Active Mission & Special Challenge evaluation + throttled 12 Hz HUD snapshot sync
+        // 11. Solo AI Competing Runners & Dynamic Police Chase (only in offline Solo Run)
+        if (enableSoloAiRivals && interactiveMission == InteractiveMissionMode.NONE && runnerState != RunnerState.GAME_OVER) {
+            val diffScale = (1.0f + distanceMeters / 2600f).coerceIn(1.0f, 1.32f)
+            synchronized(entityLock) {
+                soloAiManager.update(dt, distanceMeters, metersPerSecond, obstacleList, playerLane, diffScale)
+            }
+            soloRank = soloAiManager.computePlayerRank(distanceMeters)
+            val (chaseStarted, chaseEscaped) = policeChase.update(
+                dt = dt,
+                distanceMeters = distanceMeters,
+                nearMissCount = nearMissCount,
+                speedRatio = (runSpeedZ - 0.38f) / 0.36f,
+                hadCollisionRecently = recentCollisionTimer > 0f
+            )
+            policeChaseActive = policeChase.active
+            if (chaseStarted) {
+                policeSirenWarned = true
+                showEventBanner("POLICE CHASE! DODGE & ESCAPE!", 2.2f)
+                announceBangla("সাবধানে!", duration = 1.4f)
+                playSfx("warning")
+            }
+            if (chaseEscaped) {
+                policeEscapeCount = policeChase.escapesCompleted
+                bonusScoreAccum += 150
+                coinsCollected += 25
+                showEventBanner("ESCAPED POLICE! +150 PTS +25 COINS", 2.4f)
+                playSfx("mission_complete")
+            }
+        }
+
+        // 12. Live Active Mission & Special Challenge evaluation + throttled 12 Hz HUD snapshot sync
         hudSyncAccum += dt
         if (hudSyncAccum >= 0.08f || hudRunnerState != runnerState) {
             hudSyncAccum = 0f
@@ -2672,6 +2764,7 @@ class CityRunEngine(
     fun onPlayerHitObstacle() {
         hadCollisionThisRun = true
         noHitDistanceMeters = 0f
+        recentCollisionTimer = 4.0f
 
         // 0. Energy Shield utility power-up absorbs 1 valid hit
         if (activeBonusPowerUp == PowerUpType.SHIELD && bonusShieldHitsLeft > 0) {
@@ -2739,7 +2832,7 @@ class CityRunEngine(
             return
         }
         val reachableSafeLanes = (0..2).filter { abs(it - lastSafeLane) <= 1 }
-        val safeLane = reachableSafeLanes.random()
+        val safeLane = reachableSafeLanes.random(runRng)
         lastSafeLane = safeLane
 
         val otherLanes = (0..2).filter { it != safeLane }
@@ -2749,15 +2842,15 @@ class CityRunEngine(
             distanceMeters < 3500f -> 0.49f
             else -> 0.56f
         }
-        val blockCount = if (Random.nextFloat() < twoLaneChance) 2 else 1
-        val blockedLanes = otherLanes.shuffled().take(blockCount)
+        val blockCount = if (runRng.nextFloat() < twoLaneChance) 2 else 1
+        val blockedLanes = otherLanes.shuffled(runRng).take(blockCount)
 
         val newObstacles = ArrayList<RunObstacle>(3)
         blockedLanes.forEach { lane ->
             newObstacles.add(RunObstacle(nextObstacleId++, lane, 0.0f, pickCityObstacle()))
         }
 
-        val safeRoll = Random.nextFloat()
+        val safeRoll = runRng.nextFloat()
         var coinJumpArc = false
         if (safeRoll < 0.22f) {
             newObstacles.add(RunObstacle(nextObstacleId++, safeLane, 0.0f, ObstacleType.BARRIER))
@@ -2787,7 +2880,7 @@ class CityRunEngine(
     }
 
     private fun pickCityObstacle(): ObstacleType {
-        val r = Random.nextFloat()
+        val r = runRng.nextFloat()
         return when (city) {
             CityType.DHAKA -> when {
                 r < 0.20f -> ObstacleType.RICKSHAW
@@ -2843,6 +2936,14 @@ class CityRunEngine(
                 r < 0.44f -> ObstacleType.RICKSHAW
                 r < 0.62f -> ObstacleType.CNG
                 r < 0.80f -> ObstacleType.TRACK_CRATE
+                else -> ObstacleType.BARRIER
+            }
+            CityType.PADMA_BRIDGE -> when {
+                r < 0.24f -> ObstacleType.CAR
+                r < 0.46f -> ObstacleType.BUS
+                r < 0.64f -> ObstacleType.TRUCK
+                r < 0.78f -> ObstacleType.MOTORCYCLE
+                r < 0.90f -> ObstacleType.OVERHEAD_SIGN
                 else -> ObstacleType.BARRIER
             }
         }
@@ -2975,6 +3076,12 @@ class CityRunEngine(
         coyoteTimer = 0f
         playerVelocityY = if (activeBonusPowerUp == PowerUpType.SUPER_JUMP) 5.15f else 3.92f
         playerY = supY + 0.015f
+        if (activePowerUp == PowerUpType.MOTORBIKE || activePowerUp == PowerUpType.BICYCLE || onTrainRoof) {
+            stuntJumpCount++
+            bonusScoreAccum += 60
+            spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 8)
+            showEventBanner("STUNT JUMP +60!", 1.2f)
+        }
         playSfx("jump")
         spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
     }

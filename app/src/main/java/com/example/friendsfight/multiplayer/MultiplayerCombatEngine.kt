@@ -18,12 +18,14 @@ import kotlin.random.Random
 class MultiplayerCombatEngine(
     val mode: MultiplayerMode,
     val arenaTheme: ArenaTheme,
-    lobbyPlayers: List<LobbyPlayer>
+    lobbyPlayers: List<LobbyPlayer>,
+    val fightMatchType: FightMatchType = if (mode == MultiplayerMode.COOP_BATTLE) FightMatchType.COOP_BATTLE else FightMatchType.FREE_FOR_ALL
 ) {
     private val allTemplates = getAllPlayableCharacters() + EnemyRoster300.bonusUnlockableHeroes +
         EnemyRoster300.alienEnemies + EnemyRoster300.creatureEnemies
 
     val fighters = ArrayList<Fighter>()
+    private val teamById = HashMap<String, Int>()
     private val skillSets = HashMap<String, CharacterSkillSet>()
     private val holdLeft = HashMap<String, Boolean>()
     private val holdRight = HashMap<String, Boolean>()
@@ -72,6 +74,13 @@ class MultiplayerCombatEngine(
                 equippedWeaponLevel = lp.weaponLevel
             )
             fighters.add(f)
+            teamById[f.id] = when (fightMatchType) {
+                FightMatchType.COOP_BATTLE -> 0
+                FightMatchType.ONE_V_TWO -> if (idx == 0) 0 else 1
+                FightMatchType.TWO_V_TWO -> lp.teamId.coerceIn(0, 1)
+                FightMatchType.PVP_1V1 -> idx
+                FightMatchType.FREE_FOR_ALL -> idx
+            }
             skillSets[f.id] = CharacterSkillRegistry.forFighter(template)
         }
         if (mode == MultiplayerMode.COOP_BATTLE) {
@@ -121,6 +130,7 @@ class MultiplayerCombatEngine(
             aiDifficulty = (0.52f + coopWave * 0.14f).coerceAtMost(0.95f)
         )
         fighters.add(ai)
+        teamById[ai.id] = 1
         skillSets[ai.id] = CharacterSkillRegistry.forFighter(template)
     }
 
@@ -194,8 +204,11 @@ class MultiplayerCombatEngine(
             FighterState.KNIFE_SLASH -> 15
             FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> 15
             FighterState.STICK_SWING -> 19
-            FighterState.SWORD_SLASH -> 20
-            FighterState.HEAVY_WEAPON_SWING -> 26
+            FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 20
+            FighterState.SPEAR_THRUST -> 18
+            FighterState.STAFF_SPIN -> 22
+            FighterState.HAMMER_SLAM, FighterState.HEAVY_WEAPON_SWING -> 26
+            FighterState.CHAIN_SPIN -> 24
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.COUNTERING -> 18
             FighterState.KICKING, FighterState.FRONT_KICK -> 18
             FighterState.ROUNDHOUSE_KICK -> 20
@@ -322,7 +335,26 @@ class MultiplayerCombatEngine(
             }
         } else {
             val living = fighters.filter { it.state != FighterState.KO }
-            if (living.size <= 1 || roundTimer <= 0f) {
+            if (fightMatchType.isTeamBased) {
+                val aliveTeams = living.map { teamById[it.id] ?: 0 }.toSet()
+                if (aliveTeams.size <= 1 || roundTimer <= 0f) {
+                    matchOver = true
+                    winnerLabel = when {
+                        aliveTeams.size == 1 -> if (aliveTeams.first() == 0) "TEAM A WINS!" else "TEAM B WINS!"
+                        living.isEmpty() -> "DRAW!"
+                        else -> {
+                            val hpA = living.filter { (teamById[it.id] ?: 0) == 0 }.sumOf { it.currentHealth.toInt() }
+                            val hpB = living.filter { (teamById[it.id] ?: 0) == 1 }.sumOf { it.currentHealth.toInt() }
+                            when {
+                                hpA > hpB -> "TEAM A WINS!"
+                                hpB > hpA -> "TEAM B WINS!"
+                                else -> "DRAW!"
+                            }
+                        }
+                    }
+                    rewardCoins = 260
+                }
+            } else if (living.size <= 1 || roundTimer <= 0f) {
                 matchOver = true
                 val champ = living.maxByOrNull { it.currentHealth }
                 winnerLabel = if (champ != null) "${champ.name.uppercase()} WINS!" else "DRAW!"
@@ -394,8 +426,11 @@ class MultiplayerCombatEngine(
             val actionTotal = when (atk.state) {
                 FighterState.KNIFE_SLASH -> 15f
                 FighterState.STICK_SWING -> 19f
-                FighterState.SWORD_SLASH -> 20f
-                FighterState.HEAVY_WEAPON_SWING -> 26f
+                FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 20f
+                FighterState.SPEAR_THRUST -> 18f
+                FighterState.STAFF_SPIN -> 22f
+                FighterState.CHAIN_SPIN -> 24f
+                FighterState.HAMMER_SLAM, FighterState.HEAVY_WEAPON_SWING -> 26f
                 else -> 18f
             }
             val adjTotal = (actionTotal / (wStats?.attackSpeedMult ?: 1f)).coerceAtLeast(8f)
@@ -411,8 +446,8 @@ class MultiplayerCombatEngine(
                 if (dIdx == aIdx) continue
                 val def = fighters[dIdx]
                 if (def.state == FighterState.KO) continue
-                // Friendly fire OFF in co-op mode
-                if (mode == MultiplayerMode.COOP_BATTLE && atk.isPlayer == def.isPlayer) continue
+                // Friendly fire OFF in Co-op, 2v2, and 1v2 team modes!
+                if (areAllies(atk, def)) continue
                 val dist = abs(atk.x - def.x)
                 val facingHit = if (atk.facingRight) def.x >= atk.x - 16f else def.x <= atk.x + 16f
                 if (dist in minRange..range && facingHit) {
@@ -423,8 +458,11 @@ class MultiplayerCombatEngine(
                         FighterState.HOOK_LEFT, FighterState.HOOK_RIGHT -> CombatBalanceConfig.hookDamage
                         FighterState.KNIFE_SLASH -> CombatBalanceConfig.hookDamage
                         FighterState.STICK_SWING -> CombatBalanceConfig.normalKickDamage + 1f
-                        FighterState.SWORD_SLASH -> CombatBalanceConfig.uppercutDamage
-                        FighterState.HEAVY_WEAPON_SWING -> CombatBalanceConfig.heavyKickDamage + 2f
+                        FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> CombatBalanceConfig.uppercutDamage
+                        FighterState.SPEAR_THRUST -> CombatBalanceConfig.uppercutDamage + 1f
+                        FighterState.STAFF_SPIN -> CombatBalanceConfig.heavyKickDamage
+                        FighterState.CHAIN_SPIN -> CombatBalanceConfig.heavyKickDamage + 1f
+                        FighterState.HAMMER_SLAM, FighterState.HEAVY_WEAPON_SWING -> CombatBalanceConfig.heavyKickDamage + 2f
                         FighterState.STRONG_PUNCH -> CombatBalanceConfig.heavyPunchDamage
                         FighterState.UPPERCUT -> CombatBalanceConfig.uppercutDamage
                         FighterState.KICKING -> CombatBalanceConfig.normalKickDamage
@@ -472,18 +510,27 @@ class MultiplayerCombatEngine(
             if (j == idx) continue
             val cand = fighters[j]
             if (cand.state == FighterState.KO) continue
-            if (mode == MultiplayerMode.COOP_BATTLE && me.isPlayer == cand.isPlayer) continue
+            if (areAllies(me, cand)) continue
             val score = abs(me.x - cand.x) + if (!me.isPlayer && cand.health < 90f) -40f else 0f
             if (score < bestScore) { bestScore = score; best = cand }
         }
         return best
     }
 
+    private fun areAllies(a: Fighter, b: Fighter): Boolean {
+        if (mode == MultiplayerMode.COOP_BATTLE) return a.isPlayer == b.isPlayer
+        if (!fightMatchType.isTeamBased) return false
+        return (teamById[a.id] ?: -1) == (teamById[b.id] ?: -2)
+    }
+
     private fun isAttacking(s: FighterState): Boolean =
         s == FighterState.PUNCHING || s == FighterState.STRONG_PUNCH || s == FighterState.UPPERCUT ||
             s == FighterState.HOOK_LEFT || s == FighterState.HOOK_RIGHT || s == FighterState.KICKING ||
             s == FighterState.KNIFE_SLASH || s == FighterState.STICK_SWING ||
-            s == FighterState.SWORD_SLASH || s == FighterState.HEAVY_WEAPON_SWING ||
+            s == FighterState.SWORD_SLASH || s == FighterState.DUAL_SLASH ||
+            s == FighterState.SPEAR_THRUST || s == FighterState.STAFF_SPIN ||
+            s == FighterState.HAMMER_SLAM || s == FighterState.CHAIN_SPIN ||
+            s == FighterState.HEAVY_WEAPON_SWING ||
             s == FighterState.FRONT_KICK || s == FighterState.ROUNDHOUSE_KICK || s == FighterState.HEAVY_KICK ||
             s == FighterState.COUNTERING || s == FighterState.SPECIAL
 
@@ -499,7 +546,8 @@ class MultiplayerCombatEngine(
             speciesName = f.species.name, archetypeName = f.archetype.name,
             primaryColorArgb = f.primaryColor.toArgb(),
             secondaryColorArgb = f.secondaryColor.toArgb(),
-            accentColorArgb = f.accentColor.toArgb()
+            accentColorArgb = f.accentColor.toArgb(),
+            teamId = teamById[f.id] ?: 0
         )
     }
 

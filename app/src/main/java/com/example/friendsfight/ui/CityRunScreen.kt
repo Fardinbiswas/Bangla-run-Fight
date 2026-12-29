@@ -276,6 +276,61 @@ fun CityRunScreen(
                 }
             }
 
+            // Compact Solo Rank + Weather/Time + Police Chase pills (zero virtual buttons!)
+            if (engine.hudRunnerState != RunnerState.GAME_OVER && engine.interactiveMission == InteractiveMissionMode.NONE) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (engine.enableSoloAiRivals) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xBB0D47A1),
+                            border = BorderStroke(1.dp, Color(0xFF80D8FF))
+                        ) {
+                            Text(
+                                text = "SOLO #${engine.soloRank}/4",
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xAA14213D),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "${engine.timeOfDay.label} • ${engine.weatherKind.label}",
+                            fontSize = 10.sp,
+                            color = if (engine.weatherKind == WeatherKind.RAIN) Color(0xFF80D8FF) else Color(0xFFFFE082),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (engine.policeChaseActive) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xDDB71C1C),
+                            border = BorderStroke(1.dp, Color(0xFF40C4FF))
+                        ) {
+                            Text(
+                                text = "POLICE CHASE!",
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Rajbari Station Rescue Mission Strip (active during station rescue!)
             AnimatedVisibility(
                 visible = engine.stationMissionActive && engine.hudRunnerState != RunnerState.GAME_OVER,

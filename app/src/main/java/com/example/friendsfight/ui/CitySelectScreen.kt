@@ -26,12 +26,13 @@ import com.example.friendsfight.game.*
 
 @Composable
 fun CitySelectScreen(
+    initialTab: Int = 0,
     onSelectCity: (CityType, SpecialChallengeType) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val missionRepo = remember { RunMissionRepository(context) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Cities, 1=Daily, 2=Challenges, 3=Achievements
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) } // 0=Cities, 1=Daily, 2=Challenges, 3=Achievements
     var dailyMissions by remember { mutableStateOf(missionRepo.getDailyMissions()) }
     var achievements by remember { mutableStateOf(missionRepo.getAchievements()) }
     var totalCoins by remember { mutableIntStateOf(missionRepo.getTotalCoins()) }
@@ -137,6 +138,9 @@ fun CitySelectScreen(
             ) {
                 when (selectedTab) {
                     0 -> {
+                        CityCard(CityType.PADMA_BRIDGE, Icons.Rounded.DirectionsCar, Color(0xFF0288D1), Modifier.fillMaxWidth().height(138.dp)) {
+                            onSelectCity(CityType.PADMA_BRIDGE, SpecialChallengeType.NONE)
+                        }
                         CityCard(CityType.BANGLADESHI_VILLAGE, Icons.Rounded.Agriculture, Color(0xFF66BB6A), Modifier.fillMaxWidth().height(138.dp)) {
                             onSelectCity(CityType.BANGLADESHI_VILLAGE, SpecialChallengeType.NONE)
                         }

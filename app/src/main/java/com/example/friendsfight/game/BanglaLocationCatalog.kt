@@ -129,6 +129,14 @@ object BanglaLocationCatalog {
         BanglaLocationDef("rm_sajek", "সাজেক ভ্যালি পথ", "আপনি এখন", "সবুজ পাহাড়ি রাস্তা", LocationStyle.RURAL_VILLAGE, 780f, 340f, 3)
     )
 
+    // 8. Padma Bridge Locations (Mawa -> Main Span -> Mid-River Pylons -> Jazira)
+    val padmaBridgeLocations: List<BanglaLocationDef> = listOf(
+        BanglaLocationDef("pb_mawa", "মাওয়া প্রান্ত", "স্বাগতম —", "পদ্মা সেতু সংযোগ সড়ক", LocationStyle.URBAN_COMMERCIAL, 55f, 180f, 0),
+        BanglaLocationDef("pb_main_span", "পদ্মা সেতু", "আপনি এখন", "দেশের গর্ব — বিশাল পদ্মা সেতু", LocationStyle.RIVER_TOWN, 260f, 340f, 1),
+        BanglaLocationDef("pb_pylon", "মাঝনদী পাইলন", "আপনি এখন", "পদ্মা নদীর উপর স্টিল ট্রাস স্প্যান", LocationStyle.SCENIC_LAKE, 630f, 320f, 2),
+        BanglaLocationDef("pb_jazira", "জাজিরা প্রান্ত", "স্বাগতম —", "দক্ষিণবঙ্গ প্রবেশদ্বার", LocationStyle.RURAL_VILLAGE, 980f, 320f, 3)
+    )
+
     fun locationsFor(city: CityType): List<BanglaLocationDef> = when (city) {
         CityType.RAJBARI -> rajbariStations
         CityType.BANGLADESHI_VILLAGE -> villageLocations
@@ -137,6 +145,7 @@ object BanglaLocationCatalog {
         CityType.CHATTOGRAM -> chattogramLocations
         CityType.RANGPUR -> rangpurLocations
         CityType.RANGAMATI -> rangamatiLocations
+        CityType.PADMA_BRIDGE -> padmaBridgeLocations
     }
 
     /**

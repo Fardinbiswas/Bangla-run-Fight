@@ -67,7 +67,8 @@ class AdvancedUpgradeAndMultiplayerTest {
         assertTrue(CityType.entries.contains(CityType.CHATTOGRAM))
         assertTrue(CityType.entries.contains(CityType.RANGPUR))
         assertTrue(CityType.entries.contains(CityType.RANGAMATI))
-        assertEquals(7, CityType.entries.size)
+        assertTrue(CityType.entries.contains(CityType.PADMA_BRIDGE))
+        assertEquals(8, CityType.entries.size)
         assertTrue(ObstacleType.BICYCLE.requiresJump)
         assertTrue(ObstacleType.MOTORCYCLE.requiresJump)
         assertFalse(ObstacleType.TRACTOR.requiresJump)
@@ -549,7 +550,8 @@ class AdvancedUpgradeAndMultiplayerTest {
             CityType.GAZIPUR,
             CityType.CHATTOGRAM,
             CityType.RANGPUR,
-            CityType.RANGAMATI
+            CityType.RANGAMATI,
+            CityType.PADMA_BRIDGE
         )) {
             val mgr = RunEnvironmentManager(city)
             val seen = mutableSetOf<RunEnvironmentKind>()

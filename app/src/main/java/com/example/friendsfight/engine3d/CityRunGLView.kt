@@ -144,6 +144,11 @@ private class CityRunRenderer(
     private val locationBoardTexMap = HashMap<String, Int>()
     private val locationRoute = BanglaLocationCatalog.locationsFor(engine.city)
     private val companionNpcFighter = createNakib(0f)
+    private val aiRunnerTemplateMap: Map<String, Fighter> = getAllPlayableCharacters().associateBy { it.id }
+    // Fixed pooled rain streak offsets (zero GC allocation during RAIN weather!)
+    private val rainOffsetX = FloatArray(56) { ((it * 17) % 100) / 100f * 14f - 7f }
+    private val rainOffsetY = FloatArray(56) { ((it * 31) % 100) / 100f * 9f + 0.5f }
+    private val rainOffsetZ = FloatArray(56) { -((it * 23) % 100) / 100f * 26f + 4f }
 
     fun initContext(ctx: Context) {
         appContext = ctx
@@ -231,9 +236,11 @@ private class CityRunRenderer(
     private val moodHills = EnvMood(0.14f, 0.50f, 0.86f, 0.58f, 0.84f, 0.88f, 1.0f, 0.94f, 0.74f, 1.28f, 1.24f, 1.04f, 0.48f, 0.78f, 0.88f, 0.18f, 0.42f, 0.18f, 0.56f, 0.82f, 0.86f, 0.0048f, 0.78f)
     private val moodGazipur = EnvMood(0.24f, 0.52f, 0.82f, 0.76f, 0.80f, 0.86f, 1.0f, 0.88f, 0.64f, 1.24f, 1.14f, 0.98f, 0.54f, 0.66f, 0.80f, 0.26f, 0.24f, 0.20f, 0.72f, 0.78f, 0.84f, 0.0052f, 0.56f)
     private val moodVillage = EnvMood(0.14f, 0.54f, 0.94f, 0.66f, 0.88f, 0.98f, 1.0f, 0.95f, 0.76f, 1.32f, 1.26f, 1.06f, 0.52f, 0.82f, 0.96f, 0.26f, 0.44f, 0.18f, 0.64f, 0.86f, 0.94f, 0.0040f, 0.72f)
+    private val moodPadma = EnvMood(0.10f, 0.46f, 0.88f, 0.56f, 0.82f, 0.96f, 1.0f, 0.96f, 0.86f, 1.30f, 1.26f, 1.18f, 0.52f, 0.80f, 0.98f, 0.18f, 0.36f, 0.44f, 0.56f, 0.80f, 0.94f, 0.0038f, 0.68f)
     private val tempEntryMood = EnvMood(0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0.004f, 0.7f)
 
     private fun moodForKind(kind: RunEnvironmentKind, city: CityType): EnvMood = when {
+        kind == RunEnvironmentKind.PADMA_DECK || city == CityType.PADMA_BRIDGE -> moodPadma
         kind == RunEnvironmentKind.CITY_ROAD || kind == RunEnvironmentKind.CITY_METRO_TRAIN || kind == RunEnvironmentKind.FLYOVER -> moodDhaka
         kind == RunEnvironmentKind.RAJBARI_TRAIN || kind == RunEnvironmentKind.RAJBARI_ROAD -> moodRajbari
         kind.isRiverZone -> moodRiver
@@ -285,24 +292,34 @@ private class CityRunRenderer(
         blendMoodInto(tempEntryMood, moodForKind(em.previousKind, city), currMood, entryT)
         blendMoodInto(blendedMood, tempEntryMood, moodForKind(em.nextKind, city), exitT * 0.65f)
         val mood = blendedMood
-        val sunWarmR = if (isSuper) (mood.sunR * 1.06f).coerceAtMost(1f) else mood.sunR
-        val sunWarmG = if (isSuper) mood.sunG * 0.96f else mood.sunG
-        val sunWarmB = if (isSuper) mood.sunB * 0.84f else mood.sunB
-        val fogDens = if (isSuper) (mood.fogDensity * 1.28f).coerceAtMost(0.011f) else mood.fogDensity
+        val tod = engine.timeOfDay
+        val wx = engine.weatherKind
+        val zenR = (mood.zenithR * tod.skyMultR * wx.ambientDim).coerceIn(0f, 1f)
+        val zenG = (mood.zenithG * tod.skyMultG * wx.ambientDim).coerceIn(0f, 1f)
+        val zenB = (mood.zenithB * tod.skyMultB * wx.ambientDim).coerceIn(0f, 1f)
+        val horR = (mood.horizonR * tod.skyMultR * wx.ambientDim).coerceIn(0f, 1f)
+        val horG = (mood.horizonG * tod.skyMultG * wx.ambientDim).coerceIn(0f, 1f)
+        val horB = (mood.horizonB * tod.skyMultB * wx.ambientDim).coerceIn(0f, 1f)
+        val sunWarmR = ((if (isSuper) (mood.sunR * 1.06f).coerceAtMost(1f) else mood.sunR) * tod.lightMultR).coerceIn(0f, 1f)
+        val sunWarmG = ((if (isSuper) mood.sunG * 0.96f else mood.sunG) * tod.lightMultG).coerceIn(0f, 1f)
+        val sunWarmB = ((if (isSuper) mood.sunB * 0.84f else mood.sunB) * tod.lightMultB).coerceIn(0f, 1f)
+        val fogDens = ((if (isSuper) (mood.fogDensity * 1.28f).coerceAtMost(0.011f) else mood.fogDensity) * wx.fogMult).coerceAtMost(0.018f)
         val scrollOffset = (engine.distanceMeters * WORLD_UNITS_PER_METER) % 12f
 
-        GLES30.glClearColor(mood.horizonR, mood.horizonG, mood.horizonB, 1f)
+        GLES30.glClearColor(horR, horG, horB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        // Procedural atmospheric sky dome with gradient, glowing sun halo & drifting cumulus clouds
+        // Procedural atmospheric sky dome with gradient, glowing sun/moon halo & drifting clouds
         skyShader?.draw(
-            zenithR = mood.zenithR, zenithG = mood.zenithG, zenithB = mood.zenithB,
-            horizonR = mood.horizonR, horizonG = mood.horizonG, horizonB = mood.horizonB,
+            zenithR = zenR, zenithG = zenG, zenithB = zenB,
+            horizonR = horR, horizonG = horG, horizonB = horB,
             sunR = sunWarmR, sunG = sunWarmG, sunB = sunWarmB,
             sunScreenX = if (city == CityType.DHAKA) 0.74f else 0.68f,
-            sunScreenY = if (isSuper) 0.76f else 0.80f,
-            cloudR = if (isSuper) 1.0f else 0.98f, cloudG = if (isSuper) 0.98f else 0.99f, cloudB = if (isSuper) 0.94f else 1.0f,
-            cloudAmount = if (isSuper) (mood.cloudAmount + 0.12f).coerceAtMost(0.95f) else mood.cloudAmount,
+            sunScreenY = if (isSuper) (tod.sunY - 0.04f) else tod.sunY,
+            cloudR = if (tod.isDark) 0.34f else if (isSuper) 1.0f else 0.98f,
+            cloudG = if (tod.isDark) 0.38f else if (isSuper) 0.98f else 0.99f,
+            cloudB = if (tod.isDark) 0.50f else if (isSuper) 0.94f else 1.0f,
+            cloudAmount = (if (wx != WeatherKind.CLEAR) mood.cloudAmount + 0.22f else mood.cloudAmount).coerceAtMost(0.96f),
             time = elapsedTime,
             aspect = aspectRatio
         )
@@ -388,18 +405,19 @@ private class CityRunRenderer(
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         sh.use()
+        val dimAmb = tod.ambientMult * wx.ambientDim
         sh.setLighting(
             lightDirX = if (city == CityType.DHAKA) -2.4f else 2.8f,
             lightDirY = 6.6f,
             lightDirZ = 3.2f,
-            lightR = if (isSuper) mood.lightR * 1.12f else mood.lightR,
-            lightG = if (isSuper) mood.lightG * 1.06f else mood.lightG,
-            lightB = if (isSuper) mood.lightB * 0.95f else mood.lightB,
-            skyR = mood.skyAmbR, skyG = mood.skyAmbG, skyB = mood.skyAmbB,
-            groundR = mood.gndAmbR, groundG = mood.gndAmbG, groundB = mood.gndAmbB,
+            lightR = (if (isSuper) mood.lightR * 1.12f else mood.lightR) * tod.lightMultR * wx.ambientDim,
+            lightG = (if (isSuper) mood.lightG * 1.06f else mood.lightG) * tod.lightMultG * wx.ambientDim,
+            lightB = (if (isSuper) mood.lightB * 0.95f else mood.lightB) * tod.lightMultB * wx.ambientDim,
+            skyR = mood.skyAmbR * dimAmb, skyG = mood.skyAmbG * dimAmb, skyB = mood.skyAmbB * dimAmb,
+            groundR = mood.gndAmbR * dimAmb, groundG = mood.gndAmbG * dimAmb, groundB = mood.gndAmbB * dimAmb,
             rimR = sunWarmR, rimG = sunWarmG, rimB = sunWarmB,
             camX = smoothCamX, camY = smoothCamY, camZ = camZ,
-            fogR = mood.fogR, fogG = mood.fogG, fogB = mood.fogB,
+            fogR = horR, fogG = horG, fogB = horB,
             fogDensity = fogDens,
             superMode = if (isSuper) 1f else 0f,
             worldScrollZ = scrollOffset
@@ -697,6 +715,38 @@ private class CityRunRenderer(
             )
         }
 
+        // Draw Solo AI Competing Runners on the exact same road (when playing Solo Run!)
+        if (engine.enableSoloAiRivals && missionMode == InteractiveMissionMode.NONE) {
+            val aiRunners = engine.soloAiManager.runners
+            for (i in aiRunners.indices) {
+                val ai = aiRunners[i]
+                val dzWorld = -(ai.distanceMeters - engine.distanceMeters) * 0.82f
+                if (dzWorld in -44f..7f) {
+                    val awx = (ai.lanePos - 1f) * LANE_SPACING
+                    val awy = ai.playerY * 2.2f
+                    val aState = when {
+                        ai.isDucking -> CharacterAnimState.SLIDING
+                        ai.isJumping -> CharacterAnimState.JUMPING
+                        else -> CharacterAnimState.RUNNING
+                    }
+                    val aPose = runnerAnimator.updateAndEvaluate(
+                        state = aState,
+                        dt = 0f,
+                        animTime = elapsedTime + i * 0.45f,
+                        isCombatStance = false,
+                        isFardin = ai.characterId == "fardin"
+                    )
+                    val tmpl = aiRunnerTemplateMap[ai.characterId] ?: companionNpcFighter
+                    hr.drawCharacter(sh, stack, vpMatrix, tmpl, aPose, awx, awy, dzWorld, 180f, 0.95f, animTime = elapsedTime)
+                }
+            }
+        }
+
+        // Draw Bangladesh Police Patrol Cruiser during active Police Chase events!
+        if (engine.policeChase.active && missionMode == InteractiveMissionMode.NONE) {
+            pr.drawPoliceChaseCar(sh, stack, vpMatrix, playerWorldX * 0.72f, engine.policeChase.policeWorldZ.coerceAtLeast(3.1f), elapsedTime)
+        }
+
         // Draw Friends Play Remote Rival Runners on the exact same road
         val rivals = remoteRunners
         for (i in rivals.indices) {
@@ -740,6 +790,21 @@ private class CityRunRenderer(
                 val ps = 0.14f * pt.life
                 stack.scale(ps, ps, ps)
                 sphere?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+        }
+
+        // Lightweight pooled 3D Rain Streaks (zero GC!) when WeatherKind.RAIN is active
+        if (wx == WeatherKind.RAIN) {
+            sh.setMaterial(0.80f, 0.90f, 1.0f, a = 0.46f, roughness = 0.1f, emissiveR = 0.2f, emissiveG = 0.26f, emissiveB = 0.35f)
+            for (ri in rainOffsetX.indices) {
+                val ry = ((rainOffsetY[ri] - elapsedTime * 16.5f) % 9.5f + 9.5f) % 9.5f
+                val rx = playerWorldX * 0.4f + rainOffsetX[ri]
+                val rz = rainOffsetZ[ri]
+                stack.push()
+                stack.translate(rx, ry, rz)
+                stack.scale(0.025f, 0.75f, 0.025f)
+                cube?.draw(sh, stack, vpMatrix)
                 stack.pop()
             }
         }
@@ -934,6 +999,9 @@ private class CityRunRenderer(
                 segKind == RunEnvironmentKind.FLYOVER -> {
                     pr.drawFlyoverSegmentDecor(sh, stack, vpMatrix, segZ, ROAD_WIDTH, segIdx, elapsedTime)
                 }
+                segKind == RunEnvironmentKind.PADMA_DECK -> {
+                    pr.drawPadmaBridgeSegment(sh, stack, vpMatrix, segZ, ROAD_WIDTH, segIdx, elapsedTime)
+                }
                 segKind.isRiverZone -> {
                     // Continuous bridge parapet railings & stone piers over shimmering water
                     sh.setMaterial(0.86f, 0.88f, 0.90f, roughness = 0.72f, textureId = concreteTex)
@@ -1077,6 +1145,16 @@ private class CityRunRenderer(
                     val mh = 12f + (abs(i * 3) % 3) * 5.0f
                     stack.push(); stack.translate(i * 14f, mh * 0.36f, -86f); stack.scale(24f, mh, 14f); sphere?.draw(sh, stack, vpMatrix); stack.pop()
                 }
+            }
+            CityType.PADMA_BRIDGE -> {
+                // Distant Padma horizon embankment & grand silhouette pylons
+                sh.setMaterial(0.14f, 0.40f, 0.32f, roughness = 0.92f)
+                drawBox(sh, -38f, 1.4f, -92f, 44f, 3.2f, 12f)
+                drawBox(sh, 38f, 1.4f, -92f, 44f, 3.2f, 12f)
+                sh.setMaterial(0.84f, 0.88f, 0.92f, roughness = 0.55f)
+                drawBox(sh, -4.4f, 10f, -88f, 1.2f, 20f, 1.4f)
+                drawBox(sh, 4.4f, 10f, -88f, 1.2f, 20f, 1.4f)
+                drawBox(sh, 0f, 17f, -88f, 10.5f, 1.1f, 1.2f)
             }
         }
     }

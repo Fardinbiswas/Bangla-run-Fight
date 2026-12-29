@@ -729,6 +729,158 @@ class WorldProps3DRenderer(private val textures: TextureManager) {
                 val sideSign = if (worldX < 0f) -1f else 1f
                 drawHillSideProp(shader, stack, vpMatrix, sideSign * 0.8f, 0f, index, animTime)
             }
+            CityType.PADMA_BRIDGE -> {
+                // Iconic Padma Bridge side lamp & truss accents when on connecting spans
+                val sideSign = if (worldX < 0f) -1f else 1f
+                shader.setMaterial(0.76f, 0.80f, 0.84f, roughness = 0.45f, metallic = 0.6f)
+                drawBoxPart(shader, stack, vpMatrix, sideSign * 0.4f, 2.2f, 0f, 0.14f, 4.4f, 0.14f)
+                drawBoxPart(shader, stack, vpMatrix, sideSign * 0.1f, 4.35f, 0f, 0.8f, 0.10f, 0.10f)
+                shader.setMaterial(1.0f, 0.96f, 0.80f, roughness = 0.15f, emissiveR = 0.9f, emissiveG = 0.85f, emissiveB = 0.55f)
+                drawBoxPart(shader, stack, vpMatrix, -sideSign * 0.25f, 4.28f, 0f, 0.30f, 0.10f, 0.22f)
+            }
+        }
+        stack.pop()
+    }
+
+    /**
+     * Renders an iconic Padma Bridge cable-stayed steel truss segment with towering
+     * concrete pylons, diagonal stay cables, double-deck trusses, highway lamps & river piers.
+     */
+    fun drawPadmaBridgeSegment(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        segZ: Float,
+        roadWidth: Float,
+        segIdx: Int,
+        animTime: Float
+    ) {
+        val halfW = roadWidth * 0.5f
+        // Continuous steel-concrete lower deck girder + piers into Padma water
+        shader.setMaterial(0.68f, 0.72f, 0.76f, roughness = 0.64f, metallic = 0.45f, textureId = texConcrete)
+        drawBoxPart(shader, stack, vpMatrix, 0f, -0.45f, segZ, roadWidth + 1.1f, 0.82f, 12.2f)
+        // Side safety barriers + steel guard rails
+        shader.setMaterial(0.84f, 0.86f, 0.90f, roughness = 0.55f, textureId = texConcrete)
+        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.24f, 0.52f, segZ, 0.34f, 1.04f, 12.1f)
+        drawBoxPart(shader, stack, vpMatrix, halfW + 0.24f, 0.52f, segZ, 0.34f, 1.04f, 12.1f)
+
+        // Signature gray-silver diagonal steel Warren trusses along both flanks
+        shader.setMaterial(0.46f, 0.52f, 0.58f, roughness = 0.38f, metallic = 0.72f)
+        drawBoxPart(shader, stack, vpMatrix, -halfW - 0.38f, 2.75f, segZ, 0.22f, 0.24f, 12.2f)
+        drawBoxPart(shader, stack, vpMatrix, halfW + 0.38f, 2.75f, segZ, 0.22f, 0.24f, 12.2f)
+        for (off in floatArrayOf(-4f, 0f, 4f)) {
+            for (side in floatArrayOf(-1f, 1f)) {
+                val px = side * (halfW + 0.38f)
+                stack.push()
+                stack.translate(px, 1.72f, segZ + off)
+                stack.rotate(28f, 1f, 0f, 0f)
+                drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.16f, 2.35f, 0.16f)
+                stack.pop()
+                stack.push()
+                stack.translate(px, 1.72f, segZ + off + 2f)
+                stack.rotate(-28f, 1f, 0f, 0f)
+                drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.16f, 2.35f, 0.16f)
+                stack.pop()
+            }
+        }
+
+        // Towering Padma Bridge twin pylon + overhead crossbeam + crisp white stay cables every 3rd segment!
+        if (segIdx % 3 == 0) {
+            shader.setMaterial(0.84f, 0.86f, 0.88f, roughness = 0.58f, textureId = texConcrete)
+            for (side in floatArrayOf(-1f, 1f)) {
+                val px = side * (halfW + 0.72f)
+                // Tapered concrete pylon leg rising high above deck & descending into Padma river
+                drawBoxPart(shader, stack, vpMatrix, px, 4.4f, segZ, 0.72f, 11.8f, 0.95f)
+                drawBoxPart(shader, stack, vpMatrix, px, -1.6f, segZ, 1.05f, 2.8f, 1.45f)
+            }
+            // High portal cross-beam joining the twin pylons (leaves sky clear above road!)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 9.2f, segZ, roadWidth + 2.0f, 0.78f, 0.86f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 7.2f, segZ, roadWidth + 1.8f, 0.36f, 0.54f)
+            // Subtle Bangladesh green-and-red bridge pride strip on portal crossbeam
+            shader.setMaterial(0.0f, 0.42f, 0.28f, roughness = 0.4f)
+            drawBoxPart(shader, stack, vpMatrix, 0f, 9.2f, segZ + 0.46f, 2.6f, 0.44f, 0.08f)
+            shader.setMaterial(0.92f, 0.16f, 0.22f, roughness = 0.4f)
+            stack.push(); stack.translate(0f, 9.2f, segZ + 0.52f); stack.scale(0.32f, 0.32f, 0.08f); sphere.draw(shader, stack, vpMatrix); stack.pop()
+
+            // Stay cables fanning diagonally forward & backward from both pylon tops
+            shader.setMaterial(0.94f, 0.96f, 0.98f, roughness = 0.28f, metallic = 0.55f)
+            for (side in floatArrayOf(-1f, 1f)) {
+                val px = side * (halfW + 0.56f)
+                for (spanDir in floatArrayOf(-1f, 1f)) {
+                    for (ci in 1..3) {
+                        val reach = ci * 3.4f
+                        val len = kotlin.math.sqrt(reach * reach + 7.2f * 7.2f)
+                        val tiltDeg = Math.toDegrees(kotlin.math.atan2(reach.toDouble(), 7.2)).toFloat() * spanDir
+                        stack.push()
+                        stack.translate(px, 5.4f, segZ + spanDir * reach * 0.5f)
+                        stack.rotate(tiltDeg, 1f, 0f, 0f)
+                        drawBoxPart(shader, stack, vpMatrix, 0f, 0f, 0f, 0.06f, len, 0.06f)
+                        stack.pop()
+                    }
+                }
+            }
+        }
+
+        // Highway LED lamps glowing warm along bridge edges
+        if (segIdx % 2 == 0) {
+            val pulse = 0.85f + 0.15f * sin(animTime * 2f + segIdx)
+            for (side in floatArrayOf(-1f, 1f)) {
+                val lx = side * (halfW + 0.32f)
+                shader.setMaterial(0.55f, 0.60f, 0.66f, roughness = 0.35f, metallic = 0.78f)
+                drawBoxPart(shader, stack, vpMatrix, lx, 3.8f, segZ, 0.10f, 2.2f, 0.10f)
+                shader.setMaterial(1.0f, 0.94f, 0.76f, roughness = 0.1f, emissiveR = pulse, emissiveG = 0.86f * pulse, emissiveB = 0.45f)
+                drawBoxPart(shader, stack, vpMatrix, lx - side * 0.35f, 4.82f, segZ, 0.40f, 0.10f, 0.22f)
+            }
+        }
+    }
+
+    /**
+     * Renders a Bangladesh Police chase patrol cruiser with flashing red/blue rooftop lightbar.
+     */
+    fun drawPoliceChaseCar(
+        shader: LitShaderProgram,
+        stack: MatrixStack,
+        vpMatrix: FloatArray,
+        worldX: Float,
+        worldZ: Float,
+        animTime: Float
+    ) {
+        stack.push()
+        stack.translate(worldX, 0f, worldZ)
+        // Shadow footprint
+        shader.setMaterial(0.02f, 0.02f, 0.03f, a = 0.42f, roughness = 1f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.02f, 0f, 1.85f, 0.02f, 3.8f)
+        // Navy-blue lower body & white police roof/stripe
+        shader.setMaterial(0.08f, 0.18f, 0.46f, roughness = 0.34f, metallic = 0.55f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.52f, 0f, 1.62f, 0.56f, 3.4f)
+        shader.setMaterial(0.95f, 0.97f, 1.0f, roughness = 0.28f, metallic = 0.35f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.98f, 0.15f, 1.46f, 0.48f, 1.85f)
+        // Windshield
+        shader.setMaterial(0.10f, 0.18f, 0.28f, roughness = 0.08f, metallic = 0.85f)
+        drawBoxPart(shader, stack, vpMatrix, 0f, 0.98f, -0.78f, 1.36f, 0.40f, 0.08f)
+        // Flashing red/blue siren beacon lightbar!
+        val flash = (animTime * 8f).toInt() % 2 == 0
+        shader.setMaterial(
+            1.0f, 0.10f, 0.12f, roughness = 0.1f,
+            emissiveR = if (flash) 1.0f else 0.2f, emissiveG = 0.05f, emissiveB = 0.05f
+        )
+        drawBoxPart(shader, stack, vpMatrix, -0.34f, 1.30f, 0.15f, 0.52f, 0.16f, 0.28f)
+        shader.setMaterial(
+            0.12f, 0.42f, 1.0f, roughness = 0.1f,
+            emissiveR = 0.05f, emissiveG = 0.25f, emissiveB = if (!flash) 1.0f else 0.2f
+        )
+        drawBoxPart(shader, stack, vpMatrix, 0.34f, 1.30f, 0.15f, 0.52f, 0.16f, 0.28f)
+        // Headlights beaming toward runner
+        shader.setMaterial(1.0f, 0.98f, 0.84f, roughness = 0.1f, emissiveR = 0.95f, emissiveG = 0.9f, emissiveB = 0.65f)
+        drawBoxPart(shader, stack, vpMatrix, -0.52f, 0.54f, -1.72f, 0.32f, 0.18f, 0.06f)
+        drawBoxPart(shader, stack, vpMatrix, 0.52f, 0.54f, -1.72f, 0.32f, 0.18f, 0.06f)
+        // Four spinning tyres
+        shader.setMaterial(0.08f, 0.08f, 0.10f, roughness = 0.88f)
+        for (wx in floatArrayOf(-0.82f, 0.82f)) {
+            for (wz in floatArrayOf(-1.05f, 1.05f)) {
+                stack.push(); stack.translate(wx, 0.28f, wz); stack.rotate(90f, 0f, 0f, 1f); stack.scale(0.56f, 0.22f, 0.56f)
+                wheel.draw(shader, stack, vpMatrix); stack.pop()
+            }
         }
         stack.pop()
     }

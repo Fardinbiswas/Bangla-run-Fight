@@ -48,10 +48,25 @@ fun FriendsRunRaceScreen(
         val id = statsRepo.getSelectedCharacterId()
         allChars.find { it.id == id } ?: createRiya(0f)
     }
-    val engine = remember(initialSnapshot.sessionId) { CityRunEngine(initialSnapshot.city, localChar, context) }
-    val swipePx = with(LocalDensity.current) { 24.dp.toPx() }
     val snap = mpManager.currentSnapshot ?: initialSnapshot
-    var rewardClaimed by remember { mutableStateOf(false) }
+    val engine = remember(snap.sessionId) {
+        CityRunEngine(
+            city = snap.city,
+            character = localChar,
+            context = context,
+            enableSoloAiRivals = false,
+            worldSeed = snap.worldSeed
+        )
+    }
+    val swipePx = with(LocalDensity.current) { 24.dp.toPx() }
+    var rewardClaimed by remember(snap.sessionId) { mutableStateOf(false) }
+
+    // Sync weather & time-of-day from host snapshot (zero GC!)
+    LaunchedEffect(snap.weatherName, snap.timeOfDayName) {
+        if (!mpManager.isHost) {
+            engine.applyMultiplayerWeather(snap.timeOfDayName, snap.weatherName)
+        }
+    }
 
     LaunchedEffect(engine) {
         var lastRemoteSfxAt = 0L
@@ -69,12 +84,18 @@ fun FriendsRunRaceScreen(
         engine.startRun()
         var lastNs = 0L
         var syncAccum = 0f
+        var wxAccum = 0f
         while (true) {
             withFrameNanos { ns ->
                 if (lastNs != 0L) {
                     val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     engine.updateGame(dt)
                     syncAccum += dt
+                    wxAccum += dt
+                    if (mpManager.isHost && wxAccum >= 4.0f) {
+                        wxAccum = 0f
+                        mpManager.hostPublishWeather(engine.timeOfDay.name, engine.weatherKind.name)
+                    }
                     if (syncAccum >= 0.08f) {
                         syncAccum = 0f
                         mpManager.publishLocalRaceState(
@@ -161,8 +182,13 @@ fun FriendsRunRaceScreen(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = RoundedCornerShape(10.dp), color = Color.Black.copy(alpha = 0.78f), border = BorderStroke(1.dp, Color(0xFFFFD700))) {
+                    val distLabel = if (snap.runMatchType == RunMatchType.CLASSIC_RACE) {
+                        "${engine.distanceMeters.toInt()}/${MultiplayerConstants.RACE_TARGET_METERS.toInt()}m"
+                    } else {
+                        "${engine.distanceMeters.toInt()}m"
+                    }
                     Text(
-                        text = "${snap.city.cityName} RACE • ${engine.distanceMeters.toInt()}/${MultiplayerConstants.RACE_TARGET_METERS.toInt()}m",
+                        text = "${snap.city.cityName} • ${snap.runMatchType.displayName} • $distLabel",
                         color = Color(0xFFFFD700), fontWeight = FontWeight.ExtraBold,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -199,8 +225,18 @@ fun FriendsRunRaceScreen(
                     Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(snap.winnerLabel.ifEmpty { "RACE FINISHED!" }, color = Color(0xFFFFD700), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                         Text("Reward: +${snap.rewardCoins} coins (saved safely)", color = Color(0xFF69F0AE))
-                        Button(onClick = { mpManager.leaveRoom(); onExitToMenu() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))) {
-                            Text("BACK TO MENU", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (mpManager.isHost) {
+                                Button(
+                                    onClick = { mpManager.rematchMatch() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                                ) {
+                                    Text("REMATCH", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Button(onClick = { mpManager.leaveRoom(); onExitToMenu() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))) {
+                                Text("BACK TO MENU", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -223,13 +259,15 @@ fun FriendsMultiCombatScreen(
     val statsRepo = remember { PlayerStatsRepository(context) }
     val audio = remember { AudioManager(context) }
     val snap = mpManager.currentSnapshot ?: initialSnapshot
-    val hostEngine = remember(initialSnapshot.sessionId) {
-        if (mpManager.isHost) MultiplayerCombatEngine(initialSnapshot.mode, initialSnapshot.arena, initialSnapshot.players) else null
+    val hostEngine = remember(snap.sessionId) {
+        if (mpManager.isHost) {
+            MultiplayerCombatEngine(snap.mode, snap.arena, snap.players, snap.fightMatchType)
+        } else null
     }
     var holdLeft by remember { mutableStateOf(false) }
     var holdRight by remember { mutableStateOf(false) }
     var holdBlock by remember { mutableStateOf(false) }
-    var rewardClaimed by remember { mutableStateOf(false) }
+    var rewardClaimed by remember(snap.sessionId) { mutableStateOf(false) }
 
     // Start battle BGM + arena ambience on BOTH host and client devices (switches to BOSS_FIGHT on Wave 3)
     LaunchedEffect(snap.coopWave, snap.mode, snap.arena) {
@@ -328,7 +366,11 @@ fun FriendsMultiCombatScreen(
         // Top Player Health Bars + Shared Boss Bar
         Column(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).zIndex(20f).systemBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                val label = if (snap.mode == MultiplayerMode.COOP_BATTLE) "CO-OP WAVE ${snap.coopWave}/3 • ${snap.arena.displayName}" else "FRIENDS FIGHT • ${snap.arena.displayName}"
+                val label = when {
+                    snap.mode == MultiplayerMode.COOP_BATTLE -> "CO-OP WAVE ${snap.coopWave}/3 • ${snap.arena.displayName}"
+                    snap.fightMatchType.isTeamBased -> "${snap.fightMatchType.displayName} TEAM • ${snap.arena.displayName}"
+                    else -> "${snap.fightMatchType.displayName} • ${snap.arena.displayName}"
+                }
                 Surface(shape = RoundedCornerShape(10.dp), color = Color.Black.copy(alpha = 0.72f), border = BorderStroke(1.dp, Color(0xFFFFD700))) {
                     Text("$label • ${snap.roundTimer}s", color = Color(0xFFFFD700), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                 }
@@ -340,10 +382,17 @@ fun FriendsMultiCombatScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 snap.combatStates.filter { !it.isAi }.forEach { f ->
                     val frac = (f.hp / f.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val teamTag = if (snap.fightMatchType.isTeamBased) if (f.teamId == 0) "[A] " else "[B] " else ""
+                    val barCol = when {
+                        frac < 0.25f -> Color(0xFFD32F2F)
+                        snap.fightMatchType.isTeamBased && f.teamId == 1 -> Color(0xFFE53935)
+                        snap.fightMatchType.isTeamBased -> Color(0xFF1E88E5)
+                        else -> Color(0xFF2E7D32)
+                    }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${f.name} ${f.hp.toInt()}/${f.maxHp.toInt()}", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("$teamTag${f.name} ${f.hp.toInt()}/${f.maxHp.toInt()}", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                         Box(modifier = Modifier.fillMaxWidth().height(12.dp).background(Color(0xFFFFD600), RoundedCornerShape(6.dp))) {
-                            Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(frac).background(if (frac < 0.25f) Color(0xFFD32F2F) else Color(0xFF2E7D32), RoundedCornerShape(6.dp)))
+                            Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(frac).background(barCol, RoundedCornerShape(6.dp)))
                         }
                     }
                 }
@@ -400,8 +449,21 @@ fun FriendsMultiCombatScreen(
                     Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(snap.winnerLabel.ifEmpty { "MATCH OVER" }, color = Color(0xFFFFD700), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                         Text("Reward: +${snap.rewardCoins} coins (saved safely)", color = Color(0xFF69F0AE))
-                        Button(onClick = { mpManager.leaveRoom(); onExitToMenu() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))) {
-                            Text("BACK TO MENU", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (mpManager.isHost) {
+                                Button(
+                                    onClick = {
+                                        val eng = MultiplayerCombatEngine(snap.mode, snap.arena, snap.players, snap.fightMatchType)
+                                        mpManager.rematchMatch(eng.exportNetStates())
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                                ) {
+                                    Text("REMATCH", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Button(onClick = { mpManager.leaveRoom(); onExitToMenu() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))) {
+                                Text("BACK TO MENU", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

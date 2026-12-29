@@ -33,7 +33,7 @@ sealed class AppScreen {
     object MainMenu : AppScreen()
     object CampaignMap : AppScreen()
     object CharacterSelect : AppScreen()
-    object CitySelect : AppScreen()
+    data class CitySelect(val initialTab: Int = 0) : AppScreen()
     data class CityRunCharacterSelect(val city: CityType, val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE) : AppScreen()
     data class CityRun(val city: CityType, val character: Fighter, val specialChallenge: SpecialChallengeType = SpecialChallengeType.NONE) : AppScreen()
     data class Shop(val initialTab: Int = 0) : AppScreen()
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.CampaignMap -> AppScreen.MainMenu
                         is AppScreen.CharacterSelect -> AppScreen.MainMenu
                         is AppScreen.CitySelect -> AppScreen.MainMenu
-                        is AppScreen.CityRunCharacterSelect -> AppScreen.CitySelect
+                        is AppScreen.CityRunCharacterSelect -> AppScreen.CitySelect()
                         is AppScreen.CityRun -> AppScreen.MainMenu
                         is AppScreen.Shop -> AppScreen.MainMenu
                         is AppScreen.Customization -> AppScreen.MainMenu
@@ -156,13 +156,14 @@ class MainActivity : ComponentActivity() {
                     }
                     is AppScreen.MainMenu -> {
                         MainMenuScreen(
-                            onStartCityRun = { currentScreen = AppScreen.CitySelect },
+                            onStartCityRun = { currentScreen = AppScreen.CitySelect(0) },
                             onPlayCampaign = { currentScreen = AppScreen.CampaignMap },
                             onQuickFight = { currentScreen = AppScreen.CharacterSelect },
                             onOpenCharacterSelect = { currentScreen = AppScreen.CharacterSelect },
                             onOpenShop = { currentScreen = AppScreen.Shop(0) },
                             onOpenWeaponShop = { currentScreen = AppScreen.Shop(1) },
                             onOpenCustomization = { currentScreen = AppScreen.Customization },
+                            onOpenMissions = { currentScreen = AppScreen.CitySelect(1) },
                             onOpenSettings = { currentScreen = AppScreen.Settings },
                             onOpenFriendsPlay = { mpManager.stopAll(); currentScreen = AppScreen.FriendsPlay },
                             onOpenChess = { mpManager.stopAll(); currentScreen = AppScreen.Chess },
@@ -181,6 +182,7 @@ class MainActivity : ComponentActivity() {
                     }
                     is AppScreen.CitySelect -> {
                         CitySelectScreen(
+                            initialTab = screen.initialTab,
                             onSelectCity = { city, challenge ->
                                 currentScreen = AppScreen.CityRunCharacterSelect(city, challenge)
                             },
@@ -193,7 +195,7 @@ class MainActivity : ComponentActivity() {
                             onSelectCharacter = { character ->
                                 currentScreen = AppScreen.CityRun(screen.city, character, screen.specialChallenge)
                             },
-                            onBack = { currentScreen = AppScreen.CitySelect }
+                            onBack = { currentScreen = AppScreen.CitySelect() }
                         )
                     }
                     is AppScreen.CityRun -> {
@@ -202,7 +204,7 @@ class MainActivity : ComponentActivity() {
                             character = screen.character,
                             specialChallenge = screen.specialChallenge,
                             onBackToMenu = { currentScreen = AppScreen.MainMenu },
-                            onChangeCity = { currentScreen = AppScreen.CitySelect }
+                            onChangeCity = { currentScreen = AppScreen.CitySelect() }
                         )
                     }
                     is AppScreen.CampaignMap -> {

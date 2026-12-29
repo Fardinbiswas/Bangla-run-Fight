@@ -29,7 +29,10 @@ enum class RunEnvironmentKind(
 
     // Gazipur
     INDUSTRIAL_ROAD("GAZIPUR HIGHWAY", isTrainZone = false, isRiverZone = false, isElevated = false),
-    INDUSTRIAL_BRIDGE("INDUSTRIAL BRIDGE", isTrainZone = false, isRiverZone = true, isElevated = true)
+    INDUSTRIAL_BRIDGE("INDUSTRIAL BRIDGE", isTrainZone = false, isRiverZone = true, isElevated = true),
+
+    // Padma Bridge (iconic cable-stayed steel truss bridge over the mighty Padma river)
+    PADMA_DECK("PADMA BRIDGE", isTrainZone = false, isRiverZone = true, isElevated = true)
 }
 
 data class EnvironmentSectionSpec(
@@ -117,6 +120,12 @@ class RunEnvironmentManager(
                 RunEnvironmentKind.HILLS,
                 RunEnvironmentKind.VILLAGE_ROAD
             )
+            CityType.PADMA_BRIDGE -> listOf(
+                RunEnvironmentKind.PADMA_DECK,
+                RunEnvironmentKind.URBAN_BRIDGE,
+                RunEnvironmentKind.PADMA_DECK,
+                RunEnvironmentKind.RIVER
+            )
         }
 
         private fun baseLengthFor(kind: RunEnvironmentKind, cycleIndex: Int): Float {
@@ -133,6 +142,7 @@ class RunEnvironmentManager(
                 RunEnvironmentKind.RAJBARI_TRAIN -> 138f + (cycleIndex % 3) * 18f
                 RunEnvironmentKind.INDUSTRIAL_ROAD -> 120f + jitter
                 RunEnvironmentKind.INDUSTRIAL_BRIDGE -> 84f + (cycleIndex % 2) * 14f
+                RunEnvironmentKind.PADMA_DECK -> 165f + (cycleIndex % 2) * 25f
             }.coerceAtLeast(72f)
         }
     }

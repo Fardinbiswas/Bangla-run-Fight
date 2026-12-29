@@ -7,9 +7,24 @@ import java.net.NetworkInterface
 import java.util.UUID
 
 enum class MultiplayerMode(val displayName: String, val subtitle: String) {
-    RUN_RACE("RUN RACE", "2–4 friends race on Dhaka, Rajbari, Gazipur & Village"),
-    FRIENDS_FIGHT("FRIENDS FIGHT", "2P duel or 3–4P free-for-all in existing arenas"),
+    RUN_RACE("RUN RACE", "2–4 friends race on Dhaka, Padma Bridge, Rajbari & Village"),
+    FRIENDS_FIGHT("FRIENDS FIGHT", "1v1, 1v2, 2v2 or 4P free-for-all in existing arenas"),
     COOP_BATTLE("TEAM UP VS ENEMIES", "Co-op against AI humans, aliens, creatures & bosses")
+}
+
+enum class RunMatchType(val displayName: String, val subtitle: String) {
+    CLASSIC_RACE("Classic Race", "First to 1500m wins"),
+    ENDLESS_RACE("Endless Race", "Run furthest before crashing"),
+    SURVIVAL("Survival", "Last runner standing wins"),
+    TEAM_RUN("Team Run", "2v2 combined distance & coins")
+}
+
+enum class FightMatchType(val displayName: String, val subtitle: String, val isTeamBased: Boolean) {
+    PVP_1V1("1v1", "Classic duel", false),
+    ONE_V_TWO("1v2", "One vs Two team battle", true),
+    TWO_V_TWO("2v2", "Two vs Two squad battle", true),
+    FREE_FOR_ALL("Free For All", "Every fighter for themselves", false),
+    COOP_BATTLE("Co-op", "Squad vs AI waves & Boss", true)
 }
 
 enum class ConnectionStatus {
@@ -46,7 +61,8 @@ data class LobbyPlayer(
     val weaponLevel: Int = 0,
     val isHost: Boolean = false,
     val isReady: Boolean = false,
-    val isConnected: Boolean = true
+    val isConnected: Boolean = true,
+    val teamId: Int = 0
 )
 
 data class RacePlayerNetState(
@@ -84,7 +100,8 @@ data class CombatFighterNetState(
     val archetypeName: String = "STREET_FIGHTER",
     val primaryColorArgb: Int = 0xFF1976D2.toInt(),
     val secondaryColorArgb: Int = 0xFF212121.toInt(),
-    val accentColorArgb: Int = 0xFFFFD700.toInt()
+    val accentColorArgb: Int = 0xFFFFD700.toInt(),
+    val teamId: Int = 0
 )
 
 data class RoomSnapshot(
@@ -103,7 +120,14 @@ data class RoomSnapshot(
     val rewardCoins: Int = 0,
     val players: List<LobbyPlayer> = emptyList(),
     val raceStates: List<RacePlayerNetState> = emptyList(),
-    val combatStates: List<CombatFighterNetState> = emptyList()
+    val combatStates: List<CombatFighterNetState> = emptyList(),
+    val runMatchType: RunMatchType = RunMatchType.CLASSIC_RACE,
+    val fightMatchType: FightMatchType = FightMatchType.FREE_FOR_ALL,
+    val worldSeed: Long = 0L,
+    val countdownSec: Int = 0,
+    val weatherName: String = "CLEAR",
+    val timeOfDayName: String = "DAY",
+    val rematchCount: Int = 0
 )
 
 object MultiplayerConstants {
@@ -259,7 +283,8 @@ object WireCodec {
         esc(pl.weaponId ?: ""), pl.weaponLevel.toString(),
         if (pl.isHost) "1" else "0",
         if (pl.isReady) "1" else "0",
-        if (pl.isConnected) "1" else "0"
+        if (pl.isConnected) "1" else "0",
+        pl.teamId.toString()
     ).joinToString(",")
 
     fun decodePlayer(s: String): LobbyPlayer? {
@@ -275,7 +300,8 @@ object WireCodec {
                 weaponLevel = f[4].toInt(),
                 isHost = f[5] == "1",
                 isReady = f[6] == "1",
-                isConnected = f[7] == "1"
+                isConnected = f[7] == "1",
+                teamId = f.getOrNull(8)?.toIntOrNull() ?: 0
             )
         } catch (_: Exception) {
             null
@@ -314,7 +340,8 @@ object WireCodec {
         "%.1f".format(java.util.Locale.US, c.energy), "%.1f".format(java.util.Locale.US, c.maxEnergy),
         c.stateName, if (c.facingRight) "1" else "0", c.actionTimer.toString(),
         if (c.alive) "1" else "0", c.speciesName, c.archetypeName,
-        c.primaryColorArgb.toString(), c.secondaryColorArgb.toString(), c.accentColorArgb.toString()
+        c.primaryColorArgb.toString(), c.secondaryColorArgb.toString(), c.accentColorArgb.toString(),
+        c.teamId.toString()
     ).joinToString(",")
 
     fun decodeCombatState(s: String): CombatFighterNetState? {
@@ -330,7 +357,8 @@ object WireCodec {
                 energy = f[11].toFloat(), maxEnergy = f[12].toFloat(),
                 stateName = f[13], facingRight = f[14] == "1", actionTimer = f[15].toInt(),
                 alive = f[16] == "1", speciesName = f[17], archetypeName = f[18],
-                primaryColorArgb = f[19].toInt(), secondaryColorArgb = f[20].toInt(), accentColorArgb = f[21].toInt()
+                primaryColorArgb = f[19].toInt(), secondaryColorArgb = f[20].toInt(), accentColorArgb = f[21].toInt(),
+                teamId = f.getOrNull(22)?.toIntOrNull() ?: 0
             )
         } catch (_: Exception) { null }
     }
@@ -356,7 +384,14 @@ object WireCodec {
             snap.rewardCoins.toString(),
             playersStr,
             raceStr,
-            combatStr
+            combatStr,
+            snap.runMatchType.name,
+            snap.fightMatchType.name,
+            snap.worldSeed.toString(),
+            snap.countdownSec.toString(),
+            esc(snap.weatherName),
+            esc(snap.timeOfDayName),
+            snap.rematchCount.toString()
         ).joinToString("|")
     }
 
@@ -364,14 +399,18 @@ object WireCodec {
         val p = line.trim().split('|')
         if (p.size < 17 || p[0] != "SNAP") return null
         return try {
+            val mode = MultiplayerMode.valueOf(p[4])
             val players = if (p[14].isEmpty()) emptyList() else p[14].split(';').mapNotNull { decodePlayer(it) }
             val races = if (p[15].isEmpty()) emptyList() else p[15].split(';').mapNotNull { decodeRaceState(it) }
             val combats = if (p[16].isEmpty()) emptyList() else p[16].split(';').mapNotNull { decodeCombatState(it) }
+            val runType = p.getOrNull(17)?.let { runCatching { RunMatchType.valueOf(it) }.getOrNull() } ?: RunMatchType.CLASSIC_RACE
+            val defaultFight = if (mode == MultiplayerMode.COOP_BATTLE) FightMatchType.COOP_BATTLE else FightMatchType.FREE_FOR_ALL
+            val fightType = p.getOrNull(18)?.let { runCatching { FightMatchType.valueOf(it) }.getOrNull() } ?: defaultFight
             RoomSnapshot(
                 sessionId = unesc(p[1]),
                 roomCode = unesc(p[2]),
                 hostName = unesc(p[3]),
-                mode = MultiplayerMode.valueOf(p[4]),
+                mode = mode,
                 city = CityType.valueOf(p[5]),
                 arena = ArenaTheme.valueOf(p[6]),
                 matchStarted = p[7] == "1",
@@ -383,7 +422,14 @@ object WireCodec {
                 rewardCoins = p[13].toInt(),
                 players = players,
                 raceStates = races,
-                combatStates = combats
+                combatStates = combats,
+                runMatchType = runType,
+                fightMatchType = fightType,
+                worldSeed = p.getOrNull(19)?.toLongOrNull() ?: 0L,
+                countdownSec = p.getOrNull(20)?.toIntOrNull() ?: 0,
+                weatherName = p.getOrNull(21)?.let { unesc(it) }?.ifEmpty { "CLEAR" } ?: "CLEAR",
+                timeOfDayName = p.getOrNull(22)?.let { unesc(it) }?.ifEmpty { "DAY" } ?: "DAY",
+                rematchCount = p.getOrNull(23)?.toIntOrNull() ?: 0
             )
         } catch (_: Exception) {
             null
