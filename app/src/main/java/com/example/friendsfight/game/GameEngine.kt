@@ -138,6 +138,16 @@ class GameEngine(
     var screenShakeAmount by mutableFloatStateOf(0f)
     var playerComboCount by mutableIntStateOf(0)
     var bossPhase by mutableIntStateOf(1)
+    @Volatile var hitstopTimer: Float = 0f
+    @Volatile var cameraZoomPulse: Float = 0f
+    @Volatile var impactRingTimer: Float = 0f
+    @Volatile var impactRingWorldX: Float = 0f
+    @Volatile var impactRingColorRgb: Int = 0xFFFFD700.toInt()
+    val playerCounterReady: Boolean get() = playerCounterWindowTimer > 0f
+    val playerBalanceRatio: Float get() = (playerBalance / 100f).coerceIn(0f, 1f)
+    val opponentBalanceRatio: Float get() = (opponentBalance / 100f).coerceIn(0f, 1f)
+    val playerStaminaRatio: Float get() = (playerStamina / 100f).coerceIn(0f, 1f)
+    val opponentStaminaRatio: Float get() = (opponentStamina / 100f).coerceIn(0f, 1f)
     private var nextEffectId = 0L
 
     private var timerJob: Job? = null
@@ -222,6 +232,9 @@ class GameEngine(
         analogMoveX = 0f
         hitEffects = emptyList()
         screenShakeAmount = 0f
+        hitstopTimer = 0f
+        cameraZoomPulse = 0f
+        impactRingTimer = 0f
         playerComboCount = 0
         bossPhase = 1
         aiDecisionTimer = 0f
@@ -317,6 +330,17 @@ class GameEngine(
 
         if (screenShakeAmount > 0f) {
             screenShakeAmount = (screenShakeAmount - 1.35f * dt60).coerceAtLeast(0f)
+        }
+        if (cameraZoomPulse > 0f) {
+            cameraZoomPulse = (cameraZoomPulse - 2.6f * dtReal).coerceAtLeast(0f)
+        }
+        if (impactRingTimer > 0f) {
+            impactRingTimer = (impactRingTimer - dtReal).coerceAtLeast(0f)
+        }
+        // Arcade Hitstop (impact freeze-frames): keeps shake/VFX alive while briefly freezing fighter poses
+        if (hitstopTimer > 0f) {
+            hitstopTimer = (hitstopTimer - dtReal).coerceAtLeast(0f)
+            return
         }
         if (crowdExcitement > 0.12f) {
             crowdExcitement = (crowdExcitement - 0.36f * dtReal).coerceAtLeast(0.12f)
@@ -1356,6 +1380,27 @@ class GameEngine(
             isBossMove -> 18f
             attacker.state == FighterState.SPECIAL || attacker.state == FighterState.STRONG_PUNCH || attacker.state == FighterState.KICKING -> 13f
             else -> 7f
+        }
+        // Arcade Hitstop + Dynamic Camera Zoom Punch + Grounded Impact Shockwave Ring
+        hitstopTimer = when {
+            newDefenderHp <= 0f -> 0.14f
+            isBossMove || attacker.state == FighterState.SPECIAL -> 0.072f
+            isHeavyStrike || attacker.state == FighterState.HAMMER_SLAM || attacker.state == FighterState.CHAIN_SPIN -> 0.052f
+            else -> 0.024f
+        }
+        cameraZoomPulse = when {
+            newDefenderHp <= 0f -> 1.0f
+            isBossMove || attacker.state == FighterState.SPECIAL -> 0.85f
+            isHeavyStrike -> 0.45f
+            else -> 0.14f
+        }
+        if (isHeavyStrike || isBossMove || newDefenderHp <= 0f) {
+            impactRingTimer = 0.34f
+            impactRingWorldX = (defender.x - 500f) / 105f
+            impactRingColorRgb = if (isBossMove || attacker.state == FighterState.SPECIAL) 0xFFFFD700.toInt() else 0xFF00E5FF.toInt()
+        }
+        if (isBossMove || attacker.state == FighterState.HAMMER_SLAM || attacker.state == FighterState.CHAIN_SPIN) {
+            audioManager.playSoundEffect("hitstop_heavy")
         }
         crowdExcitement = when {
             isBossMove || attacker.state == FighterState.SPECIAL -> 1.0f

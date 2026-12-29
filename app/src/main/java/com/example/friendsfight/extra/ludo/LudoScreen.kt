@@ -428,7 +428,7 @@ fun LudoScreen(onBack: () -> Unit) {
                     IconButton(
                         onClick = {
                             if (mode == LudoMode.HOTSPOT_LAN) lan.submitLocalAction("RESTART")
-                            else startLocal(mode!!)
+                            else mode?.let { startLocal(it) }
                         },
                         modifier = Modifier.size(38.dp).background(Color(0xCC2E7D32), CircleShape)
                     ) { Icon(Icons.Rounded.Refresh, contentDescription = "Restart", tint = Color.White) }
@@ -644,7 +644,7 @@ fun LudoScreen(onBack: () -> Unit) {
                                     var cxTok = (endC + 0.5f) * cell + jitterX
                                     var cyTok = (endR + 0.5f) * cell
                                     var hopLift = 0f
-                                    if (isHopping && hop != null) {
+                                    if (isHopping) {
                                         val (stR, stC) = LudoBoardGeometry.tokenGridCoord(hop.color, hop.tokenIdx, hop.fromStep)
                                         val t = hopProgress.value
                                         cxTok = ((stC + (endC - stC) * t) + 0.5f) * cell + jitterX
@@ -772,7 +772,7 @@ fun LudoScreen(onBack: () -> Unit) {
                             Text("🏆 MATCH COMPLETE!", color = Color(0xFFFFD700), fontWeight = FontWeight.Black, fontSize = 15.sp)
                             Text(state.finishers.mapIndexed { i, c -> "${i + 1}. ${c.label}" }.joinToString("  •  "), color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center)
                             Button(
-                                onClick = { if (mode == LudoMode.HOTSPOT_LAN) lan.submitLocalAction("RESTART") else startLocal(mode!!) },
+                                onClick = { if (mode == LudoMode.HOTSPOT_LAN) lan.submitLocalAction("RESTART") else mode?.let { startLocal(it) } },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB300))
                             ) { Text("PLAY AGAIN", color = Color.Black, fontWeight = FontWeight.Black) }
                         }

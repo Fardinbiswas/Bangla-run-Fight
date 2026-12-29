@@ -347,7 +347,7 @@ class AudioManager(val context: Context) {
                             }
                         }
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        android.util.Log.w("AudioManager", "TTS init failed", e)
                     }
                 }
             }
@@ -377,7 +377,7 @@ class AudioManager(val context: Context) {
                 }
                 tts.speak(spokenText, queueMode, params, "bangla_tts_$now")
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("AudioManager", "TTS speak failed", e)
             }
         }
 
@@ -636,7 +636,7 @@ class AudioManager(val context: Context) {
                     localTrack.write(pcm, 0, pcm.size)
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("AudioManager", "BGM loop error", e)
             } finally {
                 synchronized(bgmLock) {
                     try { localTrack?.stop() } catch (_: Exception) {}
@@ -798,7 +798,7 @@ class AudioManager(val context: Context) {
             try {
                 playCachedEffect(effectName, sfxVol)
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("AudioManager", "SFX playback failed: $effectName", e)
             }
         }
     }
@@ -915,12 +915,60 @@ class AudioManager(val context: Context) {
             "electric_zap" -> 175
             "enemy_death" -> 380
             "three_car_reaction" -> 420
+            "flow_up" -> 220
+            "near_miss" -> 115
+            "stunt_jump" -> 240
+            "thunder" -> 680
+            "hitstop_heavy" -> 160
             else -> 90
         }
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
         val buffer = ShortArray(numSamples)
 
         when (name) {
+            "flow_up" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val step = if (t < 0.07) 523.25 else if (t < 0.14) 659.25 else 783.99
+                    val env = exp(-t * 8.0)
+                    buffer[i] = ((sin(2.0 * PI * step * t) * 0.75 + sin(2.0 * PI * step * 2.0 * t) * 0.25) * 19000 * env).toInt().toShort()
+                }
+            }
+            "near_miss" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 900.0 + t * 4800.0
+                    val whoosh = (Random.nextDouble() * 2.0 - 1.0) * 0.35
+                    val env = sin((i.toDouble() / numSamples) * PI)
+                    buffer[i] = (((sin(2.0 * PI * freq * t) * 0.45 + whoosh).coerceIn(-1.0, 1.0)) * 16500 * env).toInt().toShort()
+                }
+            }
+            "stunt_jump" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val freq = 340.0 + t * 1850.0 + sin(t * 42.0) * 40.0
+                    val env = (1.0 - (i.toDouble() / numSamples)).coerceIn(0.0, 1.0)
+                    buffer[i] = (sin(2.0 * PI * freq * t) * 18500 * env).toInt().toShort()
+                }
+            }
+            "thunder" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val env = exp(-t * 3.1) * (0.65 + 0.35 * sin(t * 28.0))
+                    val rumble = sin(2.0 * PI * (48.0 - t * 18.0).coerceAtLeast(24.0) * t) * 0.55
+                    val crack = (Random.nextDouble() * 2.0 - 1.0) * 0.55
+                    buffer[i] = ((rumble + crack).coerceIn(-1.0, 1.0) * 19500 * env).toInt().toShort()
+                }
+            }
+            "hitstop_heavy" -> {
+                for (i in buffer.indices) {
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val sub = sin(2.0 * PI * (92.0 - t * 280.0).coerceAtLeast(30.0) * t)
+                    val crunch = (Random.nextDouble() * 2.0 - 1.0) * 0.42
+                    val env = exp(-t * 16.0)
+                    buffer[i] = ((sub + crunch).coerceIn(-1.0, 1.0) * 26500 * env).toInt().toShort()
+                }
+            }
             "motorcycle_horn" -> {
                 for (i in buffer.indices) {
                     val t = i.toDouble() / SAMPLE_RATE

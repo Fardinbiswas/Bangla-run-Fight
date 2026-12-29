@@ -276,12 +276,45 @@ fun CityRunScreen(
                 }
             }
 
-            // Compact Solo Rank + Weather/Time + Police Chase pills (zero virtual buttons!)
+            // Compact Solo Rank + Adrenaline Flow + Weather/Time + Police Chase pills (zero virtual buttons!)
             if (engine.hudRunnerState != RunnerState.GAME_OVER && engine.interactiveMission == InteractiveMissionMode.NONE) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (engine.hudFlowMultiplier > 1 || engine.hudFlowMomentum > 0.12f) {
+                        val flowColor = when (engine.hudFlowMultiplier) {
+                            5 -> Color(0xFFFFD700)
+                            3 -> Color(0xFFFF6D00)
+                            2 -> Color(0xFF00E5FF)
+                            else -> Color(0xFF80D8FF)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xCC0D1B2A),
+                            border = BorderStroke(1.2.dp, flowColor)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (engine.hudFlowMultiplier > 1) "FLOW ×${engine.hudFlowMultiplier}" else "FLOW",
+                                    fontSize = 9.5.sp,
+                                    color = flowColor,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1
+                                )
+                                LinearProgressIndicator(
+                                    progress = { engine.hudFlowMomentum },
+                                    modifier = Modifier.width(24.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = flowColor,
+                                    trackColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            }
+                        }
+                    }
                     if (engine.enableSoloAiRivals) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -1159,6 +1192,17 @@ fun CityRunScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                if (engine.isNewBestRecord) {
+                                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFFFD700)) {
+                                        Text(
+                                            text = "NEW BEST RECORD!",
+                                            fontSize = 10.sp,
+                                            color = Color.Black,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "Score: ${engine.score}",
                                     style = MaterialTheme.typography.headlineSmall,
@@ -1171,7 +1215,14 @@ fun CityRunScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Coins: +${engine.coinsCollected}  •  Roof: ${engine.roofRunMeters.toInt()}m  •  Gaps: ${engine.carriageGapsJumped}",
+                                    text = "Coins: +${engine.coinsCollected}  •  Max Flow: ×${engine.flowController.maxMultiplierReached}  •  Near-Miss: ${engine.nearMissCount}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF80D8FF),
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Stunts: ${engine.stuntJumpCount}  •  Police Escapes: ${engine.policeEscapeCount}  •  Roof: ${engine.roofRunMeters.toInt()}m",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF69F0AE),
                                     fontWeight = FontWeight.SemiBold,

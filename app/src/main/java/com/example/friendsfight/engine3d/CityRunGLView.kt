@@ -130,6 +130,7 @@ private class CityRunRenderer(
     private var fpsAccumTime = 0f
     private var fpsAccumFrames = 0
     private var activeFarClip = 148f
+    private var smoothFov = 56f
     private var viewportW = 1080
     private var viewportH = 1920
     private val blendedMood = EnvMood(0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0f,0f,0f, 0.004f, 0.7f)
@@ -149,6 +150,10 @@ private class CityRunRenderer(
     private val rainOffsetX = FloatArray(56) { ((it * 17) % 100) / 100f * 14f - 7f }
     private val rainOffsetY = FloatArray(56) { ((it * 31) % 100) / 100f * 9f + 0.5f }
     private val rainOffsetZ = FloatArray(56) { -((it * 23) % 100) / 100f * 26f + 4f }
+    // Fixed pooled wind/speed streaks for Flow 3x+, Speed Boost, Motorbike & Jetpack!
+    private val windOffsetX = FloatArray(20) { (if (it % 2 == 0) -1f else 1f) * (2.6f + (it % 5) * 0.72f) }
+    private val windOffsetY = FloatArray(20) { 0.8f + (it % 7) * 0.58f }
+    private val windPhaseZ = FloatArray(20) { (it * 0.13f) % 1f }
 
     fun initContext(ctx: Context) {
         appContext = ctx
@@ -260,9 +265,17 @@ private class CityRunRenderer(
         val isSuper = engine.graphicsMode == GraphicsQualityMode.SUPER
         val effTier = engine.effectiveSuperTier
         val targetFar = if (isSuper) effTier.farClipZ else 148f
-        if (kotlin.math.abs(targetFar - activeFarClip) > 1f) {
+        val baseFov = if (aspectRatio < 0.75f) 56f else 50f
+        val targetFov = baseFov + engine.flowController.computeCameraFovBoost(
+            runSpeedZ = engine.runSpeedZ,
+            activePowerUp = engine.activePowerUp,
+            speedBoostActive = engine.activeBonusPowerUp == PowerUpType.SPEED_BOOST
+        )
+        val fovLerp = 1f - kotlin.math.exp(-5.0f * dt)
+        smoothFov += (targetFov - smoothFov) * fovLerp
+        if (kotlin.math.abs(targetFar - activeFarClip) > 1f || kotlin.math.abs(targetFov - smoothFov) > 0.12f) {
             activeFarClip = targetFar
-            Matrix.perspectiveM(projMatrix, 0, if (aspectRatio < 0.75f) 56f else 50f, aspectRatio, 0.25f, activeFarClip)
+            Matrix.perspectiveM(projMatrix, 0, smoothFov, aspectRatio, 0.25f, activeFarClip)
         }
         if (isSuper && !superTexturesReady) {
             textures?.let { ensureSuperTextures(it) }
@@ -294,12 +307,13 @@ private class CityRunRenderer(
         val mood = blendedMood
         val tod = engine.timeOfDay
         val wx = engine.weatherKind
-        val zenR = (mood.zenithR * tod.skyMultR * wx.ambientDim).coerceIn(0f, 1f)
-        val zenG = (mood.zenithG * tod.skyMultG * wx.ambientDim).coerceIn(0f, 1f)
-        val zenB = (mood.zenithB * tod.skyMultB * wx.ambientDim).coerceIn(0f, 1f)
-        val horR = (mood.horizonR * tod.skyMultR * wx.ambientDim).coerceIn(0f, 1f)
-        val horG = (mood.horizonG * tod.skyMultG * wx.ambientDim).coerceIn(0f, 1f)
-        val horB = (mood.horizonB * tod.skyMultB * wx.ambientDim).coerceIn(0f, 1f)
+        val lightning = engine.thunderFlashAmount * 0.55f
+        val zenR = (mood.zenithR * tod.skyMultR * wx.ambientDim + lightning).coerceIn(0f, 1f)
+        val zenG = (mood.zenithG * tod.skyMultG * wx.ambientDim + lightning).coerceIn(0f, 1f)
+        val zenB = (mood.zenithB * tod.skyMultB * wx.ambientDim + lightning * 1.15f).coerceIn(0f, 1f)
+        val horR = (mood.horizonR * tod.skyMultR * wx.ambientDim + lightning * 0.85f).coerceIn(0f, 1f)
+        val horG = (mood.horizonG * tod.skyMultG * wx.ambientDim + lightning * 0.85f).coerceIn(0f, 1f)
+        val horB = (mood.horizonB * tod.skyMultB * wx.ambientDim + lightning).coerceIn(0f, 1f)
         val sunWarmR = ((if (isSuper) (mood.sunR * 1.06f).coerceAtMost(1f) else mood.sunR) * tod.lightMultR).coerceIn(0f, 1f)
         val sunWarmG = ((if (isSuper) mood.sunG * 0.96f else mood.sunG) * tod.lightMultG).coerceIn(0f, 1f)
         val sunWarmB = ((if (isSuper) mood.sunB * 0.84f else mood.sunB) * tod.lightMultB).coerceIn(0f, 1f)
@@ -396,9 +410,12 @@ private class CityRunRenderer(
         smoothLookZ += (targetLookZ - smoothLookZ) * camLerp
 
         val camZ = smoothCamZ
+        val runShake = engine.cameraShakeAmount
+        val shX = if (runShake > 0.01f) kotlin.math.sin(elapsedTime * 58f) * runShake * 0.16f else 0f
+        val shY = if (runShake > 0.01f) kotlin.math.cos(elapsedTime * 67f) * runShake * 0.12f else 0f
         Matrix.setLookAtM(
             viewMatrix, 0,
-            smoothCamX, smoothCamY, camZ,
+            smoothCamX + shX, smoothCamY + shY, camZ,
             targetLookX, smoothLookY, smoothLookZ,
             0f, 1f, 0f
         )
@@ -619,6 +636,20 @@ private class CityRunRenderer(
             }
         }
 
+        // Dynamic grounded contact drop shadow directly beneath hero (shrinks smoothly as player jumps!)
+        if (missionMode == InteractiveMissionMode.NONE && !engine.isSwimming) {
+            val groundY = engine.currentSupportY * 2.2f + 0.02f
+            val hAbove = (playerWorldY - engine.currentSupportY * 2.2f).coerceAtLeast(0f)
+            val sScale = (1.0f - hAbove * 0.14f).coerceIn(0.42f, 1.0f)
+            val sAlpha = (0.44f - hAbove * 0.08f).coerceIn(0.14f, 0.44f)
+            sh.setMaterial(0.01f, 0.01f, 0.02f, a = sAlpha, roughness = 1f)
+            stack.push()
+            stack.translate(playerWorldX, groundY, 0f)
+            stack.scale(0.95f * sScale, 0.02f, 0.95f * sScale)
+            sphere?.draw(sh, stack, vpMatrix)
+            stack.pop()
+        }
+
         // Facing away from camera (-Z) -> yaw = 180°
         val runnerYaw = 180f - engine.laneTilt * 18f
         when (engine.character.species) {
@@ -808,6 +839,34 @@ private class CityRunRenderer(
                 stack.pop()
             }
         }
+
+        // Dynamic zero-GC 3D Wind / Speed Lines when Flow 3x+, Speed Boost, Motorbike or Jetpack surges!
+        val windInt = engine.flowController.computeSpeedLineIntensity(
+            runSpeedZ = engine.runSpeedZ,
+            activePowerUp = engine.activePowerUp,
+            speedBoostActive = engine.activeBonusPowerUp == PowerUpType.SPEED_BOOST
+        )
+        if (windInt > 0.08f && missionMode == InteractiveMissionMode.NONE) {
+            val isGold = engine.flowController.multiplier >= 5
+            sh.setMaterial(
+                if (isGold) 1.0f else 0.78f,
+                if (isGold) 0.88f else 0.95f,
+                if (isGold) 0.32f else 1.0f,
+                a = (windInt * 0.45f).coerceIn(0.05f, 0.48f),
+                roughness = 0.1f,
+                emissiveR = if (isGold) 0.75f else 0.30f,
+                emissiveG = if (isGold) 0.60f else 0.48f,
+                emissiveB = if (isGold) 0.12f else 0.68f
+            )
+            for (wi in windOffsetX.indices) {
+                val wz = -22f + (((windPhaseZ[wi] + elapsedTime * (2.6f + windInt * 2.2f)) % 1f) * 28f)
+                stack.push()
+                stack.translate(playerWorldX * 0.55f + windOffsetX[wi], windOffsetY[wi], wz)
+                stack.scale(0.032f, 0.032f, 2.2f + windInt * 2.4f)
+                cube?.draw(sh, stack, vpMatrix)
+                stack.pop()
+            }
+        }
     }
 
     private fun ensureSuperTextures(texMgr: TextureManager) {
@@ -935,7 +994,15 @@ private class CityRunRenderer(
                     segKind == RunEnvironmentKind.VILLAGE_ROAD -> dirtTex
                     else -> asphaltTex
                 }
-                sh.setMaterial(1f, 1f, 1f, roughness = 0.70f, metallic = 0.06f, textureId = segRoadTex)
+                val isWetRain = engine.weatherKind == WeatherKind.RAIN && segKind != RunEnvironmentKind.VILLAGE_ROAD
+                sh.setMaterial(
+                    if (isWetRain) 0.86f else 1f,
+                    if (isWetRain) 0.90f else 1f,
+                    if (isWetRain) 0.96f else 1f,
+                    roughness = if (isWetRain) 0.22f else 0.70f,
+                    metallic = if (isWetRain) 0.32f else 0.06f,
+                    textureId = segRoadTex
+                )
                 stack.push()
                 stack.translate(0f, 0f, segZ)
                 roadSegmentMesh?.draw(sh, stack, vpMatrix)

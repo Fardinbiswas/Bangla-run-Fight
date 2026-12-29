@@ -130,14 +130,14 @@ fun BounceScreen(onBack: () -> Unit) {
                 val abLbl = engine.activeAbility?.let { "${it.label} ${engine.abilityTimer.toInt()}s" }
                 if (abLbl != uiAbilityLabel) uiAbilityLabel = abLbl
 
-                if (engine.levelComplete != null && uiSummary == null) {
-                    val sum = engine.levelComplete!!
-                    uiSummary = sum
+                val doneSum = engine.levelComplete
+                if (doneSum != null && uiSummary == null) {
+                    uiSummary = doneSum
                     uiState = BounceState.LEVEL_COMPLETED
-                    val saveKey = "${sum.levelNumber}_${levelInstanceSeed}"
+                    val saveKey = "${doneSum.levelNumber}_${levelInstanceSeed}"
                     if (completionSavedForKey != saveKey) {
                         completionSavedForKey = saveKey
-                        store.recordBounceCompletion(sum.levelNumber, sum.stars, sum.ringsCollected, sum.timeMs)
+                        store.recordBounceCompletion(doneSum.levelNumber, doneSum.stars, doneSum.ringsCollected, doneSum.timeMs)
                         unlockedLevel = store.getBounceUnlockedLevel()
                         totalStars = store.getTotalBounceStars()
                         totalRings = store.getBounceTotalRings()
@@ -348,8 +348,9 @@ fun BounceScreen(onBack: () -> Unit) {
                         uiAbilityLabel = "${ab.label} ${ab.durationSec.toInt()}s"
                     }
                 ) {
+                    val shownLabel = if (active) (uiAbilityLabel ?: ab.label) else ab.label
                     Text(
-                        text = if (active && uiAbilityLabel != null) uiAbilityLabel!! else ab.label,
+                        text = shownLabel,
                         color = if (active) Color.Black else Color.White,
                         fontSize = 9.sp, fontWeight = FontWeight.Black,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -442,8 +443,8 @@ fun BounceScreen(onBack: () -> Unit) {
         }
 
         // Level Complete Overlay (ALWAYS clickable — zero stuck state!)
-        if (uiState == BounceState.LEVEL_COMPLETED && uiSummary != null) {
-            val sum = uiSummary!!
+        val sum = uiSummary
+        if (uiState == BounceState.LEVEL_COMPLETED && sum != null) {
             Box(Modifier.fillMaxSize().zIndex(30f).background(Color.Black.copy(alpha = 0.78f)), contentAlignment = Alignment.Center) {
                 Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF112A22), border = BorderStroke(2.5.dp, Color(0xFFFFD700))) {
                     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

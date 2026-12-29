@@ -156,7 +156,8 @@ private class FightingArenaRenderer(
         val midX = (pWorldX + oWorldX) * 0.5f
         val sep = abs(pWorldX - oWorldX)
         val bossDistBonus = if (o.isBoss && o.species == EnemySpecies.CREATURE) 0.45f else 0f
-        val targetCamZ = (5.4f + sep * 0.42f + bossDistBonus).coerceIn(5.4f, 8.8f)
+        val zoomPunch = engine.cameraZoomPulse * (if (engine.matchStatus == MatchStatus.ROUND_OVER) 1.35f else 0.78f)
+        val targetCamZ = (5.4f + sep * 0.42f + bossDistBonus - zoomPunch).coerceIn(4.35f, 8.8f)
         val camLerp = 1f - kotlin.math.exp(-8f * dt)
         smoothCamX += (midX - smoothCamX) * camLerp
         smoothCamZ += (targetCamZ - smoothCamZ) * camLerp
@@ -219,6 +220,35 @@ private class FightingArenaRenderer(
         val oScale = (o.scaleFactor / 2.8f) * 1.16f
         drawSpeciesCharacter(sh, o, oPose, oWorldX, oWorldY, if (o.facingRight) 74f else -74f, oScale, o.state.name, oProgress)
         drawCombatVfx(sh, o, oWorldX, oWorldY, oScale, oProgress)
+
+        // Grounded contact drop shadows anchor both fighters visually on the arena floor
+        for ((fx, fy, fscale) in listOf(Triple(pWorldX, pWorldY, pScale), Triple(oWorldX, oWorldY, oScale))) {
+            val sShrink = (1f - fy * 0.25f).coerceIn(0.45f, 1.0f)
+            val sAlpha = (0.44f - fy * 0.12f).coerceIn(0.14f, 0.44f)
+            sh.setMaterial(0.01f, 0.01f, 0.02f, a = sAlpha, roughness = 1f)
+            stack.push()
+            stack.translate(fx, 0.015f, 0f)
+            stack.scale(1.05f * fscale * sShrink, 0.02f, 0.78f * fscale * sShrink)
+            sphere?.draw(sh, stack, vpMatrix)
+            stack.pop()
+        }
+
+        // Brief expanding ground shockwave ring on heavy / special / KO impact
+        val rt = engine.impactRingTimer
+        if (rt > 0f) {
+            val frac = 1f - (rt / 0.34f).coerceIn(0f, 1f)
+            val rCol = engine.impactRingColorRgb
+            val rr = ((rCol shr 16) and 0xFF) / 255f
+            val rg = ((rCol shr 8) and 0xFF) / 255f
+            val rb = (rCol and 0xFF) / 255f
+            sh.setMaterial(rr, rg, rb, a = (1f - frac) * 0.58f, roughness = 0.1f, emissiveR = rr * 0.8f, emissiveG = rg * 0.8f, emissiveB = rb * 0.8f)
+            stack.push()
+            stack.translate(engine.impactRingWorldX, 0.04f, 0f)
+            val rad = 0.55f + frac * 1.95f
+            stack.scale(rad, 0.04f, rad * 0.62f)
+            sphere?.draw(sh, stack, vpMatrix)
+            stack.pop()
+        }
 
         // Brief, non-graphic crimson droplet burst on knife/blade contact
         val bt = engine.knifeBloodBurstTimer
@@ -326,44 +356,70 @@ private class FightingArenaRenderer(
             FighterState.STRONG_PUNCH, FighterState.UPPERCUT, FighterState.HOOK_LEFT,
             FighterState.HOOK_RIGHT, FighterState.COUNTERING, FighterState.ROUNDHOUSE_KICK,
             FighterState.HEAVY_KICK, FighterState.KNIFE_SLASH, FighterState.STICK_SWING,
-            FighterState.SWORD_SLASH, FighterState.HEAVY_WEAPON_SWING -> {
-                if (actionProgress in 0.22f..0.82f) {
+            FighterState.SWORD_SLASH, FighterState.DUAL_SLASH, FighterState.SPEAR_THRUST,
+            FighterState.STAFF_SPIN, FighterState.HAMMER_SLAM, FighterState.HEAVY_WEAPON_SWING -> {
+                if (actionProgress in 0.20f..0.84f) {
                     val isWeaponMove = WeaponCatalog.isWeaponAttackState(f.state)
                     val isKick = f.state == FighterState.HEAVY_KICK || f.state == FighterState.ROUNDHOUSE_KICK
                     val tr = when (f.state) {
-                        FighterState.COUNTERING -> 0.2f
-                        FighterState.SWORD_SLASH -> 0.25f
+                        FighterState.COUNTERING, FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 0.22f
+                        FighterState.SPEAR_THRUST -> 1.0f
+                        FighterState.STAFF_SPIN -> 1.0f
+                        FighterState.HAMMER_SLAM -> 0.35f
                         FighterState.KNIFE_SLASH -> 1.0f
                         else -> 1.0f
                     }
                     val tg = when (f.state) {
                         FighterState.COUNTERING -> 1.0f
-                        FighterState.SWORD_SLASH -> 0.90f
+                        FighterState.SWORD_SLASH, FighterState.DUAL_SLASH -> 0.90f
+                        FighterState.SPEAR_THRUST -> 0.88f
+                        FighterState.STAFF_SPIN -> 0.72f
+                        FighterState.HAMMER_SLAM -> 0.78f
                         FighterState.KNIFE_SLASH -> 0.22f
                         FighterState.HEAVY_WEAPON_SWING -> 0.80f
                         else -> if (isKick) 0.62f else 0.78f
                     }
                     val tb = when (f.state) {
                         FighterState.COUNTERING -> 0.95f
-                        FighterState.SWORD_SLASH -> 1.0f
+                        FighterState.SWORD_SLASH, FighterState.DUAL_SLASH, FighterState.HAMMER_SLAM -> 1.0f
+                        FighterState.SPEAR_THRUST -> 0.38f
+                        FighterState.STAFF_SPIN -> 0.14f
                         FighterState.KNIFE_SLASH -> 0.25f
                         else -> 0.14f
                     }
-                    val arcCount = if (isKick || isWeaponMove) 6 else 4
-                    val arcRadius = (if (isWeaponMove) 1.15f else if (isKick) 1.02f else 0.84f) * scale
+                    val arcCount = when {
+                        f.state == FighterState.SPEAR_THRUST -> 5
+                        f.state == FighterState.HAMMER_SLAM -> 7
+                        isKick || isWeaponMove -> 6
+                        else -> 4
+                    }
+                    val arcRadius = when (f.state) {
+                        FighterState.SPEAR_THRUST -> 1.48f
+                        FighterState.HAMMER_SLAM -> 1.28f
+                        FighterState.STAFF_SPIN -> 1.22f
+                        else -> if (isWeaponMove) 1.15f else if (isKick) 1.02f else 0.84f
+                    } * scale
                     val baseAngle = (actionProgress - 0.5f) * 115f
                     for (tIdx in 0 until arcCount) {
                         val frac = tIdx.toFloat() / arcCount
-                        val angRad = kotlin.math.PI.toFloat() / 180f * (baseAngle - frac * 62f)
-                        val ax = wx + dir * (cos(angRad) * arcRadius)
-                        val ay = wy + (if (isKick) 1.08f else 1.24f) * scale + sin(angRad) * (0.58f * scale)
-                        val alpha = ((1f - frac * 0.72f) * 0.56f).coerceIn(0.08f, 0.58f)
-                        val sx = (0.34f - frac * 0.18f) * scale
+                        val ax: Float
+                        val ay: Float
+                        if (f.state == FighterState.SPEAR_THRUST) {
+                            // Linear piercing thrust streak straight ahead
+                            ax = wx + dir * (0.45f * scale + (1f - frac) * arcRadius * 0.9f)
+                            ay = wy + 1.24f * scale
+                        } else {
+                            val angRad = kotlin.math.PI.toFloat() / 180f * (baseAngle - frac * 62f)
+                            ax = wx + dir * (cos(angRad) * arcRadius)
+                            ay = wy + (if (isKick) 1.08f else 1.24f) * scale + sin(angRad) * (0.58f * scale)
+                        }
+                        val alpha = ((1f - frac * 0.72f) * 0.58f).coerceIn(0.08f, 0.62f)
+                        val sx = (0.36f - frac * 0.18f) * scale
                         val sy = (0.09f - frac * 0.04f) * scale
                         sh.setMaterial(tr, tg, tb, a = alpha, roughness = 0.08f, emissiveR = tr, emissiveG = tg, emissiveB = tb)
                         stack.push()
                         stack.translate(ax, ay, 0.08f)
-                        stack.rotate(dir * (baseAngle - frac * 62f + 90f), 0f, 0f, 1f)
+                        stack.rotate(if (f.state == FighterState.SPEAR_THRUST) 0f else dir * (baseAngle - frac * 62f + 90f), 0f, 0f, 1f)
                         stack.scale(sx, sy, sy)
                         sphere?.draw(sh, stack, vpMatrix)
                         stack.pop()

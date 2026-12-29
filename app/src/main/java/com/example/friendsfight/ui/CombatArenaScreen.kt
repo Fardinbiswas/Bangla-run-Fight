@@ -143,6 +143,11 @@ fun CombatArenaScreen(
                     }
                 },
                 comboCount = engine.playerComboCount,
+                playerStaminaRatio = engine.playerStaminaRatio,
+                playerBalanceRatio = engine.playerBalanceRatio,
+                opponentStaminaRatio = engine.opponentStaminaRatio,
+                opponentBalanceRatio = engine.opponentBalanceRatio,
+                counterReady = engine.playerCounterReady,
                 roundTimer = engine.roundTimer,
                 onRestart = { engine.startMatch() },
                 onBack = onBackToMenu
@@ -400,6 +405,11 @@ fun CombatHud(
     difficultyLabel: String? = null,
     arenaLabel: String? = null,
     comboCount: Int = 0,
+    playerStaminaRatio: Float = 1f,
+    playerBalanceRatio: Float = 1f,
+    opponentStaminaRatio: Float = 1f,
+    opponentBalanceRatio: Float = 1f,
+    counterReady: Boolean = false,
     roundTimer: Int,
     onRestart: () -> Unit,
     onBack: () -> Unit
@@ -416,24 +426,42 @@ fun CombatHud(
                 maxHealth = playerMaxHealth,
                 energy = playerEnergy,
                 maxEnergy = playerMaxEnergy,
+                staminaRatio = playerStaminaRatio,
+                balanceRatio = playerBalanceRatio,
                 isBoss = false,
                 isLeft = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            if (comboCount >= 2) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xCCFF6F00),
-                    border = BorderStroke(1.dp, Color(0xFFFFD700)),
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
-                    Text(
-                        text = "$comboCount HIT COMBO!",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 3.dp)) {
+                if (comboCount >= 2) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xCCFF6F00),
+                        border = BorderStroke(1.dp, Color(0xFFFFD700))
+                    ) {
+                        Text(
+                            text = "$comboCount HIT COMBO!",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+                if (counterReady) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xDD00838F),
+                        border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    ) {
+                        Text(
+                            text = "COUNTER!",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
                 }
             }
         }
@@ -498,6 +526,8 @@ fun CombatHud(
             maxHealth = opponentMaxHealth,
             energy = opponentEnergy,
             maxEnergy = opponentMaxEnergy,
+            staminaRatio = opponentStaminaRatio,
+            balanceRatio = opponentBalanceRatio,
             isBoss = opponentIsBoss,
             bossPhase = bossPhase,
             isLeft = false,
@@ -513,6 +543,8 @@ fun FighterHudInfo(
     maxHealth: Float,
     energy: Float,
     maxEnergy: Float,
+    staminaRatio: Float = 1f,
+    balanceRatio: Float = 1f,
     isBoss: Boolean,
     bossPhase: Int = 1,
     isLeft: Boolean,
@@ -532,6 +564,12 @@ fun FighterHudInfo(
     val hpHighlightColor by animateColorAsState(
         targetValue = if (isCritical) Color(0xFFFF5252) else Color(0xFF66BB6A),
         label = "hpHighlight"
+    )
+    // Classic fighting-game trailing damage ghost bar (lags cleanly behind sudden chunk hits!)
+    val trailingHealthFraction by animateFloatAsState(
+        targetValue = healthFraction,
+        animationSpec = tween(durationMillis = 520, delayMillis = 120, easing = FastOutSlowInEasing),
+        label = "trailingHp"
     )
 
     Column(
@@ -597,6 +635,13 @@ fun FighterHudInfo(
                 ),
             contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
         ) {
+            // Trailing ghost damage bar showing recent chunk lost
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(trailingHealthFraction.coerceAtLeast(healthFraction))
+                    .background(Color(0xFFFF5252).copy(alpha = 0.72f))
+            )
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -654,6 +699,28 @@ fun FighterHudInfo(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(2.dp))
+        // Compact Stamina & Guard/Balance dual micro-bars so players read fatigue & knockdown risk clearly
+        Row(
+            modifier = Modifier.fillMaxWidth(0.72f),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xAA141828)),
+                contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(staminaRatio.coerceIn(0f, 1f)).background(Color(0xFF69F0AE)))
+            }
+            Box(
+                modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xAA141828)),
+                contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(balanceRatio.coerceIn(0f, 1f))
+                        .background(if (balanceRatio < 0.35f) Color(0xFFFF5252) else Color(0xFFFFB300))
+                )
+            }
+        }
     }
 }
 
@@ -679,6 +746,8 @@ fun VirtualAnalogJoystick(
                         val center = Offset(size.width / 2f, size.height / 2f)
                         isDragging = true
 
+                        var verticalLatched = false
+
                         fun updateStick(pos: Offset) {
                             val delta = pos - center
                             val dist = kotlin.math.hypot(delta.x, delta.y)
@@ -697,8 +766,18 @@ fun VirtualAnalogJoystick(
                                 engine.isHoldingLeft = nx < 0f
                                 engine.isHoldingRight = nx > 0f
                             }
-                            if (ny < -0.64f) engine.playerJump()
-                            else if (ny > 0.64f) engine.playerDuck()
+                            // Edge-triggered vertical tilt so holding diagonal-up never spams jump/duck
+                            if (!verticalLatched) {
+                                if (ny < -0.64f) {
+                                    verticalLatched = true
+                                    engine.playerJump()
+                                } else if (ny > 0.64f) {
+                                    verticalLatched = true
+                                    engine.playerDuck()
+                                }
+                            } else if (kotlin.math.abs(ny) < 0.35f) {
+                                verticalLatched = false
+                            }
                         }
 
                         updateStick(down.position)

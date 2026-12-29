@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.MainMenu -> {
                         MainMenuScreen(
                             onStartCityRun = { currentScreen = AppScreen.CitySelect(0) },
+                            onStartSpecificCity = { city -> currentScreen = AppScreen.CityRunCharacterSelect(city) },
                             onPlayCampaign = { currentScreen = AppScreen.CampaignMap },
                             onQuickFight = { currentScreen = AppScreen.CharacterSelect },
                             onOpenCharacterSelect = { currentScreen = AppScreen.CharacterSelect },
@@ -170,11 +171,12 @@ class MainActivity : ComponentActivity() {
                             onOpenLudo = { mpManager.stopAll(); currentScreen = AppScreen.Ludo },
                             onOpenBounce = { mpManager.stopAll(); currentScreen = AppScreen.BounceAdventure }
                         )
-                        if (showUpdateDialog && availableUpdate != null) {
+                        val pendingUpd = availableUpdate
+                        if (showUpdateDialog && pendingUpd != null) {
                             UpdateDialog(
-                                update = availableUpdate!!,
+                                update = pendingUpd,
                                 onSkip = {
-                                    UpdateSessionState.markSkipped(availableUpdate!!.release.tagName)
+                                    UpdateSessionState.markSkipped(pendingUpd.release.tagName)
                                     showUpdateDialog = false
                                 }
                             )

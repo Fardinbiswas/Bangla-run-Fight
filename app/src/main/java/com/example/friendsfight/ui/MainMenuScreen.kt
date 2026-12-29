@@ -111,6 +111,7 @@ private fun BangladeshFlagAccent(modifier: Modifier = Modifier) {
 @Composable
 fun MainMenuScreen(
     onStartCityRun: () -> Unit,
+    onStartSpecificCity: (CityType) -> Unit = { onStartCityRun() },
     onPlayCampaign: () -> Unit,
     onQuickFight: () -> Unit,
     onOpenCharacterSelect: () -> Unit,
@@ -379,14 +380,14 @@ fun MainMenuScreen(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MapHighlightChip("Padma Bridge", Color(0xFF0288D1), Icons.Rounded.DirectionsCar, onStartCityRun)
-                    MapHighlightChip("Dhaka City", Color(0xFFE94560), Icons.Rounded.DirectionsBus, onStartCityRun)
-                    MapHighlightChip("Village", Color(0xFF43A047), Icons.Rounded.Agriculture, onStartCityRun)
-                    MapHighlightChip("Rajbari", Color(0xFF2E7D32), Icons.Rounded.Train, onStartCityRun)
-                    MapHighlightChip("Gazipur", Color(0xFFFF9800), Icons.Rounded.Factory, onStartCityRun)
-                    MapHighlightChip("Chattogram", Color(0xFF00ACC1), Icons.Rounded.Waves, onStartCityRun)
-                    MapHighlightChip("Rangpur", Color(0xFF8E24AA), Icons.Rounded.LocationCity, onStartCityRun)
-                    MapHighlightChip("Rangamati", Color(0xFF00897B), Icons.Rounded.Sailing, onStartCityRun)
+                    MapHighlightChip("Padma Bridge", Color(0xFF0288D1), Icons.Rounded.DirectionsCar) { onStartSpecificCity(CityType.PADMA_BRIDGE) }
+                    MapHighlightChip("Dhaka City", Color(0xFFE94560), Icons.Rounded.DirectionsBus) { onStartSpecificCity(CityType.DHAKA) }
+                    MapHighlightChip("Village", Color(0xFF43A047), Icons.Rounded.Agriculture) { onStartSpecificCity(CityType.BANGLADESHI_VILLAGE) }
+                    MapHighlightChip("Rajbari", Color(0xFF2E7D32), Icons.Rounded.Train) { onStartSpecificCity(CityType.RAJBARI) }
+                    MapHighlightChip("Gazipur", Color(0xFFFF9800), Icons.Rounded.Factory) { onStartSpecificCity(CityType.GAZIPUR) }
+                    MapHighlightChip("Chattogram", Color(0xFF00ACC1), Icons.Rounded.Waves) { onStartSpecificCity(CityType.CHATTOGRAM) }
+                    MapHighlightChip("Rangpur", Color(0xFF8E24AA), Icons.Rounded.LocationCity) { onStartSpecificCity(CityType.RANGPUR) }
+                    MapHighlightChip("Rangamati", Color(0xFF00897B), Icons.Rounded.Sailing) { onStartSpecificCity(CityType.RANGAMATI) }
                 }
             }
 

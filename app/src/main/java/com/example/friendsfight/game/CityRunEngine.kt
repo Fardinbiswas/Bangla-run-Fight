@@ -891,6 +891,15 @@ class CityRunEngine(
     var policeEscapeCount by mutableIntStateOf(0)
     var nearMissCount by mutableIntStateOf(0)
     var stuntJumpCount by mutableIntStateOf(0)
+    val flowController = RunFlowController()
+    val rainLightning = RainLightningController()
+    var hudFlowMultiplier by mutableIntStateOf(1)
+    var hudFlowMomentum by mutableFloatStateOf(0f)
+    var hudFlowLabel by mutableStateOf("")
+    var isNewBestRecord by mutableStateOf(false)
+    @Volatile var cameraShakeAmount: Float = 0f
+    @Volatile var thunderFlashAmount: Float = 0f
+    private var prevBestScoreBeforeRun = 0
     private val nearMissAwardedIds = HashSet<Long>()
     private var recentCollisionTimer = 0f
     private var policeSirenWarned = false
@@ -1075,6 +1084,15 @@ class CityRunEngine(
         policeSirenWarned = false
         nearMissCount = 0
         stuntJumpCount = 0
+        flowController.reset()
+        rainLightning.reset()
+        hudFlowMultiplier = 1
+        hudFlowMomentum = 0f
+        hudFlowLabel = ""
+        isNewBestRecord = false
+        cameraShakeAmount = 0f
+        thunderFlashAmount = 0f
+        prevBestScoreBeforeRun = bestScore
         nearMissAwardedIds.clear()
         recentCollisionTimer = 0f
         soloRank = if (enableSoloAiRivals) soloAiManager.computePlayerRank(0f) else 1
@@ -1167,6 +1185,14 @@ class CityRunEngine(
         weatherController.update(dt)
         weatherKind = weatherController.weatherKind
         timeOfDay = weatherController.timeOfDay
+        if (rainLightning.update(dt, weatherKind == WeatherKind.RAIN, Random.nextFloat())) {
+            playSfx("thunder")
+        }
+        thunderFlashAmount = rainLightning.flashIntensity
+        if (cameraShakeAmount > 0f) {
+            cameraShakeAmount = (cameraShakeAmount - dt * 2.8f).coerceAtLeast(0f)
+        }
+        flowController.update(dt)
 
         if (landingProtectionActive && !isLandingFromFlight) {
             landingProtectionTimer = (landingProtectionTimer - dt).coerceAtLeast(0f)
@@ -1364,8 +1390,8 @@ class CityRunEngine(
             runnerState = RunnerState.RUNNING
         }
 
-        // Update Score (with 2X Score Multiplier!)
-        val scoreMult = if (activeBonusPowerUp == PowerUpType.SCORE_MULTIPLIER) 2 else 1
+        // Update Score (with 2X Score Multiplier & Adrenaline Flow Multiplier!)
+        val scoreMult = (if (activeBonusPowerUp == PowerUpType.SCORE_MULTIPLIER) 2 else 1) * flowController.multiplier
         score = ((distanceMeters * 2f).toInt() + (coinsCollected * 10) + bonusScoreAccum) * scoreMult
 
         // 7. Fair Obstacle / Train Spawning (respects finite train exit buffer!)
@@ -1437,6 +1463,7 @@ class CityRunEngine(
                         passed = true
                         if (obs.laneIndex == playerLane && obs.type.requiresJump && playerY >= obs.type.jumpClearance) {
                             obstaclesJumped++
+                            chargeFlow(10f)
                         }
                     } else if (abs(obs.laneIndex - playerLane) == 1 && nextZ in (PLAYER_Z - 0.015f)..(PLAYER_Z + 0.025f) &&
                         !onTrainRoof && obs.id !in nearMissAwardedIds && invulnerableTimer <= 0f
@@ -1444,9 +1471,11 @@ class CityRunEngine(
                         // Thrilling Near-Miss Bonus when skimming right past traffic/barriers!
                         nearMissAwardedIds.add(obs.id)
                         nearMissCount++
-                        bonusScoreAccum += 25
+                        bonusScoreAccum += 25 * flowController.multiplier
+                        chargeFlow(16f)
+                        playSfx("near_miss")
                         spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFF00E5FF), 4)
-                        showEventBanner("NEAR MISS +25", 0.95f)
+                        showEventBanner("NEAR MISS +${25 * flowController.multiplier}", 0.95f)
                     }
                 }
                 if (nextZ <= 1.20f) {
@@ -1483,6 +1512,7 @@ class CityRunEngine(
                     if (coin.isGolden) goldenCoinsCollected++
                     if (onMovingTrain || coin.isOnMovingTrain) movingTrainCoins += baseVal
                     rewardPathActiveTimer = 2.2f
+                    chargeFlow(if (coin.isGolden) 8f else 2.2f)
                     playSfx("coin")
                     spawnDustParticles(
                         if (magnetActive) visualLanePos else coin.laneIndex.toFloat(),
@@ -1581,6 +1611,7 @@ class CityRunEngine(
                 policeEscapeCount = policeChase.escapesCompleted
                 bonusScoreAccum += 150
                 coinsCollected += 25
+                chargeFlow(24f)
                 showEventBanner("ESCAPED POLICE! +150 PTS +25 COINS", 2.4f)
                 playSfx("mission_complete")
             }
@@ -1597,6 +1628,9 @@ class CityRunEngine(
             hudPowerUpTime = powerUpTimeRemaining
             hudBonusTime = bonusPowerUpTimeRemaining
             hudLandingProtTime = landingProtectionTimer
+            hudFlowMultiplier = flowController.multiplier
+            hudFlowMomentum = flowController.momentumFraction
+            hudFlowLabel = flowController.tierLabel
             evaluateLiveMissions()
         }
     }
@@ -2765,6 +2799,11 @@ class CityRunEngine(
         hadCollisionThisRun = true
         noHitDistanceMeters = 0f
         recentCollisionTimer = 4.0f
+        cameraShakeAmount = 0.85f
+        flowController.breakFlow()
+        hudFlowMultiplier = 1
+        hudFlowMomentum = 0f
+        hudFlowLabel = ""
 
         // 0. Energy Shield utility power-up absorbs 1 valid hit
         if (activeBonusPowerUp == PowerUpType.SHIELD && bonusShieldHitsLeft > 0) {
@@ -2996,6 +3035,9 @@ class CityRunEngine(
     ) {
         if (fireSound) {
             playSfx("land")
+            if (prevPlayerY - supportY > 0.35f) {
+                cameraShakeAmount = cameraShakeAmount.coerceAtLeast(0.28f)
+            }
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFBDBDBD), 5)
         }
         // Reward successful jump across carriage gap!
@@ -3006,6 +3048,7 @@ class CityRunEngine(
             carriageGapsJumped++
             val gapPts = if (activeBonusPowerUp == PowerUpType.RAILWAY_BONUS) 150 else 50
             bonusScoreAccum += gapPts
+            chargeFlow(18f)
             playSfx("gap_bonus")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 10)
             showEventBanner("GAP JUMP +$gapPts!", 1.4f)
@@ -3078,9 +3121,11 @@ class CityRunEngine(
         playerY = supY + 0.015f
         if (activePowerUp == PowerUpType.MOTORBIKE || activePowerUp == PowerUpType.BICYCLE || onTrainRoof) {
             stuntJumpCount++
-            bonusScoreAccum += 60
+            bonusScoreAccum += 60 * flowController.multiplier
+            chargeFlow(18f)
+            playSfx("stunt_jump")
             spawnDustParticles(visualLanePos, PLAYER_Z, Color(0xFFFFD700), 8)
-            showEventBanner("STUNT JUMP +60!", 1.2f)
+            showEventBanner("STUNT JUMP +${60 * flowController.multiplier}!", 1.2f)
         }
         playSfx("jump")
         spawnDustParticles(visualLanePos, PLAYER_Z, Color.White, 6)
@@ -3128,6 +3173,13 @@ class CityRunEngine(
         }
     }
 
+    private fun chargeFlow(amount: Float) {
+        if (flowController.addMomentum(amount)) {
+            playSfx("flow_up")
+            showEventBanner(flowController.lastTierChangeBanner, 1.5f)
+        }
+    }
+
     private fun triggerGameOver() {
         runnerState = RunnerState.GAME_OVER
         hudRunnerState = RunnerState.GAME_OVER
@@ -3137,6 +3189,7 @@ class CityRunEngine(
         announceBangla("ওভি কুত্তা পায়ে কামড় দিয়েছে", duration = 3.5f, force = true)
         if (score > bestScore) {
             bestScore = score
+            isNewBestRecord = score > prevBestScoreBeforeRun
             prefs.edit { putInt("city_run_best_score", score) }
         }
         val currentCoins = prefs.getInt("total_coins", 100)

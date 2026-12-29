@@ -189,7 +189,7 @@ fun ChessScreen(onBack: () -> Unit) {
                 else -> if (resCode == "WHITE") "WIN" else "LOSS"
             }
             store.recordChessMatch(
-                ChessMatchRecord(System.currentTimeMillis(), selectedMode!!.label, wName, bName, resCode, moveHistory.size),
+                ChessMatchRecord(System.currentTimeMillis(), selectedMode?.label ?: "Chess", wName, bName, resCode, moveHistory.size),
                 outcome
             )
         }

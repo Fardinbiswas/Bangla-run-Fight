@@ -106,10 +106,11 @@ private class CharacterPreviewRenderer : GLSurfaceView.Renderer {
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
         shader = LitShaderProgram()
-        textures = TextureManager(appContext)
-        humanRenderer = HumanCharacter3DRenderer(textures!!)
-        alienRenderer = AlienCharacter3DRenderer(textures!!)
-        creatureRenderer = CreatureCharacter3DRenderer(textures!!)
+        val tex = TextureManager(appContext)
+        textures = tex
+        humanRenderer = HumanCharacter3DRenderer(tex)
+        alienRenderer = AlienCharacter3DRenderer(tex)
+        creatureRenderer = CreatureCharacter3DRenderer(tex)
         pedestalMesh = MeshPrimitives.createUnitCylinder(28)
         floorRingMesh = MeshPrimitives.createGroundPlane(10f, 10f)
         lastFrameNs = System.nanoTime()
